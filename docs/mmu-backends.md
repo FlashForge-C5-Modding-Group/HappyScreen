@@ -30,7 +30,7 @@ arrives via the subscription. `slot` is an index into `slots`.
 | Method | Contract |
 |---|---|
 | `void load(int slot)` | ends with that slot loaded to the tool. Whether that is a plain load or a swap out of whatever is loaded now is yours to decide — the panel asks for the end state only |
-| `void unload()` | filament leaves the tool, **stays in its slot** — slot keeps `prepped`/`ready` |
+| `void unload(int slot)` | that loaded slot's filament leaves its tool, **stays in its slot** — slot keeps `prepped`/`ready`. With several heads, each can hold a slot |
 | `void eject(int slot)` | filament leaves the unit — slot becomes empty |
 | `void set_colour(int slot, const std::string &hex)` | `"RRGGBB"`, no `#`. `""` clears, and is only ever sent when `can_clear_colour()` |
 | `void set_material(int slot, const std::string &material)` | |
@@ -53,10 +53,11 @@ Six have defaults you can leave alone; `can_*` is where your own rules live.
 | Method | Default | Override to say |
 |---|---|---|
 | `bool can_load(int slot) const` | slot is `ready`, not already loaded, unit not busy | ... and not mid-print, not in bypass, whatever else the vendor refuses |
-| `bool can_unload() const` | something is loaded, unit not busy | |
+| `bool can_unload(int slot) const` | slot is in a tool, unit not busy | |
 | `bool can_eject(int slot) const` | slot has filament, unit not busy | |
 | `bool can_set_backup(int slot) const` | more than one slot | |
 | `bool can_clear_colour() const` | true | false if `set_colour(slot, "")` would not really clear it; the panel then drops its clear control |
+| `bool can_set_weight() const`, `void set_weight(int slot, int grams)` | false, does nothing | the filament setup may ask how full the spool is. Only where the backend itself counts the weight |
 | `void dismiss_message()` | does nothing | see below |
 
 The panel greys a control when the answer is false and never second-guesses a
@@ -91,15 +92,18 @@ show them too. While AFC is stopped, the MMU status header still offers
 
 ### Tool mapping (optional)
 
-Before a print, `ToolMapPanel` shows the slot feeding each tool the file uses
-(from `MmuSlot::map`) and lets the user pick another. Picks are sent only on
-Print, one `map_tool()` per changed tool. A vendor without a tool map keeps
-the defaults and Print starts the job directly.
+Before a print, `ToolMapPanel` shows a slot for each tool the file uses and lets
+the user pick another. A tool stays on its mapped slot (`MmuSlot::map`) when that
+holds the right material and colour; otherwise the closest match is proposed
+(`mmu_suggest_slots()`). Picks are sent only on Print, one `map_tool()` per
+changed tool. A slot's own screen changes the map at any other time. A vendor
+without a tool map keeps the defaults and Print starts the job directly.
 
 | Method | Default | Override to |
 |---|---|---|
 | `bool can_map_tool(int tool) const` | false | say whether the vendor's map command takes `T(tool)` now (AFC: a T(n) it registered; Happy Hare: one in `ttg_map`) |
 | `void map_tool(int tool, int slot)` | does nothing | send that command; the new map arrives through the subscription |
+| `bool can_reset_tool_map() const`, `void reset_tool_map()` | false, does nothing | undo all mapping (AFC: `AFC_RESET_MAPPING`) |
 | `bool can_share_slot() const` | false | true if several tools may draw from one slot (Happy Hare; AFC with `enable_multiple_mapping`). Otherwise the screen keeps one tool per slot |
 
 ---
@@ -124,6 +128,8 @@ than leaving stale values.
 | `ready` | `bool` | fed into the unit, loadable |
 | `tool_loaded` | `bool` | in the toolhead |
 | `can_configure` | `bool` | may colour/material be edited here. Default true; set false only when something else owns the metadata |
+| `head` | `int` | on a printer with several heads, the one this slot feeds. `-1` with one head. Slots are then labelled by `name`, not position |
+| `direct` | `bool` | the slot is that head's own filament path, with no unit behind it |
 
 `prepped` and `ready` are not the same thing and the panel does not conflate
 them: a slot with filament touching a prep sensor renders as full and can be

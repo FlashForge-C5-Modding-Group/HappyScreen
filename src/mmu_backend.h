@@ -27,6 +27,10 @@ struct MmuSlot {
   // Backends that never refuse leave it true.
   bool can_configure = true;
   int spool_id = -1;     // spoolman spool in the slot, -1 = none (only set when linked)
+  // On a printer with several heads, the one this slot feeds; -1 with one head.
+  // direct: the slot is that head's own filament path, with no unit behind it
+  int head = -1;
+  bool direct = false;
 };
 
 // a tool a print file uses, from the slicer's metadata
@@ -81,12 +85,16 @@ class MmuBackend {
   virtual void load(int slot) = 0;  // end with this slot in the tool, whatever
                                     // is loaded now (a fresh load or a swap --
                                     // the backend decides which)
-  virtual void unload() = 0;        // unload whatever is in the tool
+  virtual void unload(int slot) = 0; // take this loaded slot out of its tool
   virtual void eject(int slot) = 0; // back out of the unit entirely
   virtual void set_colour(int slot, const std::string &hex) = 0;  // "" clears
   virtual void set_material(int slot, const std::string &material) = 0;
   virtual void set_backup(int slot, int backup) = 0;              // -1 clears
   virtual void reset_failure() = 0;
+  // Grams left on the slot's spool, typed in by the user. Only for a backend
+  // that keeps count itself; a linked spoolman owns the weight otherwise.
+  virtual bool can_set_weight() const { return false; }
+  virtual void set_weight(int slot, int grams) { (void)slot; (void)grams; }
 
   // May the panel offer a verb right now? It greys the control when the answer
   // is false and never second-guesses a true, so this is where a vendor's own
@@ -100,7 +108,9 @@ class MmuBackend {
   virtual bool can_load(int slot) const {
     return !busy() && valid(slot) && slots[slot].ready && !slots[slot].tool_loaded;
   }
-  virtual bool can_unload() const { return !busy() && loaded_slot >= 0; }
+  virtual bool can_unload(int slot) const {
+    return !busy() && valid(slot) && slots[slot].tool_loaded;
+  }
   virtual bool can_eject(int slot) const {
     return !busy() && valid(slot) && (slots[slot].prepped || slots[slot].ready);
   }
@@ -118,6 +128,9 @@ class MmuBackend {
   virtual void map_tool(int tool, int slot) { (void)tool; (void)slot; }
   // may several tools draw from one slot
   virtual bool can_share_slot() const { return false; }
+  // put every tool back on the slot it has without any mapping
+  virtual bool can_reset_tool_map() const { return false; }
+  virtual void reset_tool_map() {}
 
   // Put a spoolman spool in a slot. Only backends linked to spoolman offer it;
   // the rest leave these alone and the spoolman tab offers no lanes.

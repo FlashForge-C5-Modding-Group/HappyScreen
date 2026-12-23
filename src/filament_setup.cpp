@@ -1,0 +1,338 @@
+#include "filament_setup.h"
+#include "mmu_panel.h"
+#include "mmu_tools.h"
+#include "logger.h"
+#include "theme.h"
+
+#include <algorithm>
+#include <cstdlib>
+
+using namespace Theme;
+
+// tile values that aren't an index
+static const int CUSTOM_COLOUR = -1;
+static const int NO_COLOUR = -2;
+static const int SAME_AS_BEFORE = -3;
+static const int SET_UP = -4;
+
+static const int AMOUNTS[] = {100, 75, 50, 25};
+
+static std::string describe(const FilamentSetup::Filament &f) {
+  const std::string colour = mmu_colour_name(f.colour);
+  return colour.empty() ? f.material : fmt::format("{} {}", I18n::tr(colour.c_str()), f.material);
+}
+
+static int full_weight(const MmuSlot &slot) {
+  return slot.full_weight > 0 ? slot.full_weight : 1000;
+}
+
+FilamentSetup::~FilamentSetup() {
+  if (cont != NULL) {
+    lv_obj_del(cont);
+  }
+}
+
+void FilamentSetup::create() {
+  if (cont != NULL) {
+    return;
+  }
+  cont = create_screen(NULL);
+  lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
+
+  title = lv_label_create(cont);
+  lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(title, LV_PCT(100));
+  lv_obj_set_style_text_font(title, scale_font(16), 0);
+
+  body = create_row(cont);
+  lv_obj_set_width(body, LV_PCT(100));
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  manage_scroll(body);
+
+  footer = create_row(cont);
+  lv_obj_set_size(footer, LV_PCT(100), scale_r(40));
+  lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_ROW);
+}
+
+void FilamentSetup::open(MmuBackend *b, int slot, const std::vector<std::string> &m,
+                         bool is_new, const Filament &last) {
+  if (b == NULL || slot < 0 || (size_t)slot >= b->slots.size()) {
+    return;
+  }
+  create();
+  const MmuSlot &s = b->slots[slot];
+  backend = b;
+  slot_name = s.name;
+  materials = m;
+  before = last;
+  draft = {s.material, mmu_normalise_hex(s.colour), s.weight};
+  inserted = is_new;
+  had_filament = mmu_has_filament(s);
+  // a spool nobody described yet is most likely a new one
+  weight_chosen = is_new || s.material.empty();
+  if (weight_chosen) {
+    draft.weight = full_weight(s);
+  }
+  lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(cont);
+  show(is_new ? Step::Ask : Step::Material);
+}
+
+void FilamentSetup::close(bool saved) {
+  if (backend == NULL) {
+    return;
+  }
+  backend = NULL;
+  lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_background(cont);
+  if (closed) {
+    closed(saved);
+  }
+}
+
+int FilamentSetup::slot_index() const {
+  for (size_t i = 0; backend != NULL && i < backend->slots.size(); i++) {
+    if (backend->slots[i].name == slot_name) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+void FilamentSetup::update() {
+  if (backend == NULL) {
+    return;
+  }
+  const int i = slot_index();
+  if (i < 0) {
+    close();
+    return;
+  }
+  const MmuSlot &s = backend->slots[i];
+  // a spool tag or another screen answered first
+  const bool answered = step == Step::Ask && !s.material.empty() && !s.colour.empty() &&
+                        (s.material != draft.material || mmu_normalise_hex(s.colour) != draft.colour);
+  if (!s.can_configure || (had_filament && !mmu_has_filament(s)) || answered) {
+    close();
+  }
+}
+
+lv_obj_t *FilamentSetup::add_tile(const char *text, int value, int cols, bool chosen) {
+  lv_obj_update_layout(cont);
+  const int width = (lv_obj_get_content_width(body) - (cols - 1) * gap()) / cols;
+  lv_obj_t *b = create_text_btn(body, text, &FilamentSetup::_handle_tile, this);
+  lv_obj_set_user_data(b, (void*)(intptr_t)value);
+  lv_obj_set_size(b, width, scale_r(40));
+  lv_obj_t *label = lv_obj_get_child(b, 0);
+  lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_width(label, LV_PCT(100));
+  if (chosen) {
+    lv_obj_set_style_bg_color(b, theme_primary(), 0);
+    lv_obj_set_style_text_color(b, col(ON_PRIMARY), 0);
+  }
+  return b;
+}
+
+// a colour tile: the colour itself beside its name
+static void add_dot(lv_obj_t *tile, const std::string &hex) {
+  lv_color_t c;
+  if (!parse_colour(hex, &c)) {
+    return;
+  }
+  const int d = scale_r(18);
+  lv_obj_t *dot = lv_obj_create(tile);
+  lv_obj_set_size(dot, d, d);
+  lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(dot, c, 0);
+  lv_obj_set_style_border_width(dot, border_w(), 0);
+  lv_obj_set_style_border_color(dot, col(TEXT_DIM), 0);
+  lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_align(dot, LV_ALIGN_LEFT_MID, gap(), 0);
+  lv_obj_t *label = lv_obj_get_child(tile, 0);
+  lv_obj_update_layout(tile);  // the tile has no width before this
+  lv_obj_set_width(label, lv_obj_get_content_width(tile) - d - 3 * gap());
+  lv_obj_align(label, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
+}
+
+void FilamentSetup::add_footer(const char *text, Footer action, bool primary) {
+  lv_obj_t *b = create_text_btn(footer, text, &FilamentSetup::_handle_footer, this);
+  lv_obj_set_user_data(b, (void*)(intptr_t)action);
+  lv_obj_set_height(b, LV_PCT(100));
+  lv_obj_set_flex_grow(b, 1);
+  if (primary) {
+    lv_obj_set_style_bg_color(b, theme_primary(), 0);
+    lv_obj_set_style_text_color(b, col(ON_PRIMARY), 0);
+  }
+}
+
+void FilamentSetup::show(Step next) {
+  step = next;
+  lv_obj_clean(body);
+  lv_obj_clean(footer);
+
+  switch (step) {
+    case Step::Ask:
+      lv_label_set_text(title, fmt::format(I18n::tr("New filament in {}"), slot_name).c_str());
+      if (!before.material.empty()) {
+        add_dot(add_tile(fmt::format(I18n::tr("Same as before: {}"), describe(before)).c_str(),
+                         SAME_AS_BEFORE, 1, false), before.colour);
+      }
+      add_tile("Choose material and colour", SET_UP, 1, true);
+      add_footer("Not now", LATER, false);
+      break;
+
+    case Step::Material:
+      lv_label_set_text(title, fmt::format(I18n::tr("{}: which material?"), slot_name).c_str());
+      for (size_t i = 0; i < materials.size(); i++) {
+        add_tile(materials[i].c_str(), (int)i, 4, mmu_same_material(materials[i], draft.material));
+      }
+      add_footer(inserted ? "Back" : "Cancel", BACK, false);
+      break;
+
+    case Step::Colour: {
+      lv_label_set_text(title, fmt::format(I18n::tr("{}: which colour is the {}?"), slot_name,
+                                           draft.material).c_str());
+      const std::string chosen = draft.colour.empty() ? "" : mmu_colour_name(draft.colour);
+      const std::vector<MmuColour> &colours = mmu_colours();
+      for (size_t i = 0; i < colours.size(); i++) {
+        add_dot(add_tile(colours[i].name, (int)i, 4, chosen == colours[i].name), colours[i].hex);
+      }
+      add_tile("Other...", CUSTOM_COLOUR, 4, false);
+      if (backend->can_clear_colour()) {
+        add_tile("No colour", NO_COLOUR, 4, false);
+      }
+      add_footer("Back", BACK, false);
+      break;
+    }
+
+    case Step::Amount: {
+      const int slot = slot_index();
+      lv_label_set_text(title, fmt::format("{}: {}", slot_name, describe(draft)).c_str());
+      if (backend->can_set_weight()) {
+        lv_obj_t *ask = lv_label_create(body);
+        lv_obj_set_width(ask, LV_PCT(100));
+        std::string question = I18n::tr("How full is the spool?");
+        if (draft.weight > 0) {
+          question += fmt::format(" ({}g)", draft.weight);
+        }
+        (lv_label_set_text)(ask, question.c_str());
+        const int full = slot >= 0 ? full_weight(backend->slots[slot]) : 1000;
+        const char *names[] = {"Full", "3/4", "Half", "1/4"};
+        for (size_t i = 0; i < 4; i++) {
+          // the nearest one: what is left is rarely a round quarter
+          const bool nearest = draft.weight > 0 &&
+                               std::abs(draft.weight * 100 / full - AMOUNTS[i]) <= 12;
+          add_tile(names[i], (int)i, 4, nearest);
+        }
+      }
+      add_footer("Back", BACK, false);
+      add_footer("Save", SAVE, true);
+      if (slot >= 0 && backend->can_load(slot)) {
+        add_footer("Save and load", SAVE_LOAD, false);
+      }
+      break;
+    }
+  }
+  lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF);
+  refresh_scroll(body);
+}
+
+void FilamentSetup::handle_tile(lv_event_t *e) {
+  const int value = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  if (backend == NULL) {
+    return;
+  }
+  switch (step) {
+    case Step::Ask:
+      if (value == SAME_AS_BEFORE) {
+        // the backend took it for a full spool when it went in
+        const int assumed = draft.weight;
+        draft = before;
+        if (draft.weight <= 0) {
+          draft.weight = assumed;
+        }
+        show(Step::Amount);
+      } else {
+        show(Step::Material);
+      }
+      break;
+
+    case Step::Material:
+      if (value >= 0 && (size_t)value < materials.size()) {
+        draft.material = materials[value];
+        show(Step::Colour);
+      }
+      break;
+
+    case Step::Colour:
+      if (value == CUSTOM_COLOUR) {
+        if (pick_colour) {
+          pick_colour(draft.colour, [this](const std::string &hex) {
+            if (backend != NULL && step == Step::Colour) {
+              draft.colour = hex;
+              show(Step::Amount);
+            }
+          });
+        }
+        return;
+      }
+      draft.colour = value == NO_COLOUR ? "" : mmu_colours()[value].hex;
+      show(Step::Amount);
+      break;
+
+    case Step::Amount:
+      if (slot_index() >= 0) {
+        draft.weight = full_weight(backend->slots[slot_index()]) * AMOUNTS[value] / 100;
+        weight_chosen = true;
+      }
+      show(Step::Amount);
+      break;
+  }
+}
+
+void FilamentSetup::handle_footer(lv_event_t *e) {
+  const int action = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  if (backend == NULL) {
+    return;
+  }
+  if (action == SAVE || action == SAVE_LOAD) {
+    save(action == SAVE_LOAD);
+  } else if (action == BACK && step == Step::Amount) {
+    show(Step::Colour);
+  } else if (action == BACK && step == Step::Colour) {
+    show(Step::Material);
+  } else if (action == BACK && inserted) {
+    show(Step::Ask);
+  } else {
+    close();
+  }
+}
+
+void FilamentSetup::save(bool load) {
+  const int slot = slot_index();
+  if (slot < 0) {
+    close();
+    return;
+  }
+  // only what changed: the backend owns these, and a spool tag may have set them
+  const MmuSlot current = backend->slots[slot];
+  if (!mmu_same_material(draft.material, current.material)) {
+    backend->set_material(slot, draft.material);
+  }
+  if (draft.colour != mmu_normalise_hex(current.colour)) {
+    backend->set_colour(slot, draft.colour);
+  }
+  if (weight_chosen && backend->can_set_weight()) {
+    backend->set_weight(slot, draft.weight);
+  }
+  if (load && backend->can_load(slot)) {
+    backend->load(slot);
+  }
+  close(true);
+}

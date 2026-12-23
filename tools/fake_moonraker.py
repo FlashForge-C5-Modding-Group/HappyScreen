@@ -236,6 +236,8 @@ def parse_args(argv=None):
     g.add_argument("--backend", choices=["afc", "hh", "none"], default="afc",
                    help="afc: AFC lane objects; hh: Happy Hare mmu object; none: no changer")
     g.add_argument("--lanes", type=int, default=4, help="lanes / gates (1-16)")
+    g.add_argument("--creator5", action="store_true",
+                   help="afc: a Creator 5's lanes, three direct heads and an ACE on the first (use with --extruders 4)")
     g.add_argument("--afc-multi-map", action="store_true", help="AFC enable_multiple_mapping (two tools on one lane)")
     g.add_argument("--spoolman", choices=["off", "readonly", "push", "pull"], default="push",
                    help="'off' drops moonraker's spoolman component; for hh, 'pull' makes Happy Hare own "

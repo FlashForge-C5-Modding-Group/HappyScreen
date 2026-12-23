@@ -333,7 +333,8 @@ static void test_permissions(KWebSocketClient &ws) {
     CHECK(!afc.can_load(0));       // already in the tool
     CHECK(!afc.can_load(1));       // prep only -- TOOL_LOAD would fail
     CHECK(afc.can_load(2));
-    CHECK(afc.can_unload());
+    CHECK(afc.can_unload(0));
+    CHECK(!afc.can_unload(2));     // not in the tool
     CHECK(!afc.can_eject(0));      // LANE_UNLOAD refuses the loaded lane
     CHECK(afc.can_eject(1));
     CHECK(afc.can_set_backup(0));
@@ -350,7 +351,7 @@ static void test_permissions(KWebSocketClient &ws) {
     AfcBackend afc(ws);
     afc.refresh();
     CHECK(!afc.can_load(2));
-    CHECK(!afc.can_unload());
+    CHECK(!afc.can_unload(0));
     CHECK(!afc.can_eject(1));
     CHECK(afc.can_set_backup(0));  // wiring a backup is not motion
   }
@@ -363,7 +364,7 @@ static void test_permissions(KWebSocketClient &ws) {
     AfcBackend afc(ws);
     afc.refresh();
     CHECK(!afc.can_load(2));
-    CHECK(!afc.can_unload());
+    CHECK(!afc.can_unload(0));
     CHECK(!afc.can_eject(1));
     CHECK(afc.can_set_backup(0));
   }
@@ -377,7 +378,7 @@ static void test_permissions(KWebSocketClient &ws) {
     afc.refresh();
     CHECK(afc.bypass);
     CHECK(!afc.can_load(2));
-    CHECK(!afc.can_unload());
+    CHECK(!afc.can_unload(0));
   }
 
   // one lane, nothing to fall back to
@@ -424,8 +425,8 @@ static void test_verbs(KWebSocketClient &ws) {
   CHECK_EQ(sent[0], std::string("TOOL_LOAD LANE=lane1"));
 
   sent.clear();
-  afc.unload();
-  CHECK_EQ(sent[0], std::string("TOOL_UNLOAD"));
+  afc.unload(0);
+  CHECK_EQ(sent[0], std::string("TOOL_UNLOAD LANE=lane1"));
 
   sent.clear();
   afc.eject(2);
@@ -520,7 +521,7 @@ static void test_hostile_status(KWebSocketClient &ws) {
       AfcBackend afc(ws);
       try {
         afc.refresh();
-        (void)afc.can_unload();
+        (void)afc.can_unload(0);
       } catch (const std::exception &e) {
         std::cout << "FAIL threw on AFC." << field << " shape " << shape
                   << ": " << e.what() << std::endl;
@@ -540,7 +541,7 @@ static void test_hostile_status(KWebSocketClient &ws) {
   CHECK(afc.slots.empty());
   CHECK_EQ(afc.loaded_slot, -1);
   CHECK(afc.activity == MmuActivity::Idle);
-  CHECK(!afc.can_unload());
+  CHECK(!afc.can_unload(0));
 
   // AFC absent entirely
   json none;
@@ -776,7 +777,7 @@ static void test_hh_faults(KWebSocketClient &ws) {
     CHECK(hh.error && hh.message_error);
     CHECK(hh.activity == MmuActivity::Error);
     CHECK_EQ(hh.message, std::string("Filament stuck in gate 1"));
-    CHECK(!hh.can_load(0) && !hh.can_unload() && !hh.can_eject(0));
+    CHECK(!hh.can_load(0) && !hh.can_unload(0) && !hh.can_eject(0));
     CHECK(hh.can_set_backup(0));
     sent.clear();
     hh.reset_failure();
@@ -847,7 +848,7 @@ static void test_hh_verbs(KWebSocketClient &ws) {
   hh.refresh();
 
   CHECK(hh.can_load(0) && !hh.can_load(1) && hh.can_load(2));  // gate 1 is empty
-  CHECK(!hh.can_unload());
+  CHECK(!hh.can_unload(0));
   CHECK(hh.can_eject(2) && !hh.can_eject(1));
   CHECK(hh.can_clear_colour());
 
@@ -863,7 +864,7 @@ static void test_hh_verbs(KWebSocketClient &ws) {
   CHECK_EQ(sent[0], std::string("MMU_UNLOAD\nMMU_SELECT GATE=1\nMMU_LOAD"));
 
   sent.clear();
-  hh.unload();
+  hh.unload(0);
   CHECK_EQ(sent[0], std::string("MMU_UNLOAD"));
 
   sent.clear();
@@ -1012,6 +1013,14 @@ static void test_tool_helpers() {
 
   CHECK(mmu_same_material("petg", "PETG"));
   CHECK(!mmu_same_material("PLA", "PLA+"));
+  CHECK(mmu_same_family("PLA Basic", "pla"));
+  CHECK(mmu_same_family("PLA+", "Generic PLA"));
+  CHECK(!mmu_same_family("PETG", "PETG-CF"));
+  CHECK(!mmu_same_family("PC", "PC-ABS"));
+  CHECK(!mmu_same_family("PETG", "PCTG"));
+  CHECK_EQ(mmu_colour_name("#000000"), std::string("Black"));
+  CHECK_EQ(mmu_colour_name("8a8d8f"), std::string("Grey"));
+  CHECK_EQ(mmu_colour_name(""), std::string(""));
   CHECK(mmu_colour_distance("#FF0000", "ff0000") == 0);
   CHECK(mmu_colour_distance("", "FF0000") < 0);
   CHECK(mmu_colour_distance("F44336", "E53935") <= MMU_COLOUR_MISMATCH);  // two reds
@@ -1023,6 +1032,107 @@ static void test_tool_helpers() {
   CHECK(mmu_slots_with_spool(slots, 3) == std::vector<int>({0, 1}));
   CHECK(mmu_slots_with_spool(slots, 4).empty());
   CHECK(mmu_slots_with_spool(slots, -1).empty());   // -1 is "no spool", never a match
+}
+
+// The status a Creator 5 with an ACE 2 Pro reports: the three direct heads
+// first, then the ACE's lanes on the first head
+static json creator5_status() {
+  json j = afc_status();
+  json &st = j["printer_state"];
+  st["AFC"]["units"] = json::array({"ACE2 ACE_1", "Toolchanger Tools"});
+  st["AFC"]["lanes"] = json::array({"extruder1", "extruder2", "extruder3", "lane1", "lane2", "lane3", "lane4"});
+  const char *tools[] = {"T1", "T2", "T3", "T0", "T4", "T5", "T6"};
+  json &objects = j["printer_objs"]["objects"];
+  objects = json::array({"print_stats", "AFC", "AFC_Toolchanger Tools"});
+  for (int i = 0; i < 7; i++) {
+    const bool head = i < 3;
+    const std::string name = st["AFC"]["lanes"][i];
+    json lane = afc_lane(name, head ? 0 : i - 2);
+    lane["unit"] = head ? "Tools" : "ACE_1";
+    lane["extruder"] = head ? name : "extruder0";
+    lane["map"] = json::array({tools[i]});
+    st["AFC_lane " + name] = lane;
+    objects.push_back("AFC_lane " + name);
+  }
+  auto fill = [&st](const char *lane, const char *material, const char *colour, bool loaded) {
+    st[std::string("AFC_lane ") + lane].merge_patch({{"prep", true}, {"load", true}, {"tool_loaded", loaded},
+                                                     {"material", material}, {"color", colour}});
+  };
+  fill("extruder1", "PCTG", "#000000", true);
+  fill("extruder3", "PLA", "#B5B5B5", true);
+  fill("lane3", "PLA Basic", "#ffffff", false);
+  fill("lane4", "PLA", "#F44336", false);
+  return j;
+}
+
+static MmuFileTool file_tool(int tool, const char *material, const char *colour) {
+  MmuFileTool t;
+  t.tool = tool;
+  t.material = material;
+  t.colour = colour;
+  t.grams = 10;
+  return t;
+}
+
+static void test_creator5(KWebSocketClient &ws) {
+  load_state(creator5_status());
+  AfcBackend afc(ws);
+  afc.refresh();
+
+  // by head, the ACE's slots with the head they feed
+  std::vector<std::string> names;
+  for (const MmuSlot &s : afc.slots) {
+    names.push_back(s.name);
+  }
+  CHECK(names == std::vector<std::string>({"ACE 1", "ACE 2", "ACE 3", "ACE 4", "Head T1", "Head T2", "Head T3"}));
+  if (names.size() != 7) {
+    return;
+  }
+  CHECK(afc.slots[2].head == 0 && !afc.slots[2].direct);
+  CHECK(afc.slots[6].head == 3 && afc.slots[6].direct);
+
+  // two heads hold filament at once: the slot asked for is the one unloaded
+  CHECK(afc.can_unload(4) && afc.can_unload(6) && !afc.can_unload(2));
+  CHECK(!afc.can_eject(4) && afc.can_eject(2));  // a head has nothing to eject into
+  sent.clear();
+  afc.unload(6);
+  CHECK_EQ(sent[0], std::string("TOOL_UNLOAD LANE=extruder3"));
+
+  // CHANGE_TOOL may only swap heads here, so a load is always TOOL_LOAD
+  json j = creator5_status();
+  j["printer_state"]["AFC"]["current_load"] = "extruder1";
+  load_state(j);
+  afc.refresh();
+  sent.clear();
+  afc.load(2);
+  CHECK_EQ(sent[0], std::string("TOOL_LOAD LANE=lane3"));
+
+  sent.clear();
+  CHECK(afc.can_set_weight());
+  afc.set_weight(2, 750);
+  afc.map_tool(0, 4);
+  afc.reset_tool_map();
+  CHECK_EQ(sent[0], std::string("SET_WEIGHT LANE=lane3 WEIGHT=750"));
+  CHECK_EQ(sent[1], std::string("SET_MAP LANE=extruder1 MAP=T0"));
+  CHECK_EQ(sent[2], std::string("AFC_RESET_MAPPING RUNOUT=no"));
+
+  // the file's T0 is black PCTG, which sits in the second head
+  auto suggest = [&afc](const std::vector<MmuFileTool> &tools) {
+    return mmu_suggest_slots(afc.slots, tools, false);
+  };
+  CHECK(suggest({file_tool(0, "PCTG", "000000")}) == std::vector<int>({4}));
+  // already right: left alone, though another slot would fit as well
+  CHECK(suggest({file_tool(3, "PLA", "B5B5B5")}) == std::vector<int>({6}));
+  // both in the ACE, on one head: still the right filaments
+  CHECK(suggest({file_tool(0, "PLA", "FFFFFF"), file_tool(1, "PLA", "F44336")}) == std::vector<int>({2, 3}));
+  // nothing fits: stays where it is mapped, for the user to see
+  CHECK(suggest({file_tool(2, "ABS", "FFFFFF")}) == std::vector<int>({5}));
+  // T0 takes T1's head, so T1 ends up where T0 was, as SET_MAP will leave it
+  CHECK(suggest({file_tool(0, "PCTG", "000000"), file_tool(1, "TPU", "FFFFFF")}) == std::vector<int>({4, 0}));
+  // two tools, one matching slot: only where it may be shared
+  const std::vector<MmuFileTool> twins = {file_tool(0, "PCTG", "000000"), file_tool(1, "PCTG", "000000")};
+  CHECK(suggest(twins) == std::vector<int>({0, 4}));
+  CHECK(mmu_suggest_slots(afc.slots, twins, true) == std::vector<int>({4, 4}));
 }
 
 static void test_file_tools() {
@@ -1118,6 +1228,7 @@ int main() {
   test_verbs(ws);
   test_hostile_status(ws);
   test_tool_helpers();
+  test_creator5(ws);
   test_file_tools();
   test_tool_map_verbs(ws);
 #ifdef MMU_BACKEND_HH

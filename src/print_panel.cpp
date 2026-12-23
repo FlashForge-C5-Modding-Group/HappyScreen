@@ -129,8 +129,15 @@ PrintPanel::PrintPanel(KWebSocketClient &websocket, std::mutex &lock, PrintStatu
     panel->load_visible_metadata();
   }, LV_EVENT_SCROLL, this);
   lv_obj_add_event_cb(file_grid, [](lv_event_t *e) {
-    static_cast<PrintPanel *>(lv_event_get_user_data(e))->load_visible_metadata();
+    auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
+    // a drag ends on release, so ending while pressed is a glide being caught
+    lv_indev_t *indev = lv_indev_get_act();
+    panel->glide_caught = indev != NULL && indev->proc.state == LV_INDEV_STATE_PRESSED;
+    panel->load_visible_metadata();
   }, LV_EVENT_SCROLL_END, this);
+  lv_obj_add_event_cb(file_grid, [](lv_event_t *e) {
+    static_cast<PrintPanel *>(lv_event_get_user_data(e))->stopping_scroll = false;
+  }, LV_EVENT_SCROLL_BEGIN, this);
 
   // File details sit over the gallery, which retains its scroll position.
   lv_obj_remove_style_all(file_view);
@@ -537,7 +544,8 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_add_event_cb(tile, _handle_callback, LV_EVENT_LONG_PRESSED, this);
+  lv_obj_add_event_cb(tile, _handle_callback, LV_EVENT_PRESSED, this);
+  lv_obj_add_event_cb(tile, _handle_callback, LV_EVENT_CLICKED, this);
   auto *preview_box = create_row(tile);
   lv_obj_set_size(preview_box, LV_PCT(100), 0);
   lv_obj_set_flex_grow(preview_box, 1);
@@ -717,7 +725,15 @@ void PrintPanel::show_browser() {
 }
 
 void PrintPanel::handle_callback(lv_event_t *e) {
-  if (lv_event_get_code(e) != LV_EVENT_LONG_PRESSED || !visible || refreshing_files || printer_busy()) {
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) {
+    // LVGL ends a glide right before the press that catches it, and would then
+    // count the release as a click
+    stopping_scroll = glide_caught;
+    glide_caught = false;
+    return;
+  }
+  if (code != LV_EVENT_CLICKED || stopping_scroll || !visible || refreshing_files || printer_busy()) {
     return;
   }
   auto *target = lv_event_get_current_target(e);

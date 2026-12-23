@@ -20,7 +20,7 @@ class HhBackend : public MmuBackend {
   void refresh() override;
 
   void load(int slot) override;
-  void unload() override;
+  void unload(int slot) override;
   void eject(int slot) override;
   void set_colour(int slot, const std::string &hex) override;
   void set_material(int slot, const std::string &material) override;
@@ -30,7 +30,7 @@ class HhBackend : public MmuBackend {
   // Happy Hare refuses filament motion mid-print (its own toolchanges drive it
   // then) and while it is paused waiting to be recovered.
   bool can_load(int slot) const override;
-  bool can_unload() const override;
+  bool can_unload(int slot) const override;
   bool can_eject(int slot) const override;
   bool can_set_backup(int slot) const override;
   // can_clear_colour() is left at true: MMU_GATE_MAP's validate_color accepts

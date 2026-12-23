@@ -20,6 +20,61 @@ bool mmu_same_material(const std::string &a, const std::string &b) {
          });
 }
 
+std::string mmu_material_family(const std::string &material) {
+  std::vector<std::string> words(1);
+  for (unsigned char c : material) {
+    if (std::isalnum(c)) {
+      words.back() += (char)std::toupper(c);
+    } else if (!words.back().empty()) {
+      words.emplace_back();
+    }
+  }
+  std::string out;
+  for (const std::string &w : words) {
+    if (w.empty() || w == "GENERIC") {
+      continue;
+    }
+    if (out.empty()) {
+      out = w;
+      continue;
+    }
+    // what changes how it prints; anything else is a finish or a hardness
+    for (const char *kept : {"CF", "GF", "ABS", "ASA", "PBT", "PC"}) {
+      if (w == kept) {
+        out += "-" + w;
+      }
+    }
+  }
+  return out;
+}
+
+bool mmu_same_family(const std::string &a, const std::string &b) {
+  return mmu_material_family(a) == mmu_material_family(b);
+}
+
+const std::vector<MmuColour> &mmu_colours() {
+  static const std::vector<MmuColour> colours = {
+    {"Black", "212121"}, {"White", "FFFFFF"}, {"Grey", "9E9E9E"}, {"Red", "F44336"},
+    {"Orange", "FF9800"}, {"Yellow", "FFEB3B"}, {"Green", "4CAF50"}, {"Cyan", "00BCD4"},
+    {"Blue", "2196F3"}, {"Dark blue", "3F51B5"}, {"Purple", "9C27B0"}, {"Pink", "E91E63"},
+    {"Brown", "795548"},
+  };
+  return colours;
+}
+
+std::string mmu_colour_name(const std::string &colour) {
+  const char *best = "";
+  double nearest = -1;
+  for (const MmuColour &c : mmu_colours()) {
+    const double d = mmu_colour_distance(colour, c.hex);
+    if (d >= 0 && (nearest < 0 || d < nearest)) {
+      nearest = d;
+      best = c.name;
+    }
+  }
+  return best;
+}
+
 static bool hex_rgb(const std::string &colour, int rgb[3]) {
   const std::string hex = mmu_normalise_hex(colour);
   if (hex.size() < 6) {
@@ -89,6 +144,80 @@ int mmu_slot_for_tool(const std::vector<MmuSlot> &slots, int tool) {
     }
   }
   return -1;
+}
+
+std::vector<int> mmu_suggest_slots(const std::vector<MmuSlot> &slots,
+                                   const std::vector<MmuFileTool> &tools, bool share) {
+  std::vector<int> want(tools.size(), -1);
+  std::vector<int> mapped;
+  std::vector<bool> used(slots.size(), false);
+  std::vector<int> heads;   // heads a settled tool prints from
+  auto settle = [&](size_t t, int slot) {
+    want[t] = slot;
+    used[slot] = !share;
+    if (slots[slot].head >= 0) {
+      heads.push_back(slots[slot].head);
+    }
+  };
+  auto same_material = [&](size_t t, size_t s) {
+    return mmu_has_filament(slots[s]) && !slots[s].material.empty() && !tools[t].material.empty() &&
+           mmu_same_family(tools[t].material, slots[s].material);
+  };
+
+  for (size_t t = 0; t < tools.size(); t++) {
+    const int slot = mmu_slot_for_tool(slots, tools[t].tool);
+    mapped.push_back(slot);
+    if (slot >= 0 && !used[slot] && same_material(t, slot) &&
+        mmu_colour_distance(tools[t].colour, slots[slot].colour) <= MMU_COLOUR_MISMATCH) {
+      settle(t, slot);
+    }
+  }
+
+  // closest colours first, so one tool can't take another's exact match
+  struct Pair {
+    double distance;
+    size_t tool, slot;
+  };
+  std::vector<Pair> pairs;
+  for (size_t t = 0; t < tools.size(); t++) {
+    for (size_t s = 0; s < slots.size(); s++) {
+      if (want[t] < 0 && !used[s] && same_material(t, s)) {
+        const double d = mmu_colour_distance(tools[t].colour, slots[s].colour);
+        pairs.push_back({d < 0 ? MMU_COLOUR_MISMATCH : d, t, s});
+      }
+    }
+  }
+  std::stable_sort(pairs.begin(), pairs.end(),
+                   [](const Pair &a, const Pair &b) { return a.distance < b.distance; });
+  // a head of its own first: swapping filament in one head is slow and purges
+  for (bool own_head : {true, false}) {
+    for (const Pair &p : pairs) {
+      if (want[p.tool] >= 0 || used[p.slot]) {
+        continue;
+      }
+      if (own_head && (p.distance > MMU_COLOUR_MISMATCH ||
+          std::find(heads.begin(), heads.end(), slots[p.slot].head) != heads.end())) {
+        continue;
+      }
+      settle(p.tool, (int)p.slot);
+    }
+  }
+
+  // no match: stay put, or take a slot its new user came from, as a swap would
+  for (size_t t = 0; t < tools.size(); t++) {
+    if (want[t] >= 0) {
+      continue;
+    }
+    std::vector<int> options = {mapped[t]};
+    options.insert(options.end(), mapped.begin(), mapped.end());
+    for (int slot : options) {
+      if (slot >= 0 && !used[slot]) {
+        settle(t, slot);
+        break;
+      }
+    }
+  }
+  return want;
 }
 
 std::vector<int> mmu_slots_with_spool(const std::vector<MmuSlot> &slots, int spool_id) {

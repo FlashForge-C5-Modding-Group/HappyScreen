@@ -108,6 +108,8 @@ class PrintPanel : public NotifyConsumer {
   lv_obj_t *usb_tab = NULL;
   lv_obj_t *browser_view;
   lv_obj_t *file_grid;
+  bool glide_caught = false;     // a finger landing ended the list's glide
+  bool stopping_scroll = false;  // this touch only did that
   lv_obj_t *file_view;
   lv_obj_t *file_dialog;
   lv_obj_t *delete_dialog = NULL;

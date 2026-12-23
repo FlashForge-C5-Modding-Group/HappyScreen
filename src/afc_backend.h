@@ -19,18 +19,20 @@ class AfcBackend : public MmuBackend {
   void refresh() override;
 
   void load(int slot) override;
-  void unload() override;
+  void unload(int slot) override;
   void eject(int slot) override;
   void set_colour(int slot, const std::string &hex) override;
   void set_material(int slot, const std::string &material) override;
   void set_backup(int slot, int backup) override;
   void reset_failure() override;
+  bool can_set_weight() const override { return !spoolman && weight_tracked; }
+  void set_weight(int slot, int grams) override;
   void dismiss_message() override;
 
   // AFC refuses filament motion while a print is running (its own toolchanges
   // drive it then) and while the unit is bypassed or in an error state.
   bool can_load(int slot) const override;
-  bool can_unload() const override;
+  bool can_unload(int slot) const override;
   bool can_eject(int slot) const override;
   bool can_set_backup(int slot) const override;
   // SET_COLOR stores "#" + whatever it is given, so an empty argument leaves
@@ -45,6 +47,8 @@ class AfcBackend : public MmuBackend {
   bool can_map_tool(int tool) const override;
   void map_tool(int tool, int slot) override;
   bool can_share_slot() const override { return multiple_mapping; }
+  bool can_reset_tool_map() const override { return !printing && !slots.empty(); }
+  void reset_tool_map() override;
 
   // SET_SPOOL_ID only means something with AFC's spoolman link on
   bool can_assign_spool() const override { return spoolman; }

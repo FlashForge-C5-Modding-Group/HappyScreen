@@ -15,6 +15,7 @@ struct Request {
   std::function<void(json &)> callback;
 };
 static std::vector<Request> requests;
+static std::vector<std::string> gcodes;
 KWebSocketClient::KWebSocketClient(hv::EventLoopPtr loop) : WebSocketClient(loop), id(0) {}
 KWebSocketClient::~KWebSocketClient() {}
 int KWebSocketClient::connect(const char *, std::function<void()>, std::function<void()>,
@@ -34,6 +35,7 @@ int KWebSocketClient::send_jsonrpc(const std::string &method, const json &params
 }
 int KWebSocketClient::send_jsonrpc(const std::string &method) { return send_jsonrpc(method, json::object()); }
 int KWebSocketClient::gcode_script(const std::string &code) {
+  gcodes.push_back(code);
   return send_jsonrpc("printer.gcode.script", {{"script", code}});
 }
 void KWebSocketClient::set_gcode_sent_callback(std::function<void(const std::string &)>) {}
@@ -87,8 +89,9 @@ static lv_obj_t *find_icon(lv_obj_t *parent, const lv_img_dsc_t *source) {
   return nullptr;
 }
 
+// the newest one: an earlier fixture's main panel stays on the screen
 static lv_obj_t *main_tabview() {
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(lv_scr_act()); ++i) {
+  for (int i = (int)lv_obj_get_child_cnt(lv_scr_act()) - 1; i >= 0; --i) {
     auto *child = lv_obj_get_child(lv_scr_act(), i);
     if (lv_obj_check_type(child, &lv_tabview_class)) {
       return child;
@@ -329,7 +332,7 @@ static void test_mmu() {
     lv_event_send(card, LV_EVENT_CLICKED, nullptr);
     auto *edit = lv_obj_get_child(lv_scr_act(), -1);
     assert(!lv_obj_has_flag(edit, LV_OBJ_FLAG_HIDDEN));
-    assert((find_label(edit, LV_SYMBOL_CLOSE) != nullptr) == entry.second->can_clear_colour());
+    assert(find_label(edit, "Set filament"));
     f.mmu.pick_spool("S1", -1, [&](int) { picked = true; });
     disconnect(f);
     assert(f.main.home_active() && f.disabled(1));
@@ -365,6 +368,114 @@ static void test_mmu() {
   std::puts("Dynamic MMU detection, priority, controls and reconnect tests passed");
 }
 
+#ifdef MMU_BACKEND_AFC
+// a label ends in dots until it has been laid out
+static void tap(const char *text) {
+  lv_obj_update_layout(lv_scr_act());
+  auto *label = find_label(lv_scr_act(), text);
+  assert(label && lv_obj_is_visible(label));
+  assert(lv_obj_get_width(label) > 10);  // there is room to read it
+  lv_event_send(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
+}
+
+static bool showing(const char *text) {
+  lv_obj_update_layout(lv_scr_act());
+  auto *label = find_label(lv_scr_act(), text);
+  return label && lv_obj_is_visible(label);
+}
+
+static void lane_update(Fixture &f, json status) {
+  json j = {{"params", json::array({status})}};
+  State::get_instance()->consume(j);
+  f.mmu.consume(j);
+}
+
+static void test_filament_setup() {
+  Fixture f;
+  auto spoolman = start_ready(f, "AFC");
+  finish_ready(f, "AFC");
+  spoolman.callback(*new json(components(false)));
+  // AFC forgets a lane that empties, and takes what goes in for a full spool
+  const json out = {{"AFC_lane lane1", {{"prep", false}, {"load", false}, {"material", ""}, {"color", ""},
+                                        {"weight", 0}, {"initial_weight", 1000}}}};
+  const json in = {{"AFC_lane lane1", {{"prep", true}, {"load", true}, {"weight", 1000}}}};
+
+  // sensors settling after the connect, then a print: nothing is asked
+  lane_update(f, out);
+  lane_update(f, in);
+  assert(!showing("New filament in Lane 1"));
+  f.mmu.settle_ms = 0;
+  for (const char *state : {"printing", "paused"}) {
+    lane_update(f, {{"print_stats", {{"state", state}}}});
+    lane_update(f, out);
+    lane_update(f, in);
+    assert(!showing("New filament in Lane 1"));
+  }
+  lane_update(f, {{"print_stats", {{"state", "standby"}}}});
+
+  // put in by hand: material, colour, amount, and nothing sent before Save
+  lane_update(f, out);
+  lane_update(f, in);
+  assert(showing("New filament in Lane 1"));
+  gcodes.clear();
+  tap("Choose material and colour");
+  tap("PETG");
+  tap("Red");
+  assert(showing("Lane 1: Red PETG"));
+  assert(showing("How full is the spool? (1000g)"));
+  tap("Half");
+  assert(showing("How full is the spool? (500g)"));
+  assert(gcodes.empty());
+  tap("Save");
+  assert(gcodes == std::vector<std::string>({"SET_MATERIAL LANE=lane1 MATERIAL=PETG",
+                                             "SET_COLOR LANE=lane1 COLOR=F44336",
+                                             "SET_WEIGHT LANE=lane1 WEIGHT=500"}));
+  assert(!showing("Lane 1: Red PETG"));
+  // some of it is used; the lane's own screen shows what is left
+  lane_update(f, {{"AFC_lane lane1", {{"material", "PETG"}, {"color", "#F44336"}, {"weight", 430}}}});
+
+  // the same spool taken out and put back, with the lane's settings forgotten
+  lane_update(f, out);
+  lane_update(f, in);
+  gcodes.clear();
+  tap("Same as before: Red PETG");
+  tap("Save");
+  assert(gcodes == std::vector<std::string>({"SET_MATERIAL LANE=lane1 MATERIAL=PETG",
+                                             "SET_COLOR LANE=lane1 COLOR=F44336",
+                                             "SET_WEIGHT LANE=lane1 WEIGHT=430"}));
+
+  // set up while still empty: the lane shows it
+  select_page(f.tabs(), 1);
+  lane_update(f, out);
+  lane_update(f, {{"AFC_lane lane1", {{"material", "PETG"}, {"color", "#F44336"}, {"weight", 500}}}});
+  assert(showing("PETG 50%"));
+
+  // a spool tag answers while the question is up; filament pulled out again
+  // withdraws it
+  lane_update(f, out);
+  lane_update(f, in);
+  assert(showing("New filament in Lane 1"));
+  lane_update(f, {{"AFC_lane lane1", {{"material", "ABS"}, {"color", "#212121"}}}});
+  assert(!showing("New filament in Lane 1"));
+  lane_update(f, out);
+  lane_update(f, in);
+  assert(showing("New filament in Lane 1"));
+  lane_update(f, out);
+  assert(!showing("New filament in Lane 1"));
+  lane_update(f, in);
+  tap("Not now");
+  assert(!showing("New filament in Lane 1"));
+
+  // going offline leaves nothing on top
+  lane_update(f, out);
+  lane_update(f, in);
+  assert(showing("New filament in Lane 1"));
+  disconnect(f);
+  assert(!showing("New filament in Lane 1"));
+  std::puts("Guided filament setup tests passed");
+}
+#endif
+
 int main(int argc, char **argv) {
   assert(Config::get_instance()->load("grumpyscreen.cfg"));
   const std::string mode = argc > 1 ? argv[1] : "";
@@ -392,5 +503,8 @@ int main(int argc, char **argv) {
     test_spoolman();
   } else {
     test_mmu();
+#ifdef MMU_BACKEND_AFC
+    test_filament_setup();
+#endif
   }
 }

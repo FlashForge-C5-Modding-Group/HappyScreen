@@ -12,6 +12,19 @@
 std::string mmu_normalise_hex(const std::string &colour);
 // case-insensitive: vendors store "PETG" and "petg" alike
 bool mmu_same_material(const std::string &a, const std::string &b);
+// What a material prints as, without brand or finish: "PLA Basic", "PLA+" and
+// "Generic PLA" are "PLA". Fibre fill and blends stay: "PETG-CF", "PC-ABS".
+std::string mmu_material_family(const std::string &material);
+bool mmu_same_family(const std::string &a, const std::string &b);
+
+// The colours offered by name when setting a slot's filament
+struct MmuColour {
+  const char *name;
+  const char *hex;
+};
+const std::vector<MmuColour> &mmu_colours();
+// the nearest of them, "" if this is not a colour
+std::string mmu_colour_name(const std::string &colour);
 
 // CIE76 delta E between two colours, -1 if either is not one.
 // Thresholds measured on the common filament presets:
@@ -26,6 +39,13 @@ bool mmu_has_filament(const MmuSlot &slot);
 int mmu_slot_for_tool(const std::vector<MmuSlot> &slots, int tool);
 // the slots holding spoolman spool <spool_id>, in order; none for a negative id
 std::vector<int> mmu_slots_with_spool(const std::vector<MmuSlot> &slots, int spool_id);
+
+// The slot to print each tool from, -1 for none. A tool stays where it is
+// mapped when that slot holds its material and colour; the rest take the
+// closest colour of the same material, on a head of their own where one has a
+// colour that fits. share: several tools may draw from one slot.
+std::vector<int> mmu_suggest_slots(const std::vector<MmuSlot> &slots,
+                                   const std::vector<MmuFileTool> &tools, bool share);
 
 // Tools a file uses (filament weight > 0) from its moonraker metadata response.
 std::vector<MmuFileTool> mmu_file_tools(const json &metadata);

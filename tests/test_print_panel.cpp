@@ -350,7 +350,7 @@ static void test_tile_captions(PrintPanel &panel, PrintStatusPanel &status) {
     assert(lv_obj_get_x(weight) + lv_obj_get_width(weight) <=
         lv_obj_get_width(footer) - lv_obj_get_style_pad_right(footer, 0));
     if (check_start_path) {
-      click(example.caption.c_str(), LV_EVENT_LONG_PRESSED);
+      click(example.caption.c_str());
       assert(find_label(lv_layer_top(), path.c_str()));
       click("Print");
       assert(take("printer.print.start").params["filename"] == path);
@@ -379,7 +379,7 @@ static void test_tile_captions(PrintPanel &panel, PrintStatusPanel &status) {
   assert(!lv_anim_get(short_name, nullptr));
   assert(!lv_anim_get(last, nullptr));
   assert(!lv_anim_get(material, nullptr));
-  click(long_name.c_str(), LV_EVENT_LONG_PRESSED);
+  click(long_name.c_str());
   auto *modal_name = find_label(lv_layer_top(), long_path.c_str());
   assert(modal_name);
   lv_obj_update_layout(lv_layer_top());
@@ -389,7 +389,7 @@ static void test_tile_captions(PrintPanel &panel, PrintStatusPanel &status) {
   assert(lv_anim_get(modal_name, nullptr)); // still scrolls when details arrive
   click("Back");
   assert(!lv_anim_get(modal_name, nullptr));
-  click("part_1", LV_EVENT_LONG_PRESSED);
+  click("part_1");
   auto *short_modal_name = find_label(lv_layer_top(), "part_1.gcode");
   assert(short_modal_name);
   lv_obj_update_layout(lv_layer_top());
@@ -454,11 +454,11 @@ static void test_preview_cache(PrintPanel &panel) {
   auto *decoded = _lv_img_cache_open(source, lv_color_black(), 0);
   assert(decoded && decoded->dec_dsc.img_data);
   const void *pixels = decoded->dec_dsc.img_data;
-  click("cache_0", LV_EVENT_LONG_PRESSED);
+  click("cache_0");
   click("Back");
   assert(requests.empty());
 
-  click("cache_1", LV_EVENT_LONG_PRESSED);
+  click("cache_1");
   click("Delete");
   choose(lv_obj_get_parent(find_label(lv_layer_top(), "Delete file")), 0);
   auto deletion = take("server.files.delete_file");
@@ -614,25 +614,38 @@ static void test_tile_activation(PrintPanel &panel) {
     auto *pointer = create_pointer();
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
     assert(pointer->proc.types.pointer.act_obj == tile);
+    assert(!find_action(lv_layer_top(), "Print")); // it opens on release
     pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
-    assert(!find_action(lv_layer_top(), "Print")); // a tap never opens the dialog
+    assert(find_action(lv_layer_top(), "Print"));
+    assert(!find_label(lv_layer_top(), "Delete file", true));
+    assert(requests.empty()); // the opening tap cannot start a print or delete
+    click("Back");
+    assert(!find_action(lv_layer_top(), "Print"));
 
+    // A slow tap opens it too, once the finger lifts.
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-    assert(!find_action(lv_layer_top(), "Print")); // pressing alone never opens it
     usleep((pointer->driver->long_press_time + 1) * 1000);
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
+    assert(!find_action(lv_layer_top(), "Print"));
+    pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
     assert(find_action(lv_layer_top(), "Print"));
-    // Keep the opening touch down as the dialog appears, then drift onto
-    // an action. It must take a fresh touch to press Print or Delete.
-    lv_obj_update_layout(lv_layer_top());
-    auto *action = find_action(lv_layer_top(), source == 0 ? "Print" : "Delete");
-    const int release_x = (action->coords.x1 + action->coords.x2) / 2;
-    const int release_y = (action->coords.y1 + action->coords.y2) / 2;
-    pointer_event(pointer, release_x, release_y, LV_INDEV_STATE_PRESSED);
-    pointer_event(pointer, release_x, release_y, LV_INDEV_STATE_RELEASED);
-    assert(find_action(lv_layer_top(), "Delete"));
-    assert(!find_label(lv_layer_top(), "Delete file", true));
-    assert(requests.empty()); // releasing a hold cannot start a print or delete
+    click("Back");
+
+    // A touch that catches the list while it glides only stops it.
+    pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
+    pointer_event(pointer, x, y - Theme::scale_r(30), LV_INDEV_STATE_PRESSED);
+    pointer_event(pointer, x, y - Theme::scale_r(60), LV_INDEV_STATE_PRESSED);
+    pointer_event(pointer, x, y - Theme::scale_r(60), LV_INDEV_STATE_RELEASED);
+    assert(pointer->proc.types.pointer.scroll_obj == grid); // still gliding
+    pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
+    assert(pointer->proc.types.pointer.scroll_obj == nullptr);
+    pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
+    assert(!find_action(lv_layer_top(), "Print"));
+    lv_obj_scroll_to_y(grid, 0, LV_ANIM_OFF);
+    lv_obj_update_layout(panel_root);
+    pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
+    pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
+    assert(find_action(lv_layer_top(), "Print")); // and the next tap opens
     click("Back");
 
     // Pausing mid-scroll past the hold threshold must not open a dialog.
@@ -702,7 +715,7 @@ static void test_large_library(PrintPanel &panel) {
     first_preview.callback(first_data); // cache the reply after its tile was recycled
     if (source == 0) {
       auto pending_preview = take("server.files.metadata");
-      click("archive_2002", LV_EVENT_LONG_PRESSED);
+      click("archive_2002");
       assert(lv_obj_has_state(lv_obj_get_parent(label("Print")), LV_STATE_DISABLED));
       // Uploads can move an open file outside the recycled tile window. The
       // dialog must finish loading it even while its card has no widget.
@@ -729,7 +742,7 @@ static void test_large_library(PrintPanel &panel) {
       assert(requests.front().params["filename"] != first_path);
       reply("server.files.metadata", metadata());
     }
-    click("archive_2002", LV_EVENT_LONG_PRESSED);
+    click("archive_2002");
     assert(find_label(lv_layer_top(), (directory + "archive_2002.gcode").c_str(), true));
     click("Delete");
     auto *title = find_label(lv_layer_top(), "Delete file");
@@ -973,7 +986,7 @@ static void test_usb_metadata_scan(PrintPanel &panel) {
   assert(requests.front().params == json({{"filename", path}}));
   auto *card = lv_obj_get_parent(label("usb_preview"));
   assert(find_spinner(card));
-  click("usb_preview", LV_EVENT_LONG_PRESSED);
+  click("usb_preview");
   assert(lv_obj_has_state(lv_obj_get_parent(label("Print")), LV_STATE_DISABLED));
   reply("server.files.metascan", preview);
   assert(requests.empty() && !find_spinner(card));
@@ -1000,7 +1013,7 @@ static void test_usb_metadata_scan(PrintPanel &panel) {
   assert(!find_spinner(card) && find_label(card, "Unavailable"));
 
   // Upstream Moonraker uses 404 for the same missing-metadata response.
-  click("usb_preview", LV_EVENT_LONG_PRESSED);
+  click("usb_preview");
   auto not_found = missing;
   not_found["error"]["code"] = 404;
   reply("server.files.metadata", not_found);
@@ -1444,7 +1457,7 @@ static void test_navigation(KWebSocketClient &ws, std::mutex &lock) {
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
   }
-  click("part_0", LV_EVENT_LONG_PRESSED);
+  click("part_0");
   click("Print");
   assert(take("printer.print.start").params["filename"] == "part_0.gcode");
   assert(main.home_active()); // starting a print leaves the file browser
@@ -1534,7 +1547,7 @@ int main(int argc, char **argv) {
       stress_preview_scrolling(data);
     }
     if (const char *selected = std::getenv("PRINT_PANEL_FILE")) {
-      click(selected, LV_EVENT_LONG_PRESSED);
+      click(selected);
     }
     if (std::getenv("PRINT_PANEL_HOME") != nullptr) {
       select_page(tabs, 0);
@@ -1605,7 +1618,7 @@ int main(int argc, char **argv) {
   reply("server.files.metadata", {{"error", {{"message", "Missing metadata"}}}});
   assert(!find_spinner(first));
   assert(requests.front().params["filename"] == "part_1.gcode");
-  click("part_0", LV_EVENT_LONG_PRESSED);
+  click("part_0");
   assert(find_spinner(first)); // retrying a failed preview restarts its spinner
   // A failed tile can be retried while another preview is still in flight.
   reply("server.files.metadata", metadata());
@@ -1672,7 +1685,7 @@ int main(int argc, char **argv) {
     reply("server.files.metadata", metadata());
   }
   // The USB and printer files share a basename but retain their full paths.
-  click("a \"b\"", LV_EVENT_LONG_PRESSED);
+  click("a \"b\"");
   assert(find_label(lv_layer_top(), "usb/models/a \"b\".gcode"));
   assert(lv_obj_is_visible(find_label(panel_root, "a \"b\""))); // the gallery remains behind the modal
   auto *modal = lv_obj_get_parent(lv_obj_get_parent(label("Print")));
@@ -1689,7 +1702,7 @@ int main(int argc, char **argv) {
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
   }
-  click("a \"b\"", LV_EVENT_LONG_PRESSED);
+  click("a \"b\"");
   click("Delete");
   for (const char *state : {"printing", "paused"}) {
     printer_state(state);
@@ -1709,7 +1722,7 @@ int main(int argc, char **argv) {
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
   }
-  click("a \"b\"", LV_EVENT_LONG_PRESSED);
+  click("a \"b\"");
   assert(find_action(lv_layer_top(), "Print"));
   click("Delete");
   assert(find_label(lv_layer_top(), "Delete file"));
@@ -1729,7 +1742,7 @@ int main(int argc, char **argv) {
   // Unplugging USB while its selected file is loading returns to the gallery.
   panel.handle_file_list_change(changed);
   reply_files({{"result", json::array({with_usb["result"].back()})}});
-  click("a \"b\"", LV_EVENT_LONG_PRESSED);
+  click("a \"b\"");
   assert(lv_obj_has_state(lv_obj_get_parent(label("Print")), LV_STATE_DISABLED));
   stale = take("server.files.metadata");
   panel.handle_file_list_change(changed);

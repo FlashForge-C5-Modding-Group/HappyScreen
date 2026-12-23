@@ -56,6 +56,20 @@ static MmuActivity afc_activity(const std::string &state, bool error) {
   return MmuActivity::Moving;
 }
 
+// "extruder" is head 0, "extruder2" head 2
+static int head_number(const std::string &extruder) {
+  size_t i = extruder.size();
+  while (i > 0 && std::isdigit((unsigned char)extruder[i - 1])) {
+    i--;
+  }
+  return i < extruder.size() && extruder.size() - i < 4 ? std::stoi(extruder.substr(i)) : 0;
+}
+
+static std::string text_field(const json &j, const char *key) {
+  const auto it = j.find(key);
+  return it != j.end() && it->is_string() ? it->template get<std::string>() : "";
+}
+
 void AfcBackend::refresh() {
   State *state = State::get_instance();
   json &afc = state->get_data("/printer_state/AFC"_json_pointer);
@@ -174,18 +188,48 @@ void AfcBackend::refresh() {
 
   std::vector<std::string> runout; // per-slot runout lane name, resolved below
   auto &lane_names = afc["/lanes"_json_pointer];
+  std::vector<std::string> names;
+  std::map<std::string, std::string> lane_extruder;
+  std::vector<std::string> heads;
   if (lane_names.is_array()) {
     for (auto &l : lane_names) {
-      if (!l.is_string()) {
+      if (!l.is_string() || !lane_objs.count(l.template get<std::string>())) {
         continue;
       }
       const std::string lane_name = l.template get<std::string>();
-      auto obj = lane_objs.find(lane_name);
-      if (obj == lane_objs.end()) {
-        continue;
+      names.push_back(lane_name);
+      const std::string extruder = text_field(
+          state->get_data(json::json_pointer(fmt::format("/printer_state/{}", lane_objs[lane_name]))), "extruder");
+      lane_extruder[lane_name] = extruder;
+      if (std::find(heads.begin(), heads.end(), extruder) == heads.end()) {
+        heads.push_back(extruder);
       }
-
-      json &st = state->get_data(json::json_pointer(fmt::format("/printer_state/{}", obj->second)));
+    }
+  }
+  // Several heads: slots go in head order, a unit's lanes with the head it
+  // feeds. AFC lists the heads' own lanes first, whatever their number.
+  const bool several_heads = heads.size() > 1;
+  if (several_heads) {
+    std::stable_sort(names.begin(), names.end(), [&](const std::string &a, const std::string &b) {
+      return head_number(lane_extruder[a]) < head_number(lane_extruder[b]);
+    });
+  }
+  // "ACE2 ACE_1" is an ACE called ACE_1
+  std::vector<std::string> aces;
+  auto &units = afc["/units"_json_pointer];
+  if (units.is_array()) {
+    for (auto &u : units) {
+      const std::string unit = u.is_string() ? u.template get<std::string>() : "";
+      const size_t space = unit.find(' ');
+      if (unit.rfind("ACE", 0) == 0 && space != std::string::npos) {
+        aces.push_back(unit.substr(space + 1));
+      }
+    }
+  }
+  std::map<std::string, int> ace_slots;
+  {
+    for (const std::string &lane_name : names) {
+      json &st = state->get_data(json::json_pointer(fmt::format("/printer_state/{}", lane_objs[lane_name])));
       MmuSlot slot;
       // "lane12" reads awkwardly as a title; show "Lane 12". Custom names,
       // which AFC also allows, pass through untouched.
@@ -194,6 +238,25 @@ void AfcBackend::refresh() {
           std::all_of(lane_name.begin() + 4, lane_name.end(),
                       [](unsigned char c) { return std::isdigit(c); })) {
         slot.name = fmt::format("Lane {}", lane_name.substr(4));
+        // an ACE's lanes by the slot number on the unit
+        const std::string unit = text_field(st, "unit");
+        const auto ace = std::find(aces.begin(), aces.end(), unit);
+        if (ace != aces.end()) {
+          const auto index = st.find("lane");
+          const int count = ++ace_slots[unit];
+          const int number = index != st.end() && index->is_number_integer() &&
+                             index->template get<int>() > 0 ? index->template get<int>() : count;
+          slot.name = aces.size() > 1 ? fmt::format("ACE {}-{}", ace - aces.begin() + 1, number)
+                                      : fmt::format("ACE {}", number);
+        }
+      }
+      if (several_heads) {
+        slot.head = head_number(lane_extruder[lane_name]);
+        // a head with no unit behind it is its own lane, named after the extruder
+        slot.direct = lane_name.rfind("extruder", 0) == 0;
+        if (slot.direct) {
+          slot.name = fmt::format("Head T{}", slot.head);
+        }
       }
       std::string runout_lane;
       // AFC published `map` as a string until 1.2.x, then as a list of the
@@ -284,13 +347,14 @@ bool AfcBackend::can_load(int slot) const {
   return motion_ok() && valid(slot) && slots[slot].ready && !slots[slot].tool_loaded;
 }
 
-bool AfcBackend::can_unload() const {
-  return motion_ok() && loaded_slot >= 0;
+bool AfcBackend::can_unload(int slot) const {
+  return motion_ok() && valid(slot) && slots[slot].tool_loaded;
 }
 
 bool AfcBackend::can_eject(int slot) const {
-  // LANE_UNLOAD refuses the lane that is loaded to the extruder
-  return motion_ok() && valid(slot) && !slots[slot].tool_loaded &&
+  // LANE_UNLOAD refuses the lane that is loaded to the extruder, and a head's
+  // own lane has no unit to wind it back into
+  return motion_ok() && valid(slot) && !slots[slot].tool_loaded && !slots[slot].direct &&
          (slots[slot].prepped || slots[slot].ready);
 }
 
@@ -306,16 +370,22 @@ void AfcBackend::load(int slot) {
     return;
   }
   // CHANGE_TOOL unloads whatever is in the tool first; TOOL_LOAD assumes it is
-  // already empty and errors otherwise
-  if (loaded_slot >= 0 && loaded_slot != slot) {
+  // already empty and errors otherwise. With several heads it is TOOL_LOAD that
+  // picks up the slot's head and clears it; a Creator 5's CHANGE_TOOL may only
+  // swap heads and load nothing.
+  if (slots[slot].head < 0 && loaded_slot >= 0 && loaded_slot != slot) {
     ws.gcode_script(fmt::format("CHANGE_TOOL LANE={}", lane_id(slot)));
   } else {
     ws.gcode_script(fmt::format("TOOL_LOAD LANE={}", lane_id(slot)));
   }
 }
 
-void AfcBackend::unload() {
-  ws.gcode_script("TOOL_UNLOAD");
+// by lane: every head can hold one, and a bare TOOL_UNLOAD takes the current
+void AfcBackend::unload(int slot) {
+  if (!valid(slot)) {
+    return;
+  }
+  ws.gcode_script(fmt::format("TOOL_UNLOAD LANE={}", lane_id(slot)));
 }
 
 void AfcBackend::eject(int slot) {
@@ -350,6 +420,13 @@ void AfcBackend::set_material(int slot, const std::string &material) {
                               lane_id(slot), KWebSocketClient::quote_arg(material)));
 }
 
+void AfcBackend::set_weight(int slot, int grams) {
+  if (!valid(slot)) {
+    return;
+  }
+  ws.gcode_script(fmt::format("SET_WEIGHT LANE={} WEIGHT={}", lane_id(slot), grams));
+}
+
 void AfcBackend::set_backup(int slot, int backup) {
   if (!valid(slot) || (backup >= 0 && !valid(backup))) {
     return;
@@ -375,6 +452,9 @@ void AfcBackend::map_tool(int tool, int slot) {
   ws.gcode_script(fmt::format("SET_MAP LANE={} MAP=T{}", lane_id(slot), tool));
 }
 
+void AfcBackend::reset_tool_map() {
+  ws.gcode_script("AFC_RESET_MAPPING RUNOUT=no");  // leaves infinite spool alone
+}
 
 void AfcBackend::reset_failure() {
   ws.gcode_script("RESET_FAILURE");

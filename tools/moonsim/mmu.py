@@ -51,6 +51,42 @@ def make_lane(name, index, tool, material, color, prep, load, weight):
             "filament_status_led": "ready", "status": "", "dist_hub": 1200}
 
 
+# A Creator 5 with an ACE 2 Pro: the ACE's four lanes feed the first head, the
+# other three heads take filament directly. AFC lists the heads first.
+# (name, unit, extruder, tool, material, colour, filled, weight)
+CREATOR5_LANES = [
+    ("extruder1", "Tools", "extruder1", "T1", "PCTG", "#000000", True, 943),
+    ("extruder2", "Tools", "extruder2", "T2", "", "", False, 0),
+    ("extruder3", "Tools", "extruder3", "T3", "PLA", "#B5B5B5", True, 999),
+    ("lane1", "ACE_1", "extruder0", "T0", "", "", False, 0),
+    ("lane2", "ACE_1", "extruder0", "T4", "PLA", "#8a8d8f", False, 0),
+    ("lane3", "ACE_1", "extruder0", "T5", "PLA Basic", "#ffffff", True, 1000),
+    ("lane4", "ACE_1", "extruder0", "T6", None, "", True, 0),
+]
+
+
+def build_creator5(afc):
+    afc.update(units=["ACE2 ACE_1", "Toolchanger Tools"], spoolman=None,
+               extruders=["extruder%d" % i for i in range(4)],
+               hubs=["ACE_1_hub%d" % i for i in range(1, 5)],
+               lanes=[r[0] for r in CREATOR5_LANES], maps=[r[3] for r in CREATOR5_LANES])
+    STATE["AFC_Toolchanger Tools"] = {}
+    for name, unit, extruder, tool, material, colour, filled, weight in CREATOR5_LANES:
+        lane = make_lane(name, int(name[-1]), tool, material, colour, filled, filled, weight)
+        lane.update(unit=unit, extruder=extruder, tool_loaded=filled and unit == "Tools",
+                    hub="direct" if unit == "Tools" else "ACE_1_hub" + name[-1])
+        STATE[lane_key(name)] = lane
+
+
+def afc_insert(name, filled):
+    """SIM_INSERT LANE= [REMOVE=1]: a hand puts filament in a lane, or takes it out."""
+    lane = STATE[lane_key(name)]
+    lane.update(prep=filled, load=filled, filament_status="Ready" if filled else "Not Ready")
+    if lane["unit"] == "Tools":
+        lane["tool_loaded"] = filled
+    mark(lane_key(name))
+
+
 def build_afc(a):
     count = max(1, min(a.lanes, len(LANE_PRESETS)))
     afc = {"current_load": None, "current_lane": None, "next_lane": None, "current_state": "Idle",
@@ -61,6 +97,10 @@ def build_afc(a):
            "hubs": ["toolhead_4way_hub"], "buffers": [], "message": {"message": "", "type": ""},
            "led_state": True, "multiple_tool_mapping": bool(a.afc_multi_map)}
     STATE["AFC"] = afc
+    if a.creator5:
+        build_creator5(afc)
+        refresh_message()
+        return
     taken = set()
     for i in range(count):
         mat, col, filled, tool, wt = LANE_PRESETS[i]
@@ -315,7 +355,16 @@ async def handle_afc(cmd):
     elif cmd.name in ("TOOL_LOAD", "CHANGE_TOOL"):
         await afc_load(cmd.get("LANE"), toolchange=cmd.name == "CHANGE_TOOL")
     elif cmd.name == "TOOL_UNLOAD":
+        lane = STATE.get(lane_key(cmd.get("LANE", "")))
+        if lane is not None and lane["tool_loaded"] and lane["name"] != afc["current_load"]:
+            afc["current_load"] = lane["name"]     # TOOL_UNLOAD picks up that lane's head
         await afc_unload()
+    elif cmd.name == "SIM_INSERT":
+        afc_insert(cmd.get("LANE"), not cmd.get_int("REMOVE", 0))
+    elif cmd.name == "AFC_RESET_MAPPING":
+        for lane, tool in zip([STATE[lane_key(n)] for n in afc["lanes"]], afc["maps"]):
+            lane["map"], lane["current_map"] = [tool], tool
+        mark(*(lane_key(n) for n in afc["lanes"]))
     elif cmd.name == "LANE_UNLOAD":
         await afc_eject(cmd.get("LANE"))
     elif cmd.name == "SET_MATERIAL":

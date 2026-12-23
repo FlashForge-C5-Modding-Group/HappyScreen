@@ -345,7 +345,15 @@ void ExtruderPanel::handle_extruder_select(lv_event_t *e) {
   // a multi toolhead picks the head up with its T macro; otherwise only the
   // extruder Klipper drives changes
   if (Config::get_instance()->get<bool>("/ui/extruder_select_tool_change") && tool >= 0) {
-    ws.gcode_script(fmt::format("T{}", tool));
+    // AFC's T(n) follows its tool map and may load a lane, so it can bring
+    // another head: ask its toolchanger for this one
+    json &objects = State::get_instance()->get_data("/printer_objs/objects"_json_pointer);
+    const bool afc_toolchanger = objects.is_array() &&
+        std::any_of(objects.begin(), objects.end(), [](const json &o) {
+          return o.is_string() && o.template get<std::string>().rfind("AFC_Toolchanger", 0) == 0;
+        });
+    ws.gcode_script(afc_toolchanger ? fmt::format("AFC_SELECT_TOOL TOOL={}", name)
+                                    : fmt::format("T{}", tool));
   } else {
     ws.gcode_script(fmt::format("ACTIVATE_EXTRUDER EXTRUDER={}", name));
   }

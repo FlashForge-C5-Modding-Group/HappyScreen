@@ -69,6 +69,9 @@ void ToolMapPanel::create() {
   lv_obj_set_flex_grow(title, 1);
   lv_obj_set_style_pad_left(title, gap(), 0);
 
+  auto_btn = create_text_btn(controls, "Match colours", &ToolMapPanel::_handle_action, this);
+  lv_obj_set_size(auto_btn, scale_w(110), touch_h());
+
   print_btn = std::make_unique<ButtonContainer>(controls, Icons::PRINT, "Print",
                                                 &ToolMapPanel::_handle_action, this);
   back_btn = std::make_unique<ButtonContainer>(controls, Icons::BACK, "Back",
@@ -116,15 +119,22 @@ void ToolMapPanel::open(MmuBackend *b, const std::vector<MmuFileTool> &t,
   backend = b;
   tools = t;
   print = p;
-  want.clear();
-  for (const MmuFileTool &tool : tools) {
-    want.push_back(mmu_slot_for_tool(backend->slots, tool.tool));
-  }
+  suggest();
   lv_label_set_text(title, fmt::format(I18n::tr("Preparing {}"), filename).c_str());
   lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(cont);
   lv_obj_scroll_to_y(table, 0, LV_ANIM_OFF);
   update();
+}
+
+// the closest filament for every tool the printer lets us map
+void ToolMapPanel::suggest() {
+  want = mmu_suggest_slots(backend->slots, tools, backend->can_share_slot());
+  for (size_t t = 0; t < tools.size(); t++) {
+    if (!backend->can_map_tool(tools[t].tool)) {
+      want[t] = mmu_slot_for_tool(backend->slots, tools[t].tool);
+    }
+  }
 }
 
 void ToolMapPanel::close() {
@@ -155,7 +165,8 @@ void ToolMapPanel::assign(size_t t, int slot) {
 }
 
 // Red cross (blocks Print): no slot, or no filament in it. Amber warning:
-// another material, or a colour past MMU_COLOUR_MISMATCH.
+// another material or none set, a colour past MMU_COLOUR_MISMATCH, or too
+// little left.
 void ToolMapPanel::update() {
   if (!is_open() || backend == NULL) {
     return;
@@ -173,22 +184,26 @@ void ToolMapPanel::update() {
 
     const bool missing = slot == NULL || !mmu_has_filament(*slot);
     p.other_material = !missing && !tool.material.empty() && !slot->material.empty() &&
-                       !mmu_same_material(tool.material, slot->material);
+                       !mmu_same_family(tool.material, slot->material);
     const bool other_colour = !missing &&
                               mmu_colour_distance(tool.colour, slot->colour) > MMU_COLOUR_MISMATCH;
-    p.status = missing ? Status::Blocked : p.other_material || other_colour ? Status::Warn : Status::Ok;
+    p.unconfigured = slot == NULL || slot->material.empty();
+    // as on the MMU tab
+    const bool weighed = (backend->spoolman || backend->weight_tracked) && !missing && slot->weight > 0;
+    p.low = weighed && slot->weight < tool.grams;
+    p.status = missing ? Status::Blocked
+               : p.other_material || other_colour || p.unconfigured || p.low ? Status::Warn : Status::Ok;
     p.file_colour = tool.colour;
     p.slot_colour = slot != NULL ? slot->colour : "";
     p.slot_filled = !missing;
-    p.unconfigured = slot == NULL || slot->material.empty();
     blocked = blocked || missing;
-
-    const bool weighed = backend->spoolman && slot != NULL && slot->weight > 0;  // as on the MMU tab
     const std::string cells[COLS] = {
       p.status == Status::Blocked ? LV_SYMBOL_CLOSE : p.status == Status::Warn ? LV_SYMBOL_WARNING : LV_SYMBOL_OK,
       fmt::format("T{}", tool.tool), tool.material, weight_text(tool.grams), "", "to", "",
-      slot != NULL ? slot->name : "None", p.unconfigured ? "Empty" : slot->material,
-      weighed ? weight_text(slot->weight) : "n/a",
+      slot != NULL ? slot->name : "None",
+      !p.unconfigured ? slot->material : missing ? "Empty" : "Not set",
+      // counted down by the printer from what it was told: an estimate
+      weighed ? (backend->spoolman ? "" : "~") + weight_text(slot->weight) : "n/a",
     };
     for (uint16_t c = 0; c < COLS; c++) {
       lv_table_set_cell_value(table, row, c, cells[c].c_str());
@@ -284,7 +299,8 @@ void ToolMapPanel::handle_table(lv_event_t *e) {
     dsc->label_dsc->color = col(TEXT_DIM);
   } else if (column == SLOT_MAT && p->unconfigured) {
     dsc->label_dsc->color = col(DANGER);
-  } else if ((column == FILE_MAT || column == SLOT_MAT) && p->other_material) {
+  } else if (((column == FILE_MAT || column == SLOT_MAT) && p->other_material) ||
+             ((column == REQ || column == AVAIL) && p->low)) {
     dsc->label_dsc->color = col(WARNING);
   }
 }
@@ -356,6 +372,9 @@ void ToolMapPanel::handle_action(lv_event_t *e) {
   }
   if (btn == back_btn->get_container()) {
     close();
+  } else if (btn == auto_btn) {
+    suggest();
+    update();
   } else if (btn == print_btn->get_container() && !lv_obj_has_state(btn, LV_STATE_DISABLED)) {
     // one map command per changed tool, queued ahead of the print. In file
     // order is safe where the vendor swaps (AFC): no two rows share a slot

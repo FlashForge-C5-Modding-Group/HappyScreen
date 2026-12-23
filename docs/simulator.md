@@ -73,6 +73,7 @@ Useful `SIM_ARGS` flags (`python3 tools/fake_moonraker.py --help` lists all):
 | `--update MODE` | COSMOS update check: `none`, `ok`, `fail`, `refuse`, `nightly`, `invalid`, `busy`, `missing`; a comma-separated list moves on each refresh |
 | `--klippy STATE` | Start `ready`, `shutdown` or `disconnected` |
 | `--afc-multi-map` | AFC `enable_multiple_mapping` |
+| `--creator5` | A Creator 5's AFC lanes: three heads fed directly and an ACE on the first (with `--extruders 4`, `SIM_SPOOLMAN=off`) |
 | `--message TEXT`, `--message-type error` | Seed the AFC message queue |
 | `--spoolman-lanes 1,3` | Give AFC lanes a Spoolman spool |
 | `--http-thumbnails` | The UI fetches thumbnails over HTTP |
@@ -172,7 +173,7 @@ and swipe scrolling without a scrollbar or a gallery Back button. The small
 480×272 screen fits three cards across; the normal 800×480 screen fits four.
 The cards use narrower previews and compact caption padding. Long material names
 scroll when needed, while time and weight stay in place.
-Hold a card for about 0.4 seconds to open a modal with its preview and Back,
+Tap a card to open a modal with its preview and Back,
 Print and Delete image buttons. Delete's icon uses the danger colour.
 The Print entry is disabled while a job is printing or paused;
 an active job also closes the gallery and any open file dialog.
@@ -208,6 +209,7 @@ From the console panel or `python3 tools/sim_send.py "SIM_PRINT"`:
 | `SIM_AFC_CONSOLE` | AFC PREP plus warning HTML and a Unicode debug timing sample; leaves the message queue alone |
 | `SIM_HH_CONSOLE [SAMPLE=all\|boot\|thin\|sensors]` | Replay captured Happy Hare HTML, alignment spaces and Unicode diagrams |
 | `SIM_RUNOUT [LANE=x]`, `SIM_FAULT [LANE=x]` | AFC runout and lane fault |
+| `SIM_INSERT LANE=x [REMOVE=1]` | AFC: filament is put in a lane by hand, or taken out |
 | `SIM_FAULT GATE=n`, `SIM_ERROR` | Happy Hare jammed gate and pause_locked error |
 
 `python3 tools/sim_send.py --rpc server.info` sends any Moonraker method; `--listen 10` prints notifications.

@@ -2,12 +2,15 @@
 #define __MMU_PANEL_H__
 
 #include "mmu_backend.h"
+#include "filament_setup.h"
 #include "tool_map_panel.h"
 #include "button_container.h"
 #include "websocket_client.h"
 #include "notify_consumer.h"
 #include "lvgl/lvgl.h"
 
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -48,6 +51,9 @@ class MmuPanel : public NotifyConsumer {
   std::function<void(const std::string &, int, std::function<void(int)>)> pick_spool;
   std::function<void()> open_spoolman;
   void set_spoolman_available(bool available);
+  // sensors settle for a while after a connect; filament showing up in that
+  // time was there all along and is not asked about
+  uint32_t settle_ms = 60000;
 
   // build the UI into the MMU tab. caller must hold lv_lock.
   void create(lv_obj_t *parent);
@@ -105,19 +111,18 @@ class MmuPanel : public NotifyConsumer {
 
   // Full-screen native panels
   void create_edit_screen();
-  void create_colour_swatches();
   void open_edit(int idx);
   void close_edit();
   void update_edit_preview();
-  void save_edit();
 
-  // dim sheet + centred box, shared by the three popouts; returns the box
+  // dim sheet + centred box, shared by the popouts; returns the box
   lv_obj_t *create_popout(lv_obj_t **overlay);
   lv_color_t slot_colour(const MmuSlot &slot, bool *valid);
   bool is_backup_slot(int idx) const;
 
   KWebSocketClient &ws;
   ToolMapPanel tool_map;
+  FilamentSetup setup;
   std::vector<MmuBackend*> backends;
   MmuBackend *backend;
   lv_obj_t *cont;
@@ -145,22 +150,39 @@ class MmuPanel : public NotifyConsumer {
   lv_obj_t *edit_preview_used;
   lv_obj_t *edit_name_lbl;
   lv_obj_t *edit_tool_lbl;
-  lv_obj_t *edit_mat_lbl;
+  lv_obj_t *edit_info_lbl;   // material, colour and what is left
   lv_obj_t *edit_load_btn;   // toggles between Load and Unload with slot state
   lv_obj_t *edit_eject_btn;
-  // Backup, Save and Back are icon tiles like the ones on the extruder panel,
+  lv_obj_t *edit_set_btn;    // opens the guided filament setup
+  lv_obj_t *edit_map_btn;    // which tool prints from this slot
+  // Backup and Back are icon tiles like the ones on the extruder panel,
   // so they answer a tap the same way -- the icon takes the accent. They are
   // built with the edit screen rather than in the constructor, hence pointers.
   std::unique_ptr<ButtonContainer> edit_backup_btn;  // infinite spool assignment
-  lv_obj_t *edit_swatches_row1;
-  lv_obj_t *edit_swatches_row2;
-  std::vector<lv_obj_t*> colour_swatch_btns;
-  std::vector<std::string> colour_swatch_hex; // value behind each swatch, "" = clear
-  std::vector<std::string> materials;        // inline row, first few from config
-  std::vector<std::string> material_catalog; // popout: configured material list
-  std::vector<lv_obj_t*> material_btns;
-  std::unique_ptr<ButtonContainer> edit_save_btn;
   std::unique_ptr<ButtonContainer> edit_back_btn;
+  std::vector<std::string> materials;  // /mmu/materials
+  void open_setup(int idx, bool inserted);
+
+  // Tool picker popout: which T(n) prints from the edited slot
+  lv_obj_t *map_picker;
+  lv_obj_t *map_picker_list;
+  void open_map_picker();
+  void close_map_picker();
+  void handle_map_pick(lv_event_t *e);
+  static void _handle_map_pick(lv_event_t *e) { ((MmuPanel*)e->user_data)->handle_map_pick(e); }
+  std::vector<int> mappable_tools() const;
+
+  // Filament put in while the printer rests: offer to set it up. Slots are
+  // remembered by name; the backend may forget a spool once it is taken out.
+  struct Seen {
+    bool filament = false;
+    FilamentSetup::Filament last;
+  };
+  std::map<std::string, Seen> seen;
+  uint32_t seen_since = 0;
+  std::vector<std::string> to_ask;
+  void watch_inserts();
+  void ask_next();
 
   // Backup picker popout: choose which slot this one backs up
   lv_obj_t *backup_picker;
@@ -178,29 +200,15 @@ class MmuPanel : public NotifyConsumer {
   lv_obj_t *colour_pick_preview;
   lv_obj_t *colour_pick_ok;
   lv_obj_t *colour_pick_cancel;
-  lv_obj_t *custom_colour_btn;
-  void open_colour_picker();
+  std::function<void(const std::string &)> colour_picked;
+  void open_colour_picker(const std::string &start);
   void close_colour_picker();
   lv_color_t picker_colour();
-
-  // Material picker popout ("more materials")
-  lv_obj_t *material_picker;
-  lv_obj_t *material_picker_list;
-  lv_obj_t *more_mat_btn;
-  std::vector<lv_obj_t*> mat_pick_btns;
-  void open_material_picker();
-  void close_material_picker();
 
   int edit_slot_idx;
   // slots are addressed by index but the backend rebuilds that vector on every
   // refresh, so the open edit screen is pinned by name and re-resolved instead
   std::string edit_slot_name;
-  std::string draft_colour;
-  std::string draft_material;
-  // a touched draft survives external slot updates. Tracked per field: editing
-  // the colour must not pin a material another client changed meanwhile
-  bool draft_colour_dirty = false;
-  bool draft_material_dirty = false;
 
   // local copy of the active backend's state, refreshed before each redraw
   std::vector<MmuSlot> slots;

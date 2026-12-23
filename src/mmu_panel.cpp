@@ -15,23 +15,6 @@
 // every size, colour, shared style and widget factory this panel draws with
 using namespace Theme;
 
-// The classic filament colours. The clear tile ("", offered only when the
-// backend can really clear a colour) and the custom-colour button join them in
-// the same grid, and the palette gives up its last colour when that is what it
-// takes to split the grid into two rows of equal length.
-static const char *COLOUR_PRESETS[] = {
-  "212121", "FFFFFF", "9E9E9E", "F44336", "FF9800", "FFEB3B", "4CAF50",
-  "00BCD4", "2196F3", "3F51B5", "9C27B0", "E91E63", "795548"
-};
-
-// The swatches are laid out in two rows of equal length: the presets, the
-// optional "no colour" swatch and the custom button are split down the middle,
-// and the palette gives up its last colour if that would leave an odd one out.
-static const size_t SWATCH_ROWS = 2;
-
-// The edit screen material row fits this many buttons plus the "more" button
-static const size_t MAX_MATERIALS = 5;
-
 // "PLA, PETG" -> {"PLA", "PETG"}; blanks dropped
 static std::vector<std::string> split_csv(const std::string &s) {
   std::vector<std::string> out;
@@ -59,8 +42,13 @@ static lv_color_t tile_bg() { return col(RAISED); }
 // What a card or tile calls a slot: its physical position, counted from 1 in
 // the order the backend reports the slots, and the tool(s) mapped to it --
 // "S1 (T2)". A tool number alone reads as a position, and T2 need not be in
-// the second slot.
+// the second slot. With several heads a position says nothing, so the slot's
+// name stands in: "ACE 1 (T0)", and "Head T1" while T1 prints from it.
 static std::string slot_label(const MmuSlot &s, size_t idx) {
+  if (s.head >= 0) {
+    return s.map.empty() || (s.direct && s.map == fmt::format("T{}", s.head))
+               ? s.name : fmt::format("{} ({})", s.name, s.map);
+  }
   return s.map.empty() ? fmt::format("S{}", idx + 1) : fmt::format("S{} ({})", idx + 1, s.map);
 }
 
@@ -220,11 +208,13 @@ MmuPanel::MmuPanel(KWebSocketClient &c, std::mutex &l)
   , edit_preview_used(NULL)
   , edit_name_lbl(NULL)
   , edit_tool_lbl(NULL)
-  , edit_mat_lbl(NULL)
+  , edit_info_lbl(NULL)
   , edit_load_btn(NULL)
   , edit_eject_btn(NULL)
-  , edit_swatches_row1(NULL)
-  , edit_swatches_row2(NULL)
+  , edit_set_btn(NULL)
+  , edit_map_btn(NULL)
+  , map_picker(NULL)
+  , map_picker_list(NULL)
   , backup_picker(NULL)
   , backup_picker_list(NULL)
   , colour_picker(NULL)
@@ -234,10 +224,6 @@ MmuPanel::MmuPanel(KWebSocketClient &c, std::mutex &l)
   , colour_pick_preview(NULL)
   , colour_pick_ok(NULL)
   , colour_pick_cancel(NULL)
-  , custom_colour_btn(NULL)
-  , material_picker(NULL)
-  , material_picker_list(NULL)
-  , more_mat_btn(NULL)
   , edit_slot_idx(-1)
   , loaded_idx(-1)
   , activity(MmuActivity::Idle)
@@ -248,6 +234,17 @@ MmuPanel::MmuPanel(KWebSocketClient &c, std::mutex &l)
   // Screens are built lazily in create() so printers without an MMU
   // never allocate any of this panel's LVGL objects
   ws.register_notify_update(this);
+  setup.pick_colour = [this](const std::string &start, std::function<void(const std::string &)> picked) {
+    colour_picked = picked;
+    open_colour_picker(start);
+  };
+  setup.closed = [this](bool saved) {
+    close_colour_picker();
+    if (saved) {
+      close_edit();
+    }
+    ask_next();
+  };
 #ifndef COSMOS
   // the status line and cards are built with fmt::format
   I18n::on_switch([this]() {
@@ -269,9 +266,9 @@ MmuPanel::~MmuPanel() {
     lv_obj_del(colour_picker);
     colour_picker = NULL;
   }
-  if (material_picker != NULL) {
-    lv_obj_del(material_picker);
-    material_picker = NULL;
+  if (map_picker != NULL) {
+    lv_obj_del(map_picker);
+    map_picker = NULL;
   }
   if (edit_panel_cont != NULL) {
     lv_obj_del(edit_panel_cont);
@@ -416,18 +413,14 @@ void MmuPanel::create_edit_screen() {
   style_spool_icon(edit_preview_spool, edit_preview_hole, scale_r(48));
   edit_preview_used = create_used_arc(edit_preview_spool, edit_preview_hole, scale_r(48));
 
-  // both info lines can grow ("PLA - 750g (locked)", "Tool: T0 - Backup for
-  // T1, T2"), so they truncate rather than spill out of the column
-  edit_mat_lbl = lv_label_create(preview_box);
-  lv_label_set_text(edit_mat_lbl, "-");
+  // this line can grow ("S1 (T0) backs up S2 (T1), S3 (T2)"), so it truncates
+  // rather than spill out of the column
   edit_tool_lbl = lv_label_create(preview_box);
   lv_label_set_text(edit_tool_lbl, "");  // the slot's label lands here on open
   lv_obj_set_style_text_color(edit_tool_lbl, primary, 0);
-  for (lv_obj_t *lbl : {edit_mat_lbl, edit_tool_lbl}) {
-    lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(lbl, LV_PCT(100));
-    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
-  }
+  lv_label_set_long_mode(edit_tool_lbl, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(edit_tool_lbl, LV_PCT(100));
+  lv_obj_set_style_text_align(edit_tool_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
   // Left Bottom Actions Box: Load/Unload toggle + Eject
   lv_obj_t *left_actions = create_row(left_col);
@@ -448,7 +441,7 @@ void MmuPanel::create_edit_screen() {
     lv_obj_set_style_color_filter_opa(b, LV_OPA_TRANSP, LV_STATE_PRESSED);
   }
 
-  // Right Column: colour presets, material, backup, save/back
+  // Right Column: the filament in the slot, its tool, backup and back
   lv_obj_t *right_col = lv_obj_create(edit_panel_cont);
   lv_obj_set_height(right_col, LV_PCT(100));
   lv_obj_set_flex_grow(right_col, 1);
@@ -463,108 +456,21 @@ void MmuPanel::create_edit_screen() {
   lv_obj_clear_flag(right_col, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_flex_flow(right_col, LV_FLEX_FLOW_COLUMN);
 
-  // 1. Colour presets (2x6 grid including the custom button). The section
-  // takes the height the fixed-height rows below leave, and the two swatch
-  // rows split it, so the grid can never push the buttons off the screen
-  lv_obj_t *colour_sec = create_row(right_col);
-  lv_obj_set_size(colour_sec, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(colour_sec, LV_FLEX_FLOW_COLUMN);
+  edit_info_lbl = lv_label_create(right_col);
+  lv_label_set_text(edit_info_lbl, "");
+  lv_label_set_long_mode(edit_info_lbl, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(edit_info_lbl, LV_PCT(100));
+  lv_obj_set_height(edit_info_lbl, 3 * lv_font_get_line_height(scale_font(14)) + 2 * scale_r(4));
+  lv_obj_set_style_text_font(edit_info_lbl, scale_font(14), 0);
+  lv_obj_set_style_text_line_space(edit_info_lbl, scale_r(4), 0);
 
-  lv_obj_t *col_title = lv_label_create(colour_sec);
-  lv_label_set_text(col_title, "COLOUR PRESETS:");
-  lv_obj_add_style(col_title, &styles().dim_label, 0);
-
-  // One colour out of a set, so the set gets the tray the materials and the
-  // extruder's selectors wear: the hairline goes round the group, never round
-  // each swatch. Content-sized, because the swatches below are squares and so
-  // decide the height themselves.
-  lv_obj_t *colour_tray = create_row(colour_sec);
-  lv_obj_add_style(colour_tray, &styles().key_tray, 0);
-  lv_obj_set_size(colour_tray, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(colour_tray, LV_FLEX_FLOW_COLUMN);
-
-  for (lv_obj_t **row : {&edit_swatches_row1, &edit_swatches_row2}) {
-    *row = create_row(colour_tray);
-    lv_obj_set_width(*row, LV_PCT(100));
-    lv_obj_set_flex_flow(*row, LV_FLEX_FLOW_ROW);
+  edit_set_btn = create_text_btn(right_col, "Set filament", &MmuPanel::_handle_edit_action, this);
+  edit_map_btn = create_text_btn(right_col, "", &MmuPanel::_handle_edit_action, this);
+  for (lv_obj_t *b : {edit_set_btn, edit_map_btn}) {
+    lv_obj_set_size(b, LV_PCT(100), scale_r(40));
   }
 
-  create_colour_swatches();
-
-  // 2. Materials: inline commons plus the configured catalog popout
-  lv_obj_t *mat_sec = create_row(right_col);
-  lv_obj_set_size(mat_sec, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(mat_sec, LV_FLEX_FLOW_COLUMN);
-
-  lv_obj_t *mat_title = lv_label_create(mat_sec);
-  lv_label_set_text(mat_title, "MATERIAL:");
-  lv_obj_add_style(mat_title, &styles().dim_label, 0);
-
-  // One material out of a set, which is what a selector is, so it wears the
-  // selector's tray: the hairline goes round the set, never round each chip.
-  // The row grows by the tray's inset so the chips keep their own height.
-  lv_obj_t *mat_row = create_row(mat_sec);
-  lv_obj_add_style(mat_row, &styles().key_tray, 0);
-  lv_obj_set_size(mat_row, LV_PCT(100), scale_r(40) + 2 * (scale_r(4) + border_w()));
-  lv_obj_set_flex_flow(mat_row, LV_FLEX_FLOW_ROW);
-
-  // /mmu/materials owns the full material catalog. Anything past what the
-  // inline row fits is still reachable from the popout instead of vanishing.
-  material_catalog = split_csv(Config::get_instance()->get<std::string>("/mmu/materials", ""));
-  material_catalog.erase(
-      std::remove_if(material_catalog.begin(), material_catalog.end(),
-                     [](const std::string &m) {
-                       // a name with a space cannot be passed as a gcode
-                       // parameter; the vendor would see only its first word
-                       if (m.find_first_of(" \t") == std::string::npos) {
-                         return false;
-                       }
-                       LOG_INFO("/mmu/materials: ignoring '{}', names cannot contain spaces", m);
-                       return true;
-                     }),
-      material_catalog.end());
-
-  // The inline chips share the row equally, so the row holds as many of the
-  // first MAX_MATERIALS names as fit without clipping the longest of them
-  // ("PETG-CF" is wider than "PLA"); the rest stay reachable in the popout
-  const int more_w = scale_r(40);
-  lv_obj_update_layout(mat_row);
-  const int avail = lv_obj_get_content_width(mat_row) - more_w - gap();
-  const lv_font_t *chip_font = scale_font(14);
-  materials.clear();
-  int widest = 0;
-  for (const auto &m : material_catalog) {
-    if (materials.size() >= MAX_MATERIALS) {
-      break;
-    }
-    widest = std::max(widest, (int)lv_txt_get_width(m.c_str(), m.size(), chip_font, 0, LV_TEXT_FLAG_NONE) + gap());
-    const int n = (int)materials.size() + 1;
-    if (n * widest + (n - 1) * gap() > avail) {
-      break;
-    }
-    materials.push_back(m);
-  }
-
-  material_btns.clear();
-  for (const auto &mat_name : materials) {
-    lv_obj_t *b = create_text_btn(mat_row, mat_name.c_str(), &MmuPanel::_handle_edit_action, this);
-    lv_obj_set_height(b, LV_PCT(100));
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_add_style(b, &styles().dim_disabled, LV_STATE_DISABLED);
-    material_btns.push_back(b);
-  }
-
-  // more materials: opens the catalog popout
-  more_mat_btn = lv_btn_create(mat_row);
-  lv_obj_set_size(more_mat_btn, more_w, LV_PCT(100));
-  lv_obj_add_style(more_mat_btn, &styles().dim_disabled, LV_STATE_DISABLED);
-  lv_obj_t *mm_icon = lv_label_create(more_mat_btn);
-  lv_label_set_text(mm_icon, LV_SYMBOL_LIST);
-  lv_obj_set_style_text_color(mm_icon, col(ICON), 0);
-  lv_obj_center(mm_icon);
-  lv_obj_add_event_cb(more_mat_btn, &MmuPanel::_handle_edit_action, LV_EVENT_CLICKED, this);
-
-  // 3. Backup, Save and Back: three icon tiles sharing a row, built and
+  // Backup and Back: two icon tiles sharing a row, built and
   // styled the way the extruder panel's tiles are, so a tap turns the icon the
   // accent colour rather than shading a box.
   lv_obj_t *action_row = create_row(right_col);
@@ -577,13 +483,11 @@ void MmuPanel::create_edit_screen() {
   // opens (no backend is selected yet when this is built)
   edit_backup_btn.reset(new ButtonContainer(action_row, Icons::INFINITY_IMG, "Backup",
                                             &MmuPanel::_handle_edit_action, this));
-  edit_save_btn.reset(new ButtonContainer(action_row, Icons::SD_IMG, "Save",
-                                          &MmuPanel::_handle_edit_action, this));
   edit_back_btn.reset(new ButtonContainer(action_row, Icons::BACK, "Back",
                                           &MmuPanel::_handle_edit_action, this));
   // these sit inside the right-hand panel, and a set of controls gets one box
   // round it, not a box each.
-  for (ButtonContainer *b : {edit_backup_btn.get(), edit_save_btn.get(), edit_back_btn.get()}) {
+  for (ButtonContainer *b : {edit_backup_btn.get(), edit_back_btn.get()}) {
     b->use_plain();
     lv_obj_set_width(b->get_container(), 0);
     lv_obj_set_height(b->get_container(), LV_PCT(100));
@@ -593,80 +497,6 @@ void MmuPanel::create_edit_screen() {
   // built hidden below everything; open_edit() lifts it
   lv_obj_add_flag(edit_panel_cont, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_background(edit_panel_cont);
-}
-
-void MmuPanel::create_colour_swatches() {
-  lv_obj_clean(edit_swatches_row1);
-  lv_obj_clean(edit_swatches_row2);
-  lv_obj_t *colour_tray = lv_obj_get_parent(edit_swatches_row1);
-
-  // Clear ("") first when the backend supports it; the panel does not decide
-  // that, the backend does. Everything below indexes colour_swatch_hex, so a
-  // missing clear tile simply shifts the grid up by one. Rebuild on backend
-  // detection so a reconnect can switch vendors.
-  colour_swatch_hex.clear();
-  if (backend == NULL || backend->can_clear_colour()) {
-    colour_swatch_hex.push_back("");
-  }
-  for (const char *hex : COLOUR_PRESETS) {
-    colour_swatch_hex.push_back(hex);
-  }
-  // one colour short of two full rows: drop the last, rather than leave a hole
-  while ((colour_swatch_hex.size() + 1) % SWATCH_ROWS != 0) {
-    colour_swatch_hex.pop_back();
-  }
-  const size_t per_row = (colour_swatch_hex.size() + 1) / SWATCH_ROWS;
-
-  colour_swatch_btns.clear();
-  for (size_t c_idx = 0; c_idx < colour_swatch_hex.size(); c_idx++) {
-    const std::string &hex_str = colour_swatch_hex[c_idx];
-    lv_obj_t *parent_row = (c_idx < per_row) ? edit_swatches_row1 : edit_swatches_row2;
-
-    lv_obj_t *swatch = lv_btn_create(parent_row);
-    lv_obj_set_height(swatch, LV_PCT(100));
-    lv_obj_set_flex_grow(swatch, 1);
-    lv_obj_add_style(swatch, &styles().swatch, 0);
-    lv_obj_add_style(swatch, &styles().dim_disabled, LV_STATE_DISABLED);
-
-    if (hex_str.empty()) {
-      lv_obj_set_style_bg_color(swatch, col(RAISED), 0);
-      lv_obj_t *icon = lv_label_create(swatch);
-      lv_label_set_text(icon, LV_SYMBOL_CLOSE);
-      lv_obj_add_style(icon, &styles().dim_label, 0);
-      lv_obj_center(icon);
-    } else {
-      lv_color_t c;
-      parse_colour(hex_str, &c);
-      lv_obj_set_style_bg_color(swatch, c, 0);
-    }
-    lv_obj_add_event_cb(swatch, &MmuPanel::_handle_edit_action, LV_EVENT_CLICKED, this);
-    colour_swatch_btns.push_back(swatch);
-  }
-
-  // custom colour: opens the colour wheel popout
-  custom_colour_btn = lv_btn_create(edit_swatches_row2);
-  lv_obj_set_height(custom_colour_btn, LV_PCT(100));
-  lv_obj_set_flex_grow(custom_colour_btn, 1);
-  lv_obj_add_style(custom_colour_btn, &styles().swatch, 0);
-  lv_obj_add_style(custom_colour_btn, &styles().dim_disabled, LV_STATE_DISABLED);
-  lv_obj_set_style_bg_color(custom_colour_btn, col(RAISED), 0);
-  lv_obj_t *cc_icon = lv_label_create(custom_colour_btn);
-  lv_label_set_text(cc_icon, LV_SYMBOL_EDIT);
-  lv_obj_set_style_text_color(cc_icon, col(ICON), 0);  // a glyph, but an icon to the theme
-  lv_obj_center(cc_icon);
-  lv_obj_add_event_cb(custom_colour_btn, &MmuPanel::_handle_edit_action, LV_EVENT_CLICKED, this);
-
-  // A swatch is a square. Its width is its share of the row, so the row is
-  // given that as its height and the swatches -- full height, equal width --
-  // come out square. Measured rather than assumed: the row's width is whatever
-  // the tray leaves after its own padding.
-  lv_obj_update_layout(colour_tray);
-  const lv_coord_t swatch_row_w = lv_obj_get_content_width(edit_swatches_row1);
-  const lv_coord_t swatch_side =
-      (swatch_row_w - (lv_coord_t)(per_row - 1) * gap()) / (lv_coord_t)per_row;
-  for (lv_obj_t *row : {edit_swatches_row1, edit_swatches_row2}) {
-    lv_obj_set_height(row, swatch_side);
-  }
 }
 
 MmuBackend *MmuPanel::select_backend() {
@@ -680,9 +510,6 @@ MmuBackend *MmuPanel::select_backend() {
     }
     LOG_INFO("MMU backend: {}", b->vendor());
     backend = b;
-    if (edit_panel_cont != NULL) {
-      create_colour_swatches();
-    }
     backend->changed = [this]() {
       std::lock_guard<std::mutex> lock(lv_lock);
       if (cont == NULL) {
@@ -703,6 +530,9 @@ void MmuPanel::init_state() {
     return;
   }
   refresh();
+  seen.clear();
+  seen_since = lv_tick_get();
+  watch_inserts();
   populate();
 }
 
@@ -715,6 +545,8 @@ void MmuPanel::clear() {
   NotificationBanner::instance().clear(NotificationBanner::Source::Mmu);
   dismissed_message.clear();
   tool_map.close();
+  to_ask.clear();
+  setup.close();
   current_page = 0;
   refresh();
   if (cont != NULL) {
@@ -772,8 +604,7 @@ static const char *activity_text(MmuActivity a) {
 }
 
 int MmuPanel::remaining_pct(const MmuSlot &slot) const {
-  if (!(spoolman_active || weight_active) || !mmu_has_filament(slot) ||
-      slot.weight <= 0 || slot.full_weight <= 0) {
+  if (!(spoolman_active || weight_active) || slot.weight <= 0 || slot.full_weight <= 0) {
     return -1;
   }
   return std::min(100, (slot.weight * 100 + slot.full_weight / 2) / slot.full_weight);
@@ -966,7 +797,8 @@ void MmuPanel::populate() {
 
     // Line 2: Material. A configured material shows even when the slot is
     // physically empty (the translucent spool conveys emptiness); bare slots say "Empty"
-    std::string mat_line = !slot.material.empty() ? slot.material : has_filament ? "-" : "Empty";
+    std::string mat_line = !slot.material.empty() ? slot.material
+                           : I18n::tr(has_filament ? "Not set" : "Empty");
     if (spoolman_active && slot.spool_id >= 0) {
       mat_line += fmt::format(" #{}", slot.spool_id);
     }
@@ -1037,15 +869,6 @@ void MmuPanel::populate() {
       if (slots[i].name == edit_slot_name) { edit_slot_idx = (int)i; break; }
     }
     if (edit_slot_idx >= 0) {
-      // no local edit in progress on a field: follow changes made elsewhere
-      // (an RFID scan, the web UI, another screen). the backend owns these
-      // values, and each field follows on its own
-      if (!draft_colour_dirty) {
-        draft_colour = slots[edit_slot_idx].colour;
-      }
-      if (!draft_material_dirty) {
-        draft_material = slots[edit_slot_idx].material;
-      }
       update_edit_preview();
     } else {
       close_edit(); // slot disappeared on a klipper reconfig
@@ -1053,6 +876,59 @@ void MmuPanel::populate() {
   }
 
   tool_map.update();
+  setup.update();
+}
+
+void MmuPanel::watch_inserts() {
+  std::vector<std::string> filled;
+  for (const MmuSlot &slot : slots) {
+    const bool known = seen.count(slot.name) > 0;
+    Seen &s = seen[slot.name];
+    const bool has_filament = mmu_has_filament(slot);
+    if (known && !s.filament && has_filament && slot.can_configure) {
+      filled.push_back(slot.name);
+    }
+    s.filament = has_filament;
+    if (!slot.material.empty()) {
+      s.last = {slot.material, mmu_normalise_hex(slot.colour), slot.weight};
+    }
+  }
+  // Several at once is a unit coming back, not a hand. A lane also comes and
+  // goes while the unit unloads it, and a print must not be covered.
+  json &print = State::get_instance()->get_data("/printer_state/print_stats/state"_json_pointer);
+  const std::string job = print.is_string() ? print.template get<std::string>() : "";
+  if (filled.size() != 1 || lv_tick_elaps(seen_since) < settle_ms || job == "printing" || job == "paused" ||
+      activity == MmuActivity::Unloading || activity == MmuActivity::Swapping ||
+      activity == MmuActivity::Ejecting || activity == MmuActivity::Error) {
+    return;
+  }
+  to_ask.push_back(filled.front());
+  ask_next();
+}
+
+void MmuPanel::ask_next() {
+  while (backend != NULL && !setup.is_open() && !to_ask.empty()) {
+    const std::string name = to_ask.front();
+    to_ask.erase(to_ask.begin());
+    for (size_t i = 0; i < slots.size(); i++) {
+      if (slots[i].name == name && mmu_has_filament(slots[i])) {
+        open_setup((int)i, true);
+        break;
+      }
+    }
+  }
+}
+
+void MmuPanel::open_setup(int idx, bool inserted) {
+  if (materials.empty()) {
+    materials = split_csv(Config::get_instance()->get<std::string>("/mmu/materials", ""));
+    materials.erase(std::remove_if(materials.begin(), materials.end(), [](const std::string &m) {
+      // vendors tell a material by one word
+      return m.find_first_of(" \t") != std::string::npos;
+    }), materials.end());
+  }
+  setup.open(backend, idx, materials, inserted,
+             inserted ? seen[slots[idx].name].last : FilamentSetup::Filament());
 }
 
 bool MmuPanel::open_tool_map(const json &metadata, const std::string &filename,
@@ -1089,6 +965,7 @@ void MmuPanel::consume(json &j) {
   std::lock_guard<std::mutex> lock(lv_lock);
   refresh();
   populate();
+  watch_inserts();
 }
 
 void MmuPanel::handle_card(lv_event_t *e) {
@@ -1173,12 +1050,6 @@ void MmuPanel::open_edit(int idx) {
   edit_slot_idx = idx;
   edit_slot_name = slots[idx].name;
 
-  const MmuSlot &slot = slots[idx];
-  draft_colour = slot.colour;
-  draft_material = slot.material;
-  draft_colour_dirty = false;
-  draft_material_dirty = false;
-
   if (edit_panel_cont != NULL) {
     lv_obj_clear_flag(edit_panel_cont, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(edit_panel_cont);
@@ -1191,8 +1062,7 @@ void MmuPanel::close_edit() {
   edit_slot_name.clear();
   // popouts belong to the edit screen; never leave one stranded on top
   close_backup_picker();
-  close_colour_picker();
-  close_material_picker();
+  close_map_picker();
   if (edit_panel_cont != NULL) {
     lv_obj_add_flag(edit_panel_cont, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_background(edit_panel_cont);
@@ -1209,39 +1079,41 @@ void MmuPanel::update_edit_preview() {
   lv_label_set_text(edit_name_lbl, slot.name.c_str());
 
   lv_color_t colour;
-  bool draft_colour_valid = parse_colour(draft_colour, &colour);
+  const bool colour_valid = parse_colour(slot.colour, &colour);
 
   bool has_filament = mmu_has_filament(slot);
-  paint_spool_icon(edit_preview_spool, edit_preview_hole, colour, draft_colour_valid, has_filament);
+  paint_spool_icon(edit_preview_spool, edit_preview_hole, colour, colour_valid, has_filament);
   const int pct = remaining_pct(slot);
   paint_used_arc(edit_preview_used, pct);
 
-  // Material line: "PLA - 750g" when a spool weight is known, else just
-  // "PLA". A bare empty slot shows nothing; the weight belongs to the
-  // physical spool, so it never shows without filament present.
-  std::string mat_str;
-  if (!has_filament && slot.material.empty()) {
-    mat_str = "-";
-  } else {
-    mat_str = draft_material.empty() ? "-" : draft_material;
-    // remaining grams only mean something when spoolman or the backend
-    // tracks the spool
-    if (has_filament && (spoolman_active || weight_active) && slot.weight > 0) {
-      mat_str += fmt::format(" - {}g", slot.weight);
-      if (pct >= 0) {
-        mat_str += fmt::format(" ({}%)", pct);
-      }
-    }
-  }
-  // a slot whose metadata something else owns says so, so a greyed-out Save
+  const std::string not_set = I18n::tr(has_filament ? "Not set" : "Empty");
+  const std::string colour_name = mmu_colour_name(slot.colour);
+  std::string info = fmt::format(I18n::tr("Material: {}"), slot.material.empty() ? not_set : slot.material);
+  // a slot whose metadata something else owns says so, so a greyed-out button
   // does not look like a bug
   if (!slot.can_configure) {
-    mat_str += I18n::tr(" (locked)");
+    info += I18n::tr(" (locked)");
   }
-  lv_label_set_text(edit_mat_lbl, mat_str.c_str());
+  info += "\n" + fmt::format(I18n::tr("Colour: {}"),
+                             colour_name.empty() ? "-" : I18n::tr(colour_name.c_str()));
+  // only means something when spoolman or the backend tracks it. Shown on an
+  // empty slot too: a spool may be set up before it goes in
+  if ((spoolman_active || weight_active) && slot.weight > 0) {
+    std::string left = fmt::format("{}{}g", spoolman_active ? "" : "~", slot.weight);
+    if (pct >= 0) {
+      left += fmt::format(" ({}%)", pct);
+    }
+    info += "\n" + fmt::format(I18n::tr("Left: {}"), left);
+  }
+  (lv_label_set_text)(edit_info_lbl, info.c_str());
 
-  // Tool assignment is read-only info; it comes from the MMU config. So is the
-  // infinite-spool wiring, named both ways: the slot that takes over when this
+  set_btn_label(edit_set_btn, slot.material.empty() ? "Set filament" : "Change filament");
+  set_action_btn(edit_set_btn, backend != NULL && slot.can_configure, theme_primary());
+  set_btn_label(edit_map_btn, fmt::format(I18n::tr("Print tool: {}"),
+                                          slot.map.empty() ? "-" : slot.map).c_str());
+  set_action_btn(edit_map_btn, backend != NULL && !mappable_tools().empty(), col(RAISED));
+
+  // The infinite-spool wiring, named both ways: the slot that takes over when this
   // one runs out, and the slots this one stands in for
   // labelled as its card is, "S1 (T0)"; the title above keeps the vendor's
   // own name for the slot
@@ -1267,20 +1139,18 @@ void MmuPanel::update_edit_preview() {
   // only two gates of its own, both to keep the nozzle safe rather than to
   // model a vendor: unload is offered on the loaded slot only, and a slot must
   // be unloaded before it can be ejected.
-  const bool swapping = !slot.tool_loaded && loaded_idx >= 0;
+  const bool swapping = !slot.tool_loaded &&
+      std::any_of(slots.begin(), slots.end(), [&slot](const MmuSlot &s) {
+        return s.tool_loaded && s.head == slot.head;
+      });
   set_btn_label(edit_load_btn, slot.tool_loaded ? "Unload" : swapping ? "Swap" : "Load");
   set_action_btn(edit_load_btn,
-                 slot.tool_loaded ? backend != NULL && backend->can_unload()
+                 slot.tool_loaded ? backend != NULL && backend->can_unload(edit_slot_idx)
                                   : backend != NULL && backend->can_load(edit_slot_idx),
                  slot.tool_loaded ? col(DANGER) : col(RAISED));
   set_action_btn(edit_eject_btn,
                  !slot.tool_loaded && backend != NULL && backend->can_eject(edit_slot_idx),
                  col(RAISED));
-
-  // Whether the spool metadata can be edited is the backend's call, not ours:
-  // AFC accepts colour/material on an empty slot, so presence is the wrong
-  // test. See MmuSlot::can_configure.
-  bool configurable = slot.can_configure;
 
   // Backup toggle: off is always allowed so a stale assignment can be cleared,
   // whatever the backend says about setting a new one
@@ -1301,78 +1171,6 @@ void MmuPanel::update_edit_preview() {
   lv_obj_set_style_img_recolor(edit_backup_btn->get_button(),
                                backup ? theme_primary() : col(ICON), 0);
   lv_obj_set_style_img_recolor_opa(edit_backup_btn->get_button(), LV_OPA_COVER, 0);
-
-  if (configurable) {
-    edit_save_btn->enable();
-  } else {
-    edit_save_btn->disable();
-  }
-
-  // Update square colour swatches active outline
-  const std::string cur_hex = mmu_normalise_hex(draft_colour);
-
-  for (size_t i = 0; i < colour_swatch_btns.size(); i++) {
-    lv_obj_t *s = colour_swatch_btns[i];
-    const std::string &hex = colour_swatch_hex[i];
-    bool active = configurable && (hex.empty() ? cur_hex.empty() : cur_hex == hex);
-    lv_obj_set_style_border_width(s, active ? scale_r(2) : border_w(), 0);
-    lv_obj_set_style_border_color(s, active ? col(TEXT) : col(BORDER_DIM), 0);
-    if (configurable) {
-      lv_obj_clear_state(s, LV_STATE_DISABLED);
-    }
-    else {
-      lv_obj_add_state(s, LV_STATE_DISABLED);
-    }
-  }
-  if (configurable) {
-    lv_obj_clear_state(custom_colour_btn, LV_STATE_DISABLED);
-  }
-  else {
-    lv_obj_add_state(custom_colour_btn, LV_STATE_DISABLED);
-  }
-
-  // Update Material Buttons checked state
-  for (size_t i = 0; i < material_btns.size(); i++) {
-    lv_obj_t *b = material_btns[i];
-    bool active = configurable && mmu_same_material(draft_material, materials[i]);
-    // Chosen = the accent fill, the way every other control in the UI says it:
-    // a selector key, an action button, the nav tab. No outline -- the colour
-    // swatches wear one only because a fill would cover the colour they show.
-    lv_obj_set_style_bg_color(b, active ? theme_primary() : col(RAISED), 0);
-    lv_obj_set_style_text_color(b, active ? col(ON_PRIMARY) : col(TEXT), 0);
-    if (configurable) {
-      lv_obj_clear_state(b, LV_STATE_DISABLED);
-    }
-    else {
-      lv_obj_add_state(b, LV_STATE_DISABLED);
-    }
-  }
-  if (configurable) {
-    lv_obj_clear_state(more_mat_btn, LV_STATE_DISABLED);
-  }
-  else {
-    lv_obj_add_state(more_mat_btn, LV_STATE_DISABLED);
-  }
-}
-
-void MmuPanel::save_edit() {
-  if (backend == NULL || edit_slot_idx < 0 || (size_t)edit_slot_idx >= slots.size()) {
-    return;
-  }
-  const MmuSlot &slot = slots[edit_slot_idx];
-
-  // Only push what the user actually changed. The backend owns this metadata
-  // -- it may come from an RFID scan or be edited elsewhere -- so writing back
-  // values we merely displayed would let the panel invent or resurrect data.
-  const std::string hex = mmu_normalise_hex(draft_colour);
-  if (hex != mmu_normalise_hex(slot.colour)) {
-    backend->set_colour(edit_slot_idx, hex);
-  }
-  if (!mmu_same_material(draft_material, slot.material)) {
-    backend->set_material(edit_slot_idx, draft_material);
-  }
-
-  close_edit();
 }
 
 void MmuPanel::handle_edit_action(lv_event_t *e) {
@@ -1382,8 +1180,23 @@ void MmuPanel::handle_edit_action(lv_event_t *e) {
     close_edit();
     return;
   }
-  if (edit_save_btn != nullptr && target == edit_save_btn->get_container()) {
-    save_edit();
+  // the colour picker serves the filament setup, which can open without this
+  // screen
+  if (target == colour_picker || target == colour_pick_cancel) {
+    close_colour_picker();
+    return;
+  }
+  if (target == colour_wheel || target == colour_sat_slider || target == colour_val_slider) {
+    lv_obj_set_style_bg_color(colour_pick_preview, picker_colour(), 0);
+    return;
+  }
+  if (target == colour_pick_ok) {
+    lv_color32_t c32;
+    c32.full = lv_color_to32(picker_colour());
+    close_colour_picker();
+    if (colour_picked) {
+      colour_picked(fmt::format("{:02X}{:02X}{:02X}", c32.ch.red, c32.ch.green, c32.ch.blue));
+    }
     return;
   }
   if (backend == NULL || edit_slot_idx < 0 || (size_t)edit_slot_idx >= slots.size()) {
@@ -1395,12 +1208,24 @@ void MmuPanel::handle_edit_action(lv_event_t *e) {
     // one verb: "end with this slot in the tool". Whether that means a plain
     // load or swapping out what is loaded now is the backend's decision.
     if (slot.tool_loaded) {
-      backend->unload();
+      backend->unload(edit_slot_idx);
     }
     else {
       backend->load(edit_slot_idx);
     }
     close_edit();
+    return;
+  }
+  if (target == edit_set_btn) {
+    open_setup(edit_slot_idx, false);
+    return;
+  }
+  if (target == edit_map_btn) {
+    open_map_picker();
+    return;
+  }
+  if (target == map_picker) {
+    close_map_picker();
     return;
   }
   if (target == edit_eject_btn) {
@@ -1449,73 +1274,10 @@ void MmuPanel::handle_edit_action(lv_event_t *e) {
       return;
     }
   }
-
-  if (target == custom_colour_btn) {
-    open_colour_picker();
-    return;
-  }
-  if (target == colour_picker || target == colour_pick_cancel) {
-    close_colour_picker();
-    return;
-  }
-  if (target == colour_wheel || target == colour_sat_slider || target == colour_val_slider) {
-    lv_obj_set_style_bg_color(colour_pick_preview, picker_colour(), 0);
-    return;
-  }
-  if (target == colour_pick_ok) {
-    lv_color32_t c32;
-    c32.full = lv_color_to32(picker_colour());
-    draft_colour = fmt::format("{:02X}{:02X}{:02X}", c32.ch.red, c32.ch.green, c32.ch.blue);
-    draft_colour_dirty = true;
-    close_colour_picker();
-    update_edit_preview();
-    return;
-  }
-
-  if (target == more_mat_btn) {
-    open_material_picker();
-    return;
-  }
-  if (target == material_picker) {
-    close_material_picker();
-    return;
-  }
-  for (size_t i = 0; i < mat_pick_btns.size(); i++) {
-    if (target == mat_pick_btns[i]) {
-      // built once from material_catalog, in order, with Cancel appended
-      if (i < material_catalog.size()) {
-        draft_material = material_catalog[i];
-        draft_material_dirty = true;
-      }
-      close_material_picker();
-      update_edit_preview();
-      return;
-    }
-  }
-
-  // Colour swatches and the inline material row are built once, in order, so
-  // the button's position is its value
-  for (size_t i = 0; i < colour_swatch_btns.size(); i++) {
-    if (target == colour_swatch_btns[i]) {
-      draft_colour = colour_swatch_hex[i];
-      draft_colour_dirty = true;
-      update_edit_preview();
-      return;
-    }
-  }
-
-  for (size_t i = 0; i < material_btns.size(); i++) {
-    if (target == material_btns[i]) {
-      draft_material = materials[i];
-      draft_material_dirty = true;
-      update_edit_preview();
-      return;
-    }
-  }
 }
 // =========================================================================
 // POPOUTS: a dim full-screen sheet that cancels on a tap outside, with a box
-// centred on it. All three are built and shown through these three helpers.
+// centred on it. All are built and shown through these three helpers.
 // =========================================================================
 lv_obj_t *create_popout(lv_obj_t **overlay, lv_event_cb_t cb, void *user_data) {
   *overlay = lv_obj_create(lv_scr_act());
@@ -1594,7 +1356,7 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int w
   lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
   lv_obj_set_width(mat, LV_PCT(100));
   lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
-  lv_label_set_text(mat, l.material.empty() ? "Empty" : l.material.c_str());
+  lv_label_set_text(mat, !l.material.empty() ? l.material.c_str() : has_filament ? "Not set" : "Empty");
   lv_obj_add_style(mat, &styles().dim_label, 0);
   lv_obj_clear_flag(mat, LV_OBJ_FLAG_CLICKABLE);
   return b;
@@ -1657,9 +1419,91 @@ void MmuPanel::close_backup_picker() {
 }
 
 // =========================================================================
+// TOOL PICKER: which tool prints from the edited slot
+// =========================================================================
+static const int RESET_MAP = -1;
+static const int CANCEL_MAP = -2;
+
+std::vector<int> MmuPanel::mappable_tools() const {
+  std::vector<int> out;
+  // the tools are the ones the slots are mapped to: at least one a slot
+  for (int tool = 0; backend != NULL && tool < 64; tool++) {
+    if (mmu_slot_for_tool(slots, tool) >= 0 && backend->can_map_tool(tool)) {
+      out.push_back(tool);
+    }
+  }
+  return out;
+}
+
+void MmuPanel::open_map_picker() {
+  if (backend == NULL || edit_slot_idx < 0 || (size_t)edit_slot_idx >= slots.size()) {
+    return;
+  }
+  if (map_picker == NULL) {
+    map_picker_list = create_popout(&map_picker);
+    lv_obj_set_flex_flow(map_picker_list, LV_FLEX_FLOW_ROW_WRAP);
+  }
+  lv_obj_clean(map_picker_list);
+
+  lv_obj_t *title = lv_label_create(map_picker_list);
+  lv_label_set_text(title, fmt::format(I18n::tr("Print from {} when the file asks for:"),
+                                       slots[edit_slot_idx].name).c_str());
+  lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(title, LV_PCT(100));
+  lv_obj_set_style_text_font(title, scale_font(14), 0);
+
+  const int cols = 4;
+  const int tile_w = (popout_row_w() - (cols - 1) * gap()) / cols;
+  for (int tool : mappable_tools()) {
+    const int now = mmu_slot_for_tool(slots, tool);
+    // what feeds it now, which is what this slot trades places with
+    lv_obj_t *b = create_text_btn(map_picker_list, fmt::format("T{}\n{}", tool, slots[now].name).c_str(),
+                                  &MmuPanel::_handle_map_pick, this);
+    lv_obj_set_user_data(b, (void*)(intptr_t)tool);
+    lv_obj_set_size(b, tile_w, scale_r(44));
+    lv_obj_set_style_text_align(lv_obj_get_child(b, 0), LV_TEXT_ALIGN_CENTER, 0);
+    if (now == edit_slot_idx) {
+      lv_obj_set_style_bg_color(b, theme_primary(), 0);
+      lv_obj_set_style_text_color(b, col(ON_PRIMARY), 0);
+    }
+  }
+
+  lv_obj_t *cancel = create_text_btn(map_picker_list, "Cancel", &MmuPanel::_handle_map_pick, this);
+  lv_obj_set_user_data(cancel, (void*)(intptr_t)CANCEL_MAP);
+  const bool resettable = backend->can_reset_tool_map();
+  const int half = (popout_row_w() - gap()) / 2;
+  lv_obj_set_size(cancel, resettable ? half : popout_row_w(), scale_r(40));
+  if (resettable) {
+    lv_obj_t *reset = create_text_btn(map_picker_list, "Reset all tools", &MmuPanel::_handle_map_pick, this);
+    lv_obj_set_user_data(reset, (void*)(intptr_t)RESET_MAP);
+    lv_obj_set_size(reset, half, scale_r(40));
+  }
+
+  lv_obj_scroll_to_y(map_picker_list, 0, LV_ANIM_OFF);
+  show_popout(map_picker);
+}
+
+void MmuPanel::close_map_picker() {
+  hide_popout(map_picker);
+}
+
+void MmuPanel::handle_map_pick(lv_event_t *e) {
+  const int tool = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  close_map_picker();
+  if (backend == NULL || edit_slot_idx < 0) {
+    return;
+  }
+  if (tool == RESET_MAP) {
+    backend->reset_tool_map();
+  } else if (tool >= 0 && mmu_slot_for_tool(slots, tool) != edit_slot_idx) {
+    backend->map_tool(tool, edit_slot_idx);
+  }
+}
+
+// =========================================================================
 // CUSTOM COLOUR PICKER (colour wheel popout)
 // =========================================================================
-void MmuPanel::open_colour_picker() {
+void MmuPanel::open_colour_picker(const std::string &start) {
   if (colour_picker == NULL) {
     // the wheel needs the full height, so this one box is not content-sized
     lv_obj_t *box = create_popout(&colour_picker);
@@ -1732,9 +1576,8 @@ void MmuPanel::open_colour_picker() {
     lv_obj_set_flex_grow(colour_pick_cancel, 1);
   }
 
-  // seed wheel + sliders from the current draft colour
   lv_color_t seed;
-  if (!parse_colour(draft_colour, &seed)) {
+  if (!parse_colour(start, &seed)) {
     seed = theme_primary();
   }  // no colour yet: start on the accent
   lv_color32_t s32;
@@ -1758,49 +1601,4 @@ lv_color_t MmuPanel::picker_colour() {
 
 void MmuPanel::close_colour_picker() {
   hide_popout(colour_picker);
-}
-
-// =========================================================================
-// MATERIAL PICKER (catalog popout)
-// =========================================================================
-void MmuPanel::open_material_picker() {
-  if (material_picker == NULL) {
-    material_picker_list = create_popout(&material_picker);
-    lv_obj_set_flex_flow(material_picker_list, LV_FLEX_FLOW_ROW_WRAP);
-
-    lv_obj_t *title = lv_label_create(material_picker_list);
-    lv_label_set_text(title, "Material:");
-    lv_obj_set_width(title, LV_PCT(100));
-    lv_obj_set_style_text_font(title, scale_font(14), 0);
-
-    mat_pick_btns.clear();
-    const int cols = 4;
-    const int chip_w = (popout_row_w() - (cols - 1) * gap()) / cols;
-    // chip height is what lets the title, the 14 built-in names in four
-    // rows and Cancel share popout_max_h() at 480x272 without scrolling
-    for (const auto &mat_name : material_catalog) {
-      lv_obj_t *b = create_text_btn(material_picker_list, mat_name.c_str(),
-                                    &MmuPanel::_handle_edit_action, this);
-      lv_obj_set_size(b, chip_w, scale_r(36));
-      mat_pick_btns.push_back(b);
-    }
-
-    lv_obj_t *cancel = create_text_btn(material_picker_list, "Cancel",
-                                       &MmuPanel::_handle_edit_action, this);
-    lv_obj_set_size(cancel, LV_PCT(100), scale_r(40));
-    mat_pick_btns.push_back(cancel); // last tile, no material of its own
-  }
-
-  // highlight the currently selected material
-  for (size_t i = 0; i < mat_pick_btns.size(); i++) {
-    const bool active = i < material_catalog.size() && mmu_same_material(draft_material, material_catalog[i]);
-    lv_obj_set_style_bg_color(mat_pick_btns[i], active ? theme_primary() : col(RAISED), 0);
-  }
-
-  lv_obj_scroll_to_y(material_picker_list, 0, LV_ANIM_OFF);
-  show_popout(material_picker);
-}
-
-void MmuPanel::close_material_picker() {
-  hide_popout(material_picker);
 }

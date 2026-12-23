@@ -352,8 +352,8 @@ bool HhBackend::can_load(int slot) const {
          slots[slot].prepped && !slots[slot].tool_loaded;
 }
 
-bool HhBackend::can_unload() const {
-  return motion_ok() && loaded_slot >= 0;
+bool HhBackend::can_unload(int slot) const {
+  return motion_ok() && loaded_slot >= 0 && slot == loaded_slot;
 }
 
 bool HhBackend::can_eject(int slot) const {
@@ -405,7 +405,7 @@ void HhBackend::map_tool(int tool, int slot) {
   ws.gcode_script(fmt::format("MMU_TTG_MAP TOOL={} GATE={} QUIET=1", tool, slot));
 }
 
-void HhBackend::unload() {
+void HhBackend::unload(int) {
   ws.gcode_script("MMU_UNLOAD");
 }
 
