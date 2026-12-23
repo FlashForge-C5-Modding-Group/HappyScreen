@@ -14,8 +14,12 @@ static const int CUSTOM_COLOUR = -1;
 static const int NO_COLOUR = -2;
 static const int SAME_AS_BEFORE = -3;
 static const int SET_UP = -4;
+static const int BIG_SPOOL = -5;
+static const int CUSTOM_AMOUNT = -6;
 
 static const int AMOUNTS[] = {100, 75, 50, 25};
+static const int BIG_SPOOL_GRAMS = 3000;
+static const int MAX_GRAMS = 10000;
 
 static std::string describe(const FilamentSetup::Filament &f) {
   const std::string colour = mmu_colour_name(f.colour);
@@ -27,6 +31,7 @@ static int full_weight(const MmuSlot &slot) {
 }
 
 FilamentSetup::~FilamentSetup() {
+  numpad.reset();
   if (cont != NULL) {
     lv_obj_del(cont);
   }
@@ -55,6 +60,11 @@ void FilamentSetup::create() {
   footer = create_row(cont);
   lv_obj_set_size(footer, LV_PCT(100), scale_r(40));
   lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_ROW);
+
+  // the right half, leaving the question in view
+  numpad = std::make_unique<Numpad>(cont);
+  lv_obj_update_layout(cont);
+  numpad->cover_from(lv_obj_get_content_width(cont) / 2);
 }
 
 void FilamentSetup::open(MmuBackend *b, int slot, const std::vector<std::string> &m,
@@ -86,6 +96,7 @@ void FilamentSetup::close(bool saved) {
     return;
   }
   backend = NULL;
+  numpad->background();
   lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_background(cont);
   if (closed) {
@@ -173,6 +184,7 @@ void FilamentSetup::add_footer(const char *text, Footer action, bool primary) {
 
 void FilamentSetup::show(Step next) {
   step = next;
+  numpad->background();
   lv_obj_clean(body);
   lv_obj_clean(footer);
 
@@ -224,12 +236,17 @@ void FilamentSetup::show(Step next) {
         (lv_label_set_text)(ask, question.c_str());
         const int full = slot >= 0 ? full_weight(backend->slots[slot]) : 1000;
         const char *names[] = {"Full", "3/4", "Half", "1/4"};
+        bool matched = draft.weight <= 0;
         for (size_t i = 0; i < 4; i++) {
           // the nearest one: what is left is rarely a round quarter
           const bool nearest = draft.weight > 0 &&
                                std::abs(draft.weight * 100 / full - AMOUNTS[i]) <= 12;
+          matched = matched || nearest;
           add_tile(names[i], (int)i, 4, nearest);
         }
+        const bool big = draft.weight == BIG_SPOOL_GRAMS;
+        add_tile("3 kg", BIG_SPOOL, 4, big);
+        add_tile("Custom...", CUSTOM_AMOUNT, 4, !matched && !big);
       }
       add_footer("Back", BACK, false);
       add_footer("Save", SAVE, true);
@@ -287,13 +304,26 @@ void FilamentSetup::handle_tile(lv_event_t *e) {
       break;
 
     case Step::Amount:
-      if (slot_index() >= 0) {
-        draft.weight = full_weight(backend->slots[slot_index()]) * AMOUNTS[value] / 100;
-        weight_chosen = true;
+      if (value == CUSTOM_AMOUNT) {
+        numpad->set_callback([this](double grams) {
+          if (backend != NULL && step == Step::Amount && grams >= 1) {
+            set_weight((int)grams);
+          }
+        }, 1, MAX_GRAMS);
+        numpad->foreground_reset();
+      } else if (value == BIG_SPOOL) {
+        set_weight(BIG_SPOOL_GRAMS);
+      } else if (slot_index() >= 0) {
+        set_weight(full_weight(backend->slots[slot_index()]) * AMOUNTS[value] / 100);
       }
-      show(Step::Amount);
       break;
   }
+}
+
+void FilamentSetup::set_weight(int grams) {
+  draft.weight = grams;
+  weight_chosen = true;
+  show(Step::Amount);
 }
 
 void FilamentSetup::handle_footer(lv_event_t *e) {

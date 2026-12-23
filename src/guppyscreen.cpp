@@ -8,6 +8,9 @@
 #include "lv_drivers/sdl/sdl_common.h"
 #endif
 #include "logger.h"
+#ifndef OS_ANDROID
+#include "self_update.h"
+#endif
 #include "state.h"
 #if defined(GUPPY_CALIBRATE) || (defined(GUPPY_FBDEV) && !defined(COSMOS))
 #include <fstream>
@@ -224,6 +227,8 @@ void GuppyScreen::loop() {
   uint32_t inactive_baseline = lv_disp_get_inactive_time(NULL);
   uint32_t last_inactive = inactive_baseline;
   uint32_t sleep_checked = lv_tick_get();
+  SelfUpdate self_update;
+  uint32_t update_checked = lv_tick_get();
 
   LOG_DEBUG("Display sleep timeout: {} ms, starting inactivity baseline: {} ms",
            display_sleep,
@@ -255,6 +260,13 @@ void GuppyScreen::loop() {
     if (lv_tick_elaps(sleep_checked) >= 1000) {
       sleep_checked = lv_tick_get();
       display_sleep = conf->get<int32_t>("/ui/display_sleep_sec") * 1000;
+    }
+    if (lv_tick_elaps(update_checked) >= 3000) {
+      update_checked = lv_tick_get();
+      if (self_update.replaced()) {
+        LOG_INFO("GrumpyScreen was updated, starting the new version");
+        self_update.restart();
+      }
     }
 #endif
 

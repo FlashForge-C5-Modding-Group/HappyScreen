@@ -384,6 +384,26 @@ static bool showing(const char *text) {
   return label && lv_obj_is_visible(label);
 }
 
+static lv_obj_t *find_textarea(lv_obj_t *parent) {
+  if (lv_obj_check_type(parent, &lv_textarea_class) && lv_obj_is_visible(parent)) {
+    return parent;
+  }
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+    if (auto *found = find_textarea(lv_obj_get_child(parent, i))) {
+      return found;
+    }
+  }
+  return nullptr;
+}
+
+static void type_amount(const char *grams) {
+  tap("Custom...");
+  auto *input = find_textarea(lv_scr_act());
+  assert(input);
+  lv_textarea_set_text(input, grams);
+  lv_event_send(input, LV_EVENT_READY, nullptr);
+}
+
 static void lane_update(Fixture &f, json status) {
   json j = {{"params", json::array({status})}};
   State::get_instance()->consume(j);
@@ -423,7 +443,20 @@ static void test_filament_setup() {
   tap("Red");
   assert(showing("Lane 1: Red PETG"));
   assert(showing("How full is the spool? (1000g)"));
+  tap("3 kg");
+  assert(showing("How full is the spool? (3000g)"));
+  type_amount("1750");
+  assert(showing("How full is the spool? (1750g)"));
+  assert(!find_textarea(lv_scr_act()));
+  type_amount("");   // nothing typed, or 0: as it was
+  type_amount("0");
+  assert(showing("How full is the spool? (1750g)"));
+  type_amount("99999");  // too much: held back for a second OK
+  assert(showing("How full is the spool? (1750g)"));
+  auto *too_much = find_textarea(lv_scr_act());
+  assert(too_much && std::string(lv_textarea_get_text(too_much)) == "10000");
   tap("Half");
+  assert(!find_textarea(lv_scr_act()));
   assert(showing("How full is the spool? (500g)"));
   assert(gcodes.empty());
   tap("Save");
@@ -449,6 +482,9 @@ static void test_filament_setup() {
   lane_update(f, out);
   lane_update(f, {{"AFC_lane lane1", {{"material", "PETG"}, {"color", "#F44336"}, {"weight", 500}}}});
   assert(showing("PETG 50%"));
+  lane_update(f, {{"AFC_lane lane1", {{"weight", 2450}}}});
+  assert(showing("PETG 2.5kg") || showing("PETG 2.4kg"));  // a 3 kg spool, part used
+  lane_update(f, {{"AFC_lane lane1", {{"weight", 500}}}});
 
   // a spool tag answers while the question is up; filament pulled out again
   // withdraws it

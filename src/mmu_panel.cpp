@@ -802,7 +802,10 @@ void MmuPanel::populate() {
     if (spoolman_active && slot.spool_id >= 0) {
       mat_line += fmt::format(" #{}", slot.spool_id);
     }
-    if (pct >= 0) {
+    if (pct >= 0 && slot.weight > slot.full_weight) {
+      // a bigger spool than the backend assumes: a percentage would sit at 100
+      mat_line += fmt::format(" {:.1f}kg", slot.weight / 1000.0);
+    } else if (pct >= 0) {
       mat_line += fmt::format(" {}%", pct);
     }
     lv_label_set_text(card.material, mat_line.c_str());
@@ -1100,7 +1103,7 @@ void MmuPanel::update_edit_preview() {
   // empty slot too: a spool may be set up before it goes in
   if ((spoolman_active || weight_active) && slot.weight > 0) {
     std::string left = fmt::format("{}{}g", spoolman_active ? "" : "~", slot.weight);
-    if (pct >= 0) {
+    if (pct >= 0 && slot.weight <= slot.full_weight) {
       left += fmt::format(" ({}%)", pct);
     }
     info += "\n" + fmt::format(I18n::tr("Left: {}"), left);

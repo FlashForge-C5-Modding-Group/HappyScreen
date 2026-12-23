@@ -2,9 +2,11 @@
 #define __FILAMENT_SETUP_H__
 
 #include "mmu_backend.h"
+#include "numpad.h"
 #include "lvgl/lvgl.h"
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -47,6 +49,7 @@ class FilamentSetup {
   void handle_tile(lv_event_t *e);
   void handle_footer(lv_event_t *e);
   void save(bool load);
+  void set_weight(int grams);
   int slot_index() const;  // -1 once the slot is gone
 
   MmuBackend *backend = NULL;
@@ -63,6 +66,7 @@ class FilamentSetup {
   lv_obj_t *title = NULL;
   lv_obj_t *body = NULL;
   lv_obj_t *footer = NULL;
+  std::unique_ptr<Numpad> numpad;  // a child of cont
 };
 
 #endif // __FILAMENT_SETUP_H__

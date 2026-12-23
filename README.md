@@ -16,6 +16,12 @@ Grumpyscreen is a fork of GuppyScreen specifically for Simple AF, OpenCentauri C
 :white_check_mark: Spoolman Integration  
 :white_check_mark: MMU support (AFC, Happy Hare)
 
+## Updates
+
+GrumpyScreen restarts itself a few seconds after an update replaces its file,
+from Moonraker's update manager or by hand. A file overwritten in place is not
+noticed: move the new one over the old.
+
 ## Print tiles
 
 Tap a file tile to open its Print/Delete dialog. This
