@@ -88,6 +88,7 @@ class DryerPanel {
   std::function<void(const std::string &)> send;
   std::vector<Box> aces;
   std::vector<Box> chambers;
+  std::vector<Box::Spool> loaded;  // on a printer with a VDS; in which chamber is not known
   std::set<std::string> ace_seconds;  // count their time left in seconds
   std::set<std::string> answered;     // by Klipper's name for the object
   std::vector<bool> kept_dry;     // chambers told to stay dry since the start

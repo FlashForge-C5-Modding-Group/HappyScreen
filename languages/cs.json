@@ -369,5 +369,8 @@
   "{}° is too hot for {}": "{}° je pro {} příliš",
   "There is {} inside. Above {}° it can go soft and stick together.": "Uvnitř je {}. Nad {}° může změknout a slepit se.",
   "Dry at {}°": "Sušit na {}°",
-  "Dry at {}° anyway": "Přesto sušit na {}°"
+  "Dry at {}° anyway": "Přesto sušit na {}°",
+  "{} is loaded. If it is in this chamber, above {}° it can go soft and stick together.": "{} je zavedený. Pokud je v této komoře, nad {}° může změknout a slepit se.",
+  "Test the screensaver": "Vyzkoušet spořič",
+  "Test": "Test"
 }

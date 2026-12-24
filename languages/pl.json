@@ -369,5 +369,8 @@
   "{}° is too hot for {}": "{}° to za gorąco dla {}",
   "There is {} inside. Above {}° it can go soft and stick together.": "W środku jest {}. Powyżej {}° może zmięknąć i się skleić.",
   "Dry at {}°": "Susz w {}°",
-  "Dry at {}° anyway": "Mimo to susz w {}°"
+  "Dry at {}° anyway": "Mimo to susz w {}°",
+  "{} is loaded. If it is in this chamber, above {}° it can go soft and stick together.": "{} jest załadowany. Jeśli jest w tej komorze, powyżej {}° może zmięknąć i się skleić.",
+  "Test the screensaver": "Wypróbuj wygaszacz",
+  "Test": "Test"
 }

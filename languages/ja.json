@@ -369,5 +369,8 @@
   "{}° is too hot for {}": "{}°は{}には熱すぎます",
   "There is {} inside. Above {}° it can go soft and stick together.": "中に{}があります。{}°を超えると柔らかくなり、くっつくことがあります。",
   "Dry at {}°": "{}°で乾燥",
-  "Dry at {}° anyway": "それでも{}°で乾燥"
+  "Dry at {}° anyway": "それでも{}°で乾燥",
+  "{} is loaded. If it is in this chamber, above {}° it can go soft and stick together.": "{}がセットされています。このチャンバー内にある場合、{}°を超えると柔らかくなり、くっつくことがあります。",
+  "Test the screensaver": "スクリーンセーバーを試す",
+  "Test": "テスト"
 }

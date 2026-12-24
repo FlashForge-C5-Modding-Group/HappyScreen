@@ -27,6 +27,7 @@ class Screensaver {
   void update(const Info &info);
   // the display is off, or on again: nothing moves behind it
   void set_asleep(bool asleep);
+  static bool testing;  // it is wanted now, until a touch
 
  private:
   void move();

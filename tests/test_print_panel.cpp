@@ -1988,6 +1988,20 @@ static void test_dryers() {
   panel.start(panel.units(true)[1], 70, 8, false);
   assert(sent.back() == "C5_DRYER_START CHAMBER=B TEMP=70 HOURS=8\nC5_DRYER_DEHUMIDIFY CHAMBER=B ENABLE=0");
 
+  // AFC knows what is loaded, though not in which chamber
+  report({{"creator5_dryer", vds}, {"AFC_lane extruder0", {{"unit", "Tools"}, {"material", "PETG"}, {"load", true}}},
+          {"AFC_lane extruder1", {{"unit", "Tools"}, {"material", "PLA"}, {"load", true}}}});
+  panel.detect();
+  panel.attach(tab, true);
+  panel.show(true);
+  sent.clear();
+  panel.ask(panel.units(true)[1], 80, 12, true);
+  assert(sent.empty() && find_label(lv_scr_act(), "80° is too hot for PLA"));
+  press("Dry at 55°");
+  assert(sent.back() == "C5_DRYER_START CHAMBER=B TEMP=55 HOURS=12\nC5_DRYER_DEHUMIDIFY CHAMBER=B ENABLE=1");
+  panel.ask(panel.units(true)[1], 55, 8, true);
+  assert(sent.size() == 2);
+
   // set up but switched off shows nothing until it answers
   DryerPanel off([](const std::string &) {});
   int found = 0;

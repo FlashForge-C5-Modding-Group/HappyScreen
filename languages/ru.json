@@ -369,5 +369,8 @@
   "{}° is too hot for {}": "{}° слишком жарко для {}",
   "There is {} inside. Above {}° it can go soft and stick together.": "Внутри {}. Выше {}° он может размягчиться и слипнуться.",
   "Dry at {}°": "Сушить при {}°",
-  "Dry at {}° anyway": "Всё равно сушить при {}°"
+  "Dry at {}° anyway": "Всё равно сушить при {}°",
+  "{} is loaded. If it is in this chamber, above {}° it can go soft and stick together.": "{} загружен. Если он в этой камере, выше {}° он может размягчиться и слипнуться.",
+  "Test the screensaver": "Проверить заставку",
+  "Test": "Тест"
 }

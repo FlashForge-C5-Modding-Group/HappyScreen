@@ -1,6 +1,7 @@
 #include "setting_panel.h"
 #include "background.h"
 #include "print_panel.h"
+#include "screensaver.h"
 #include "app_name.h"
 #include "config.h"
 #include "logger.h"
@@ -487,7 +488,10 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_obj_t *saver_stays = add_switch(display_cont, "Keep the screensaver on", "screensaver_stays", false,
                                      "The screen no longer turns off by itself");
   lv_obj_t *saver_print = add_switch(display_cont, "Screensaver during a print", "screensaver_print");
-  screensaver_rows = {style_row, lv_obj_get_parent(saver_stays), lv_obj_get_parent(saver_print)};
+  lv_obj_t *test_row = add_setting(display_cont, "Test the screensaver");
+  lv_obj_t *test = Theme::create_text_btn(test_row, "Test", [](lv_event_t *) { Screensaver::testing = true; }, nullptr);
+  lv_obj_set_size(test, Theme::scale_w(110), Theme::touch_h());
+  screensaver_rows = {style_row, test_row, lv_obj_get_parent(saver_stays), lv_obj_get_parent(saver_print)};
   refresh_sleep_timeout_warning();
 
 #ifndef COSMOS

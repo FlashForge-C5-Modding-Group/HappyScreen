@@ -298,7 +298,7 @@ void GuppyScreen::loop() {
       last_inactive = current_inactive;
 
       const uint32_t effective_inactive = current_inactive - inactive_baseline;
-      const bool save = saver_after > 0 && effective_inactive > saver_after;
+      const bool save = Screensaver::testing || (saver_after > 0 && effective_inactive > saver_after);
       if (save != saver.shown()) {
         const std::string style = conf->get<std::string>("/ui/screensaver_style", "none");
         Background::set_screensaver(save ? style.c_str() : nullptr);
@@ -334,6 +334,7 @@ void GuppyScreen::loop() {
       } else {
         if (is_sleeping.load()) {
           LOG_DEBUG("waking up display");
+          Screensaver::testing = false;
 #ifdef GUPPY_FBDEV
 #ifdef COSMOS
           fbdev_unblank();

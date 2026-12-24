@@ -369,5 +369,8 @@
   "{}° is too hot for {}": "{}° este prea fierbinte pentru {}",
   "There is {} inside. Above {}° it can go soft and stick together.": "Înăuntru este {}. Peste {}° se poate înmuia și lipi.",
   "Dry at {}°": "Usucă la {}°",
-  "Dry at {}° anyway": "Usucă totuși la {}°"
+  "Dry at {}° anyway": "Usucă totuși la {}°",
+  "{} is loaded. If it is in this chamber, above {}° it can go soft and stick together.": "{} este încărcat. Dacă este în această cameră, peste {}° se poate înmuia și lipi.",
+  "Test the screensaver": "Testează economizorul",
+  "Test": "Test"
 }

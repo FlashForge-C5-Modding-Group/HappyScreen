@@ -12,6 +12,8 @@ static constexpr uint32_t STEP_MS = 40;
 static constexpr int PARTY_STEPS = 100;
 static constexpr uint32_t COLOURS[] = {0xFFFFFF, 0x4FC3F7, 0xFFD54F, 0x81C784, 0xF06292, 0xBA68C8, 0xFF8A65, 0x4DD0E1};
 
+bool Screensaver::testing = false;
+
 static void say(lv_obj_t *label, const std::string &text) {
   if (text.empty()) {
     lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
@@ -33,6 +35,7 @@ Screensaver::Screensaver() : cover(lv_obj_create(lv_layer_sys())), box(create_ro
   lv_obj_clear_flag(cover, LV_OBJ_FLAG_SCROLLABLE);
   Background::add_page(cover);
   lv_obj_add_flag(cover, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_event_cb(cover, [](lv_event_t *) { testing = false; }, LV_EVENT_PRESSED, nullptr);
 
   lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_size(box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);

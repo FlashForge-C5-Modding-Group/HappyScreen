@@ -46,6 +46,17 @@ static std::string ace_name(const std::string &object) {
   return "";
 }
 
+// what is in the slots of a unit, as AFC has it, or in all of them
+static std::vector<DryerPanel::Box::Spool> spools_of(const json &printer, const std::string *unit) {
+  std::vector<DryerPanel::Box::Spool> spools;
+  for (auto lane = printer.begin(); lane != printer.end(); ++lane) {
+    if (lane.key().rfind("AFC_lane ", 0) == 0 && lane->is_object() && (unit == nullptr || text(*lane, "unit") == *unit)) {
+      spools.push_back({text(*lane, "material"), text(*lane, "spool_vendor"), text(*lane, "color"), yes(*lane, "prep") || yes(*lane, "load")});
+    }
+  }
+  return spools;
+}
+
 void DryerPanel::detect() {
   kept_dry.assign(2, false);
   read();
@@ -96,12 +107,7 @@ void DryerPanel::read() {
           box.hottest = static_cast<int>(number(*config, "max_dryer_temperature", box.hottest));
         }
       }
-      // what is in its slots, as AFC has it
-      for (auto lane = printer.begin(); lane != printer.end(); ++lane) {
-        if (lane.key().rfind("AFC_lane ", 0) == 0 && lane->is_object() && text(*lane, "unit") == unit) {
-          box.spools.push_back({text(*lane, "material"), text(*lane, "spool_vendor"), text(*lane, "color"), yes(*lane, "prep") || yes(*lane, "load")});
-        }
-      }
+      box.spools = spools_of(printer, &unit);
       units.push_back(box);
     }
   }
@@ -111,6 +117,7 @@ void DryerPanel::read() {
   aces = std::move(units);
 
   chambers.clear();
+  loaded.clear();
   if (!aces.empty()) {
     return;
   }
@@ -123,6 +130,7 @@ void DryerPanel::read() {
   } else if (answered.count("creator5_dryer") == 0) {
     return;
   }
+  loaded = spools_of(printer, nullptr);
   for (const char *name : {"A", "B"}) {
     Box box;
     box.name = box.title = name;
@@ -501,16 +509,12 @@ void DryerPanel::ask(const Box &box, int degrees, int time, bool keep) {
   // what can take the least of all that is in it now
   int limit = 0;
   std::string material;
-  for (const Box &unit : shown()) {
-    if (unit.name != box.name) {
-      continue;
-    }
-    for (const Box::Spool &spool : unit.spools) {
-      const int most = spool.filled ? limit_of(spool.material) : 0;
-      if (most > 0 && (limit == 0 || most < limit)) {
-        limit = most;
-        material = spool.material;
-      }
+  const auto unit = std::find_if(aces.begin(), aces.end(), [&](const Box &ace) { return ace.name == box.name; });
+  for (const Box::Spool &spool : page == Page::Vds || unit == aces.end() ? loaded : unit->spools) {
+    const int most = spool.filled ? limit_of(spool.material) : 0;
+    if (most > 0 && (limit == 0 || most < limit)) {
+      limit = most;
+      material = spool.material;
     }
   }
   close_sheet();
@@ -539,7 +543,9 @@ void DryerPanel::warn(const std::string &material, int limit) {
   lv_obj_set_style_text_color(title, col(WARNING), 0);
   fit_text(title);
   auto *why = lv_label_create(box);
-  (lv_label_set_text)(why, fmt::format(I18n::tr("There is {} inside. Above {}° it can go soft and stick together."),
+  (lv_label_set_text)(why, fmt::format(I18n::tr(page == Page::Vds
+                                         ? "{} is loaded. If it is in this chamber, above {}° it can go soft and stick together."
+                                         : "There is {} inside. Above {}° it can go soft and stick together."),
                                        material, limit).c_str());
   lv_obj_set_width(why, LV_PCT(100));
   lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);

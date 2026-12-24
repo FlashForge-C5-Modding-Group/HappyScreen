@@ -369,5 +369,8 @@
   "{}° is too hot for {}": "{}° is te heet voor {}",
   "There is {} inside. Above {}° it can go soft and stick together.": "Er zit {} in. Boven {}° kan het zacht worden en aan elkaar plakken.",
   "Dry at {}°": "Drogen op {}°",
-  "Dry at {}° anyway": "Toch drogen op {}°"
+  "Dry at {}° anyway": "Toch drogen op {}°",
+  "{} is loaded. If it is in this chamber, above {}° it can go soft and stick together.": "{} is geladen. Als het in deze kamer zit, kan het boven {}° zacht worden en aan elkaar plakken.",
+  "Test the screensaver": "Screensaver testen",
+  "Test": "Testen"
 }
