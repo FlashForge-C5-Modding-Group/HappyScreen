@@ -64,7 +64,7 @@ SpoolmanPanel::SpoolmanPanel(KWebSocketClient &c, std::mutex &l)
   lv_obj_set_size(reload_btn.get_container(), button_h, button_h);
 
   lv_obj_set_size(spool_table, LV_PCT(100), LV_PCT(100));
-  lv_table_set_col_cnt(spool_table, 1);
+  fill_table_width(spool_table);
   const lv_font_t *font = lv_obj_get_style_text_font(spool_table, LV_PART_ITEMS);
   lv_obj_set_style_pad_ver(spool_table, (scale_r(46) - lv_font_get_line_height(font)) / 2, LV_PART_ITEMS);
   manage_scroll(spool_table);
@@ -74,9 +74,6 @@ SpoolmanPanel::SpoolmanPanel(KWebSocketClient &c, std::mutex &l)
   lv_obj_add_event_cb(spool_table, [](lv_event_t *e) {
     static_cast<SpoolmanPanel *>(lv_event_get_user_data(e))->draw_row(e);
   }, LV_EVENT_DRAW_PART_END, this);
-  lv_obj_add_event_cb(spool_table, [](lv_event_t *e) {
-    lv_table_set_col_width(lv_event_get_target(e), 0, lv_obj_get_content_width(lv_event_get_target(e)));
-  }, LV_EVENT_SIZE_CHANGED, nullptr);
 
   lv_label_set_text(empty_label, "No spools");
   lv_obj_add_style(empty_label, &styles().dim_label, 0);

@@ -93,6 +93,10 @@ void fit_text(lv_obj_t *label);
 // The same for text that is drawn without a label: font, or the smaller size that fits width.
 const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space = 0);
 
+// One column, always as wide as the table. Before anything that lays it out:
+// a size it already has does not change again.
+void fill_table_width(lv_obj_t *table);
+
 // Rows for a table whose cells are drawn by an event. LVGL crashes on removing
 // a row that never had a text, so each gets an empty one.
 void set_drawn_rows(lv_obj_t *table, uint16_t count);

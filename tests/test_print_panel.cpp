@@ -1846,6 +1846,33 @@ static void test_navigation(KWebSocketClient &ws, std::mutex &lock) {
   panel_root = nullptr;
 }
 
+static lv_obj_t *find_table(lv_obj_t *parent) {
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); i++) {
+    lv_obj_t *child = lv_obj_get_child(parent, i);
+    lv_obj_t *found = lv_obj_check_type(child, &lv_table_class) ? child : find_table(child);
+    if (found != nullptr) {
+      return found;
+    }
+  }
+  return nullptr;
+}
+
+// opened as a page, where nothing ever changes the list's size
+static void test_spoolman_page() {
+  std::mutex lock;
+  KWebSocketClient ws(nullptr);
+  SpoolmanPanel panel(ws, lock);
+  panel.foreground();
+  lv_obj_t *page = lv_obj_get_child(lv_scr_act(), -1);
+  lv_obj_t *table = find_table(page);
+  assert(table != nullptr);
+  lv_obj_clear_flag(table, LV_OBJ_FLAG_HIDDEN);  // it has no spools here
+  lv_obj_update_layout(page);
+  assert(lv_obj_get_content_width(table) > lv_disp_get_hor_res(nullptr) / 2);
+  assert(lv_table_get_col_width(table, 0) == lv_obj_get_content_width(table));
+  requests.clear();  // what it asked Spoolman
+}
+
 // every character of the Japanese text, at every size, is a letter and not a box
 static void test_japanese_font() {
   Theme::load_language_font("languages", "ja");
@@ -1901,6 +1928,7 @@ int main(int argc, char **argv) {
   test_pages();
   test_dial_list();
   test_background();
+  test_spoolman_page();
   test_japanese_font();
   test_snake();
   test_sleep_animations();

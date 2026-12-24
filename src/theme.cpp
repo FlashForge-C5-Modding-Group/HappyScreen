@@ -395,6 +395,15 @@ void draw_marker(lv_draw_ctx_t *ctx, lv_coord_t x, lv_coord_t y, int size, const
   draw_text(ctx, {x, top, disc.x2, disc.y2}, text, font, hollow ? colour : text_on(colour), LV_TEXT_ALIGN_CENTER);
 }
 
+void fill_table_width(lv_obj_t *table) {
+  lv_table_set_col_cnt(table, 1);
+  const auto fill = [](lv_event_t *e) {
+    lv_table_set_col_width(lv_event_get_target(e), 0, lv_obj_get_content_width(lv_event_get_target(e)));
+  };
+  lv_obj_add_event_cb(table, fill, LV_EVENT_SIZE_CHANGED, nullptr);
+  lv_table_set_col_width(table, 0, lv_obj_get_content_width(table));
+}
+
 void set_drawn_rows(lv_obj_t *table, uint16_t count) {
   const uint16_t before = lv_table_get_row_cnt(table);
   lv_table_set_row_cnt(table, count);

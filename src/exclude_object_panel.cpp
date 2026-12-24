@@ -93,16 +93,13 @@ ExcludeObjectPanel::ExcludeObjectPanel(KWebSocketClient &websocket_client, std::
   lv_obj_set_width(list, LV_PCT(100));
   lv_obj_set_height(list, 0);
   lv_obj_set_flex_grow(list, 1);
-  lv_table_set_col_cnt(list, 1);
+  fill_table_width(list);
   const lv_font_t *font = lv_obj_get_style_text_font(list, LV_PART_ITEMS);
   lv_obj_set_style_pad_ver(list, (scale_r(35) - lv_font_get_line_height(font)) / 2, LV_PART_ITEMS);
   manage_scroll(list);
   for (const lv_event_code_t code : {LV_EVENT_VALUE_CHANGED, LV_EVENT_DRAW_PART_BEGIN, LV_EVENT_DRAW_PART_END}) {
     lv_obj_add_event_cb(list, &ExcludeObjectPanel::on_list, code, this);
   }
-  lv_obj_add_event_cb(list, [](lv_event_t *e) {
-    lv_table_set_col_width(lv_event_get_target(e), 0, lv_obj_get_content_width(lv_event_get_target(e)));
-  }, LV_EVENT_SIZE_CHANGED, nullptr);
   lv_obj_set_size(exclude_btn, LV_PCT(100), scale_r(46));
   lv_obj_set_style_text_font(lv_obj_get_child(exclude_btn, 0), scale_font(14), 0);
 
