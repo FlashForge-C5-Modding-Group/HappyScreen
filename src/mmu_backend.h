@@ -64,12 +64,6 @@ class MmuBackend {
   virtual ~MmuBackend() {}
 
   virtual const char *vendor() const = 0;
-  // What this vendor calls a slot taking over on runout -- the edit screen's
-  // tile wears it, so the user reads the term their own docs use ("Infinite
-  // Spool", "Endless Spool"). Keep it to two short words: it sits under an
-  // icon in a tile a third of a column wide.
-  virtual const char *backup_label() const { return "Backup"; }
-
   // this backend's objects are present in the current klipper config
   virtual bool detect() = 0;
   // this status delta belongs to this backend
@@ -92,7 +86,7 @@ class MmuBackend {
   virtual void set_backup(int slot, int backup) = 0;              // -1 clears
   virtual void reset_failure() = 0;
   // Grams left on the slot's spool, typed in by the user. Only for a backend
-  // that keeps count itself; a linked spoolman owns the weight otherwise.
+  // that keeps count itself. Not asked about a slot that cannot be configured.
   virtual bool can_set_weight() const { return false; }
   virtual void set_weight(int slot, int grams) { (void)slot; (void)grams; }
 
@@ -128,6 +122,9 @@ class MmuBackend {
   virtual void map_tool(int tool, int slot) { (void)tool; (void)slot; }
   // may several tools draw from one slot
   virtual bool can_share_slot() const { return false; }
+  // not yet, but allow_sharing() before map_tool() turns it on
+  virtual bool can_allow_sharing() const { return false; }
+  virtual void allow_sharing() {}
   // put every tool back on the slot it has without any mapping
   virtual bool can_reset_tool_map() const { return false; }
   virtual void reset_tool_map() {}

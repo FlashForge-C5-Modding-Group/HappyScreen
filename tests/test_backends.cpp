@@ -948,8 +948,6 @@ static void test_hh_verbs(KWebSocketClient &ws) {
 static void test_vendor_terms(KWebSocketClient &ws) {
   AfcBackend afc(ws);
   HhBackend hh(ws);
-  CHECK(std::string(afc.backup_label()) == "Infinite\nSpool");
-  CHECK(std::string(hh.backup_label()) == "Endless\nSpool");
 }
 
 static void test_hh_hostile_status(KWebSocketClient &ws) {
@@ -1020,6 +1018,15 @@ static void test_tool_helpers() {
   CHECK(!mmu_same_family("PETG", "PCTG"));
   CHECK_EQ(mmu_colour_name("#000000"), std::string("Black"));
   CHECK_EQ(mmu_colour_name("8a8d8f"), std::string("Grey"));
+  CHECK_EQ(mmu_colour_name("7E57C2"), std::string("Purple"));
+  CHECK_EQ(mmu_colour_name("3F51B5"), std::string("Dark blue"));
+  // any colour of the picker has the name people would give it
+  for (const auto &shade : std::vector<std::pair<std::string, std::string>>{
+           {"FF0000", "Red"}, {"FF5500", "Orange"}, {"FFFF00", "Yellow"}, {"00FF00", "Green"}, {"00FFFF", "Cyan"},
+           {"0000FF", "Blue"}, {"000080", "Dark blue"}, {"8000FF", "Purple"}, {"FFC0CB", "Pink"}, {"B3FFD9", "Green"},
+           {"D2B48C", "Brown"}, {"C0C0C0", "Grey"}, {"F0F0F0", "White"}}) {
+    CHECK_EQ(mmu_colour_name(shade.first), shade.second);
+  }
   CHECK_EQ(mmu_colour_name(""), std::string(""));
   CHECK(mmu_colour_distance("#FF0000", "ff0000") == 0);
   CHECK(mmu_colour_distance("", "FF0000") < 0);
@@ -1109,6 +1116,10 @@ static void test_creator5(KWebSocketClient &ws) {
 
   sent.clear();
   CHECK(afc.can_set_weight());
+  j["printer_state"]["AFC"]["spoolman"] = true;  // the slots without a spool of its still count
+  load_state(j);
+  afc.refresh();
+  CHECK(afc.can_set_weight());
   afc.set_weight(2, 750);
   afc.map_tool(0, 4);
   afc.reset_tool_map();
@@ -1172,11 +1183,18 @@ static void test_tool_map_verbs(KWebSocketClient &ws) {
   CHECK_EQ(sent.size(), (size_t)1);
   if (!sent.empty()) CHECK_EQ(sent[0], std::string("SET_MAP LANE=lane1 MAP=T1"));
 
-  CHECK(!afc.can_share_slot());
+  CHECK(!afc.can_share_slot() && !afc.can_allow_sharing());  // an AFC without the setting
+  j["printer_state"]["AFC"]["multiple_tool_mapping"] = false;
+  load_state(j);
+  afc.refresh();
+  CHECK(!afc.can_share_slot() && afc.can_allow_sharing());
+  sent.clear();
+  afc.allow_sharing();
+  CHECK_EQ(sent[0], std::string("AFC_ENABLE_MULTIPLE_MAPPING ENABLE=1"));
   j["printer_state"]["AFC"]["multiple_tool_mapping"] = true;
   load_state(j);
   afc.refresh();
-  CHECK(afc.can_share_slot());
+  CHECK(afc.can_share_slot() && !afc.can_allow_sharing());
 
   // bypass: AFC skips tool loads, so no print-start mapping
   j["printer_state"]["AFC"]["bypass_state"] = true;

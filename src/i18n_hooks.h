@@ -8,8 +8,15 @@
 #include "lvgl/lvgl.h"
 #include "i18n.h"
 
+// Labels that shrink to fit (Theme::fit_text) hear about new text this way;
+// LVGL has no event for it.
+inline void set_label_text(lv_obj_t *label, const char *text) {
+  lv_label_set_text(label, I18n::tr(text));
+  lv_event_send(label, LV_EVENT_REFRESH, nullptr);
+}
+#define lv_label_set_text(obj, text) set_label_text((obj), (text))
+
 #ifndef COSMOS
-#define lv_label_set_text(obj, text) lv_label_set_text((obj), I18n::tr(text))
 #define lv_label_set_text_fmt(obj, format, ...) \
   lv_label_set_text_fmt((obj), I18n::tr(format), ##__VA_ARGS__)
 #define lv_tabview_add_tab(tv, name) lv_tabview_add_tab((tv), I18n::tr(name))

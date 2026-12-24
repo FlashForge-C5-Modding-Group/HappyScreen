@@ -18,7 +18,7 @@ from .state import STATE, GcodeError, console, respond_info
 
 ROOM = 24.0
 CONFIG = {}            # section -> typed settings; the object names, case kept
-MACROS = ["LOAD_FILAMENT", "UNLOAD_FILAMENT", "_GUPPYSCREEN_EXTRUDE", "_GUPPYSCREEN_RETRACT",
+MACROS = ["LOAD_FILAMENT", "C5_LOAD_ATTACHED_FILAMENT", "UNLOAD_FILAMENT", "_GUPPYSCREEN_EXTRUDE", "_GUPPYSCREEN_RETRACT",
           "_CLIENT_LINEAR_MOVE"]
 
 # grumpyscreen.cfg names these; --fans N / --leds N expose the first N
@@ -26,6 +26,11 @@ FAN_IDS = ["fan", "fan_generic part", "fan_generic chamber", "output_pin fan0",
            "output_pin fan1", "fan_generic auxiliary", "output_pin fan2"]
 LED_IDS = ["output_pin LED", "output_pin red_pin", "output_pin green_pin",
            "output_pin yellow_pin", "output_pin light_pin"]
+
+# a Creator 5's own, for --creator5
+C5_FANS = ["fan_generic fanM106", "fan_generic chamber_fan", "fan_generic chamber_loop_fan",
+           "fan_generic chamber_cool_fan", "fan_generic pcb_fan", "fan_generic heat_ctl_fan"]
+C5_RANGE = {"x": (-2.0, 310.0), "y": (-5.0, 260.0), "z": (-10.0, 270.0)}
 
 HOOKS = {}             # moonraker's side: print_event, klippy_state, sd_line
 mark = S.mark
@@ -36,29 +41,37 @@ def extruder_names():
     return ["extruder"] + ["extruder%d" % i for i in range(1, S.ARGS.extruders)]
 
 
+def axis_range():
+    return C5_RANGE if S.ARGS.creator5 else {"x": (0.0, 256.0), "y": (0.0, 256.0), "z": (-2.0, 256.0)}
+
+
 def build_config():
     """Only what the UI or the simulation reads."""
     a = S.ARGS
     CONFIG.clear()
     CONFIG["printer"] = {"kinematics": "corexy", "max_velocity": 500.0, "max_accel": 20000.0}
-    for axis, lo in (("x", 0.0), ("y", 0.0), ("z", -2.0)):
-        CONFIG["stepper_" + axis] = {"position_min": lo, "position_max": 256.0, "position_endstop": 0.0}
+    for axis, (lo, hi) in axis_range().items():
+        CONFIG["stepper_" + axis] = {"position_min": lo, "position_max": hi, "position_endstop": 0.0}
     for name in extruder_names():
         CONFIG[name] = {"nozzle_diameter": 0.4, "filament_diameter": 1.75, "min_temp": 0.0,
-                        "max_temp": 300.0, "min_extrude_temp": 170.0, "max_extrude_only_distance": 100.0,
+                        "max_temp": 350.0 if a.creator5 else 300.0, "min_extrude_temp": 170.0, "max_extrude_only_distance": 100.0,
                         "pressure_advance": 0.035, "pressure_advance_smooth_time": 0.04}
     CONFIG["heater_bed"] = {"min_temp": 0.0, "max_temp": 120.0}
-    if a.chamber_heater:
-        CONFIG["heater_generic chamber_heater"] = {"min_temp": 0.0, "max_temp": 70.0}
+    if a.chamber_heater or a.creator5:
+        CONFIG["heater_generic chamber_heater"] = {"min_temp": 0.0, "max_temp": 80.0 if a.creator5 else 70.0}
     CONFIG["temperature_fan chamber_fan"] = {"min_temp": 0.0, "max_temp": 70.0}
     CONFIG["temperature_sensor chamber_temp"] = {"min_temp": 0.0, "max_temp": 100.0}
-    for f in FAN_IDS[:max(1, min(a.fans, len(FAN_IDS)))]:
+    for f in C5_FANS if a.creator5 else FAN_IDS[:max(1, min(a.fans, len(FAN_IDS)))]:
         # the UI drives output_pin fans 0-255, which klipper accepts with scale: 255
         CONFIG[f] = {"pwm": True, "scale": 255.0} if f.startswith("output_pin") else {}
-    for led in LED_IDS[:max(0, min(a.leds, len(LED_IDS)))]:
+    for led in [] if a.creator5 else LED_IDS[:max(0, min(a.leds, len(LED_IDS)))]:
         CONFIG[led] = {"pwm": False, "scale": 1.0}
+    if a.creator5:
+        CONFIG["led chamber_led"] = {"white_pin": "PB5", "initial_white": 1.0}
+        for i, name in enumerate(extruder_names()):
+            CONFIG["heater_fan heat_fan%s" % (i or "")] = {"heater": [name], "heater_temp": 50.0, "fan_speed": 1.0}
     if a.rgb_led:
-        CONFIG["led chamber_light"] = {}
+        CONFIG["led chamber_light"] = {"red_pin": "PA1", "green_pin": "PA2", "blue_pin": "PA3", "white_pin": "PA4"}
     if a.heater_fans:
         CONFIG["heater_fan hotend_fan"] = {"heater": ["extruder"], "heater_temp": 50.0, "fan_speed": 1.0}
         CONFIG["controller_fan mcu_fan"] = {"heater": ["extruder", "heater_bed"], "idle_timeout": 30,
@@ -110,7 +123,8 @@ def build_objects(keep=()):
                          "print_time": 0.0, "estimated_print_time": 0.0, "stalls": 0,
                          "max_velocity": 500.0, "max_accel": 20000.0, "minimum_cruise_ratio": 0.5,
                          "square_corner_velocity": 5.0,
-                         "axis_minimum": [0.0, 0.0, -2.0, 0.0], "axis_maximum": [256.0, 256.0, 256.0, 0.0]}
+                         "axis_minimum": [lo for lo, _ in axis_range().values()] + [0.0],
+                         "axis_maximum": [hi for _, hi in axis_range().values()] + [0.0]}
     STATE["gcode_move"] = {"speed_factor": 1.0, "speed": 1500.0, "extrude_factor": 1.0,
                            "absolute_coordinates": True, "absolute_extrude": True,
                            "homing_origin": [0.0, 0.0, 0.0, 0.0], "position": [0.0, 0.0, 0.0, 0.0],
@@ -137,7 +151,9 @@ def build_objects(keep=()):
         elif kind in ("fan", "fan_generic", "heater_fan", "controller_fan"):
             STATE[sec] = {"speed": 0.0, "rpm": None}
         elif kind == "led":
-            STATE[sec] = {"color_data": [[0.0, 0.0, 0.0, 0.0]]}
+            STATE[sec] = {"color_data": [[0.0, 0.0, 0.0, CONFIG[sec].get("initial_white", 0.0)]]}
+    if S.ARGS.creator5:
+        STATE["c5_board_fans"] = {"mainboard_speed": 0.0, "psu_speed": 0.0}
     for m in MACROS:
         STATE["gcode_macro " + m] = {}
     STATE["print_stats"] = {"filename": "", "total_duration": 0.0, "print_duration": 0.0,
@@ -572,6 +588,10 @@ async def physics():
         hot = any(STATE[n]["target"] > 0 for n in heaters())
         if hot or SD.active():
             MOTION.last_active = time.monotonic()
+        if S.ARGS.creator5:
+            for sec, speed in (("fan_generic pcb_fan", 0.4), ("fan_generic heat_ctl_fan", 0.5)):
+                STATE[sec]["speed"] = speed if hot or MOTION.steppers_on else 0.0
+                diff[sec] = STATE[sec]
         for sec, c in CONFIG.items():
             if sec.startswith("heater_fan "):
                 on = any(STATE[h]["target"] > 0 or STATE[h]["temperature"] > c["heater_temp"] for h in c["heater"])
@@ -652,7 +672,7 @@ async def extrude_e(length, speed_mm_min):
 
 
 async def filament_macro(cmd):
-    temp = cmd.get_float("EXTRUDER_TEMP", 0.0) or 0.0
+    temp = cmd.get_float("EXTRUDER_TEMP", None) or cmd.get_float("TEMP", 0.0)
     length = cmd.get_float("EXTRUDE_LEN", 80.0)
     speed = cmd.get_float("SPEED", 300.0) or 300.0
     if cmd.name in ("_GUPPYSCREEN_RETRACT", "UNLOAD_FILAMENT"):
@@ -959,10 +979,11 @@ async def g_m117(cmd):
 
 @gcode("M106", "M107")
 async def g_part_fan(cmd):
-    if "fan" in STATE:
+    fan = "fan_generic fanM106" if S.ARGS.creator5 else "fan"
+    if fan in STATE:
         s = cmd.get_float("S", 255.0, minval=0.0) if cmd.name == "M106" else 0.0
-        STATE["fan"]["speed"] = round(s / 255.0, 4)
-        mark("fan")
+        STATE[fan]["speed"] = round(s / 255.0, 4)
+        mark(fan)
 
 
 @gcode("SET_FAN_SPEED")
@@ -1052,7 +1073,7 @@ async def g_restore_state(cmd):
 @gcode("SET_PRESSURE_ADVANCE")
 async def g_pa(cmd):
     cmd.params.setdefault("EXTRUDER", STATE["toolhead"]["extruder"])
-    name = mux(cmd, "EXTRUDER", ("extruder", "extruder1", "extruder2", "extruder3"), strip=False)
+    name = mux(cmd, "EXTRUDER", tuple(extruder_names()), strip=False)
     e = STATE[name]
     e["pressure_advance"] = cmd.get_float("ADVANCE", e["pressure_advance"], minval=0.0)
     e["smooth_time"] = cmd.get_float("SMOOTH_TIME", e["smooth_time"], minval=0.0, maxval=0.2)
@@ -1063,7 +1084,7 @@ async def g_pa(cmd):
 
 @gcode("ACTIVATE_EXTRUDER")
 async def g_activate(cmd):
-    name = mux(cmd, "EXTRUDER", ("extruder", "extruder1", "extruder2", "extruder3"), strip=False)
+    name = mux(cmd, "EXTRUDER", tuple(extruder_names()), strip=False)
     th = STATE["toolhead"]
     if th["extruder"] == name:
         await respond_info("Extruder %s already active" % name)
@@ -1071,6 +1092,12 @@ async def g_activate(cmd):
     await respond_info("Activating extruder %s" % name)
     th["extruder"] = name
     mark("toolhead")
+
+
+@gcode("AFC_SELECT_TOOL")
+async def g_select_tool(cmd):
+    """AFC's toolchanger picking a head up, whatever its tool map says."""
+    await g_activate(Cmd("ACTIVATE_EXTRUDER EXTRUDER=%s" % cmd.get("TOOL")))
 
 
 @gcode("PAUSE")
@@ -1218,7 +1245,8 @@ async def g_exclude(cmd):
     mark("exclude_object")
 
 
-@gcode("_GUPPYSCREEN_EXTRUDE", "_GUPPYSCREEN_RETRACT", "LOAD_FILAMENT", "UNLOAD_FILAMENT")
+@gcode("_GUPPYSCREEN_EXTRUDE", "_GUPPYSCREEN_RETRACT", "LOAD_FILAMENT", "UNLOAD_FILAMENT",
+       "C5_LOAD_ATTACHED_FILAMENT")
 async def g_filament(cmd):
     await filament_macro(cmd)
 

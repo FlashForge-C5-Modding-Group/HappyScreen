@@ -17,7 +17,7 @@
 
 using namespace Theme;
 
-static lv_coord_t grid_col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
+static lv_coord_t grid_col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1),
     LV_GRID_TEMPLATE_LAST};
 
 // FIXME - do we actually need all these icons for macros maybe we should only be supporting a subset
@@ -133,15 +133,15 @@ MacroPanel::MacroPanel(lv_obj_t *parent, std::function<void(const std::string &)
     return;
   }
 
-  const size_t cols = 4;
+  const size_t cols = 2;
   row_dsc.assign((buttons.size() + cols - 1) / cols, LV_GRID_CONTENT);
   row_dsc.push_back(LV_GRID_TEMPLATE_LAST);
   lv_obj_set_grid_dsc_array(grid, grid_col_dsc, row_dsc.data());
 
   for (size_t i = 0; i < buttons.size(); i++) {
     lv_obj_t *tile = buttons[i]->get_container();
-    buttons[i]->use_plain();
-    lv_obj_set_height(tile, scale_r(92));
+    buttons[i]->use_line();
+    lv_obj_set_height(tile, scale_r(48));
     lv_obj_set_grid_cell(tile, LV_GRID_ALIGN_STRETCH, i % cols, 1,
                          LV_GRID_ALIGN_STRETCH, i / cols, 1);
   }

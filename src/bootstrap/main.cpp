@@ -30,16 +30,15 @@ namespace {
 constexpr double calibration_version = 2.0;
 // bootstrap has no grumpyscreen.cfg to read a [theme] from, so the whole
 // palette is compiled in here. These are the values grumpyscreen.cfg ships.
-constexpr uint32_t bootstrap_primary_rgb = 0x2196F3;
+constexpr uint32_t bootstrap_primary_rgb = 0x3B93C4;
 constexpr uint32_t bootstrap_secondary_rgb = 0xF44336;
 
 void install_palette() {
     lv_color_t p[Theme::COLOUR_COUNT];
-    p[Theme::BG]         = lv_color_hex(0x282B30);
-    p[Theme::SURFACE]    = lv_color_hex(0x282B30);
-    p[Theme::RAISED]     = lv_color_hex(0x2F3237);
-    p[Theme::SELECTED]   = lv_color_hex(0x9E9E9E);
-    p[Theme::BORDER]     = lv_color_hex(0x2F3237);
+    p[Theme::BG]         = lv_color_hex(0x1A1E23);
+    p[Theme::SURFACE]    = lv_color_hex(0x2A2F36);
+    p[Theme::RAISED]     = lv_color_hex(0x424951);
+    p[Theme::BORDER]     = lv_color_hex(0x3A4149);
     p[Theme::BORDER_DIM] = lv_color_hex(0x616161);
     p[Theme::TEXT]       = lv_color_hex(0xFAFAFA);
     p[Theme::TEXT_DIM]   = lv_color_hex(0x9E9E9E);
@@ -47,8 +46,8 @@ void install_palette() {
     p[Theme::DISABLED]   = lv_color_hex(0x757575);
     p[Theme::ON_PRIMARY] = lv_color_hex(0xFFFFFF);
     p[Theme::DANGER]     = lv_color_hex(0xD32F2F);
-    p[Theme::WARNING]    = lv_color_hex(0xFFA000);
-    p[Theme::SUCCESS]    = lv_color_hex(0x388E3C);
+    p[Theme::WARNING]    = lv_color_hex(0xD9A21B);
+    p[Theme::SUCCESS]    = lv_color_hex(0x5BB143);
     p[Theme::INFO]       = lv_color_hex(0x1976D2);
     Theme::set_palette(p);
 }
@@ -244,7 +243,6 @@ int main(void) {
     const std::string footer_text = fmt::format("Build {}", GUPPYSCREEN_VERSION);
     WifiPanelOptions wifi_options;
     wifi_options.parent = lv_scr_act();
-    wifi_options.show_refresh_button = true;
     wifi_options.footer_text = footer_text.c_str();
     WifiPanel wifi_panel(lv_lock, wifi_options);
     wifi_panel.foreground();

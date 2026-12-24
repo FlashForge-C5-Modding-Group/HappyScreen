@@ -16,7 +16,6 @@ class Numpad {
                     double min = std::numeric_limits<double>::lowest(),
                     double max = std::numeric_limits<double>::max());
   void handle_input(lv_event_t *event);
-  void handle_kb_input(lv_event_t *event);
   /* void handle_defocused(lv_event_t *event); */
   void foreground_reset();
   void background();
@@ -35,11 +34,6 @@ class Numpad {
     panel->handle_input(event);
   };
 
-  static void _handle_kb_input(lv_event_t *event) {
-    Numpad *panel = (Numpad*)event->user_data;
-    panel->handle_kb_input(event);
-  };
-
   static void _handle_blink_timer(lv_timer_t *timer);
 
   /* static void _handle_defocused(lv_event_t *event) { */
@@ -48,6 +42,7 @@ class Numpad {
   /* }; */
 
  private:
+  void show_keys();
   lv_obj_t *edit_cont;
   lv_obj_t *input;
   lv_obj_t *kb;
@@ -55,7 +50,7 @@ class Numpad {
   double range_min;
   double range_max;
   lv_timer_t *blink_timer;
-  bool prev_was_empty;
+  bool shows_close = false;  // the X, for backspace
   lv_obj_t *highlight_target;
 };
 

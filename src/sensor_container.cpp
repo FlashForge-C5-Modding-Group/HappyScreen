@@ -21,6 +21,7 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
 				 lv_chart_series_t *chart_series)
   : ws(c)
   , sensor_cont(lv_obj_create(parent))
+  , mark(lv_obj_create(sensor_cont))
   , sensor_img(lv_img_create(sensor_cont))
   , sensor_label(lv_label_create(sensor_cont))
   , value_label(lv_label_create(sensor_cont))
@@ -51,11 +52,13 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
     const lv_coord_t pad_v = gap() / 2;
     lv_obj_set_style_pad_ver(sensor_cont, pad_v, 0);
 
-    // The sensor's colour goes down the row's left edge as its border.
-    lv_obj_set_style_border_side(sensor_cont, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_width(sensor_cont, scale_r(5), 0);
-    lv_obj_set_style_border_color(sensor_cont, color, 0);
-    lv_obj_set_style_pad_left(sensor_cont, gap(), 0);
+    // The sensor's colour, which is also its trace on the graph.
+    lv_obj_add_style(mark, &styles().row, 0);
+    lv_obj_set_size(mark, scale_r(3), scale_r(12));
+    lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(mark, color, 0);
+    lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
 
     // The icon is drawn at a shade under three fifths of the bitmap, the size
     // these rows have always shown, and it stays there: fitting it to the row
@@ -67,9 +70,9 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
 
     lv_label_set_text(sensor_label, text);
     lv_obj_set_flex_grow(sensor_label, 1);
-    lv_label_set_long_mode(sensor_label, LV_LABEL_LONG_DOT);  // the values keep their room
+    Theme::fit_text(sensor_label);  // the values keep their room
 
-    lv_label_set_text(value_label, "0");
+    lv_label_set_text(value_label, "--");
     lv_obj_set_style_text_align(value_label, LV_TEXT_ALIGN_RIGHT, 0);
 
     lv_label_set_text(divider_label, "/");
@@ -104,7 +107,7 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
 SensorContainer::~SensorContainer() {
   if (sensor_cont != NULL) {
     LOG_DEBUG("deleting sensor {}", id);
-    numpad.release_if_target(target_label);
+    numpad.release_if_target(highlight());
     lv_obj_del(sensor_cont);
     sensor_cont = NULL;
   }
@@ -119,38 +122,49 @@ lv_obj_t *SensorContainer::get_sensor() {
   return sensor_cont;
 }
 
-void SensorContainer::compact() {
-  // A half-width card is too narrow for the name beside the temperatures, so
-  // the name takes its own line beside the icon with the temperatures beneath.
-  auto *text = lv_obj_create(sensor_cont);
-  lv_obj_add_style(text, &styles().row, 0);
-  lv_obj_clear_flag(text, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(text, LV_OBJ_FLAG_CLICKABLE);  // taps reach the card
-  lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(text, 0, 0);
-  lv_obj_set_size(text, 0, LV_SIZE_CONTENT);
-  lv_obj_set_flex_grow(text, 1);
+void SensorContainer::card() {
+  is_card = true;
+  lv_obj_add_style(sensor_cont, &styles().heat, LV_STATE_USER_1);
+  lv_obj_set_flex_flow(sensor_cont, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(sensor_cont, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_ver(sensor_cont, scale_r(2), 0);
+  lv_obj_set_style_pad_row(sensor_cont, 0, 0);
+  // the outline takes no room, so the numbers stay put when it appears
+  lv_obj_set_style_outline_color(sensor_cont, col(TEXT), LV_STATE_CHECKED);
+  lv_obj_set_style_outline_width(sensor_cont, scale_r(1), LV_STATE_CHECKED);
+  lv_obj_set_style_outline_pad(sensor_cont, 0, LV_STATE_CHECKED);
 
-  auto *temps = lv_obj_create(text);
-  lv_obj_add_style(temps, &styles().row, 0);
-  lv_obj_clear_flag(temps, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(temps, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_flex_flow(temps, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(temps, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_size(temps, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  const auto line = [this] {
+    auto *row = create_row(sensor_cont);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);  // taps reach the card
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return row;
+  };
+  auto *head = line();
+  auto *temps = line();
 
-  lv_obj_set_parent(sensor_label, text);
-  lv_obj_move_to_index(sensor_label, 0);
-  lv_obj_set_flex_grow(sensor_label, 0);
-  lv_obj_set_width(sensor_label, LV_PCT(100));
+  if (series == NULL) {
+    lv_obj_add_flag(mark, LV_OBJ_FLAG_HIDDEN);  // no trace for it to name
+  }
+  lv_obj_set_parent(mark, head);
+  lv_obj_set_parent(sensor_label, head);
   // LONG_DOT only shortens text that runs past the label's height
   lv_obj_set_height(sensor_label, lv_font_get_line_height(lv_obj_get_style_text_font(sensor_label, 0)));
-  for (auto *label : {value_label, divider_label, target_label}) {
-    lv_obj_set_parent(label, temps);
-  }
-  // the two lines share the card's height: only the vertical padding gives way
-  lv_obj_set_style_pad_ver(target_label, 0, 0);
-  lv_obj_set_style_pad_ver(sensor_cont, scale_r(2), 0);
+  lv_obj_add_flag(sensor_img, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(divider_label, LV_OBJ_FLAG_HIDDEN);
+
+  lv_obj_set_parent(value_label, temps);
+  lv_obj_set_style_text_font(value_label, figure_font(), 0);
+  lv_obj_set_flex_grow(value_label, 1);  // the target stays at the right edge
+  lv_obj_set_style_text_align(value_label, LV_TEXT_ALIGN_LEFT, 0);
+  fit_text(value_label);
+  lv_obj_set_parent(target_label, temps);
+  lv_obj_set_style_border_width(target_label, 0, 0);
+  lv_obj_set_style_pad_all(target_label, 0, 0);
+  lv_obj_set_style_min_width(target_label, 0, 0);
+  lv_obj_add_flag(target_label, LV_OBJ_FLAG_HIDDEN);  // until there is a target
 }
 
 void SensorContainer::set_enabled(bool enabled) {
@@ -165,18 +179,28 @@ void SensorContainer::set_enabled(bool enabled) {
 void SensorContainer::update_target(int new_target) {
   if (new_target >= 0 && new_target != target) {
     target = new_target;
-    lv_label_set_text(target_label, fmt::format("{}", new_target).c_str());
+    if (!is_card) {
+      lv_label_set_text(target_label, fmt::format("{}°", new_target).c_str());
+      return;
+    }
+    lv_label_set_text(target_label, fmt::format("/ {}°", new_target).c_str());
+    if (target > 0) {
+      lv_obj_clear_flag(target_label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_add_state(sensor_cont, LV_STATE_USER_1);
+    } else {
+      lv_obj_add_flag(target_label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_clear_state(sensor_cont, LV_STATE_USER_1);
+    }
   }
 }
 
 void SensorContainer::update_value(int new_value) {
   if (value != new_value) {
     value = new_value;
-    lv_label_set_text(value_label, fmt::format("{}", new_value).c_str());
+    lv_label_set_text(value_label, fmt::format("{}°", new_value).c_str());
   }
 }
 
-#ifndef COSMOS
 void SensorContainer::set_id(const std::string &name, const char *text) {
   id = name;
   lv_label_set_text(sensor_label, text);
@@ -184,12 +208,11 @@ void SensorContainer::set_id(const std::string &name, const char *text) {
   value = -1;
   target = -1;
 }
-#endif
 
 void SensorContainer::update_series(int v) {
   if (series != NULL && chart != NULL) {
     auto delta = std::time(nullptr) - last_updated_ts;
-    if (delta > 1) {
+    if (delta > 3) {
       // The first reading fills the whole history. lv_chart's dense-points
       // mode seeds its running min/max from the point before the first real
       // one, and an unset point there drew every trace as a spike from the top.
@@ -227,7 +250,7 @@ void SensorContainer::handle_edit(lv_event_t *e) {
         ws.gcode_script(fmt::format("SET_HEATER_TEMPERATURE HEATER={} TARGET={}", heater_name, v));
       }
     }, min_temp, max_temp);
-    numpad.set_highlight_target(target_label);
+    numpad.set_highlight_target(highlight());
     numpad.foreground_reset();
   }
 }

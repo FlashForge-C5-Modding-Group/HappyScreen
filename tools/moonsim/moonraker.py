@@ -434,6 +434,20 @@ async def run_update(name):
 
 
 # ------------------------------------------------------------------ dispatch
+# namespace -> value, as Fluidd and Mainsail leave it: nothing until a setting
+# is changed from its default (--web-language)
+DATABASE = {}
+
+
+def database_item(_ws, params):
+    value = DATABASE.get(p(params, "namespace"))
+    for key in (params.get("key") or "").split("."):
+        if not isinstance(value, dict) or key not in value:
+            raise RpcError("Key '%s' in namespace '%s' not found" % (params.get("key"), params["namespace"]), 404)
+        value = value[key]
+    return {"namespace": params["namespace"], "key": params.get("key"), "value": value}
+
+
 def p(params, key):
     if key not in params:
         raise RpcError("No data for argument: %s" % key)
@@ -708,6 +722,7 @@ METHODS = {
     "server.spoolman.status": lambda ws, params: {"spoolman_connected": True, "pending_reports": [],
                                                   "spool_id": spoolman.ACTIVE["id"]},
     "server.history.list": history_list,
+    "server.database.get_item": database_item,
     "server.history.get_job": lambda ws, params: {"job": HISTORY.public(job_by_uid(p(params, "uid")))},
     "server.history.delete_job": history_delete,
     "server.history.totals": lambda ws, params: {"job_totals": dict(HISTORY.totals), "auxiliary_totals": []},

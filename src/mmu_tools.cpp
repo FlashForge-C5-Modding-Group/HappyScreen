@@ -72,6 +72,32 @@ std::string mmu_colour_name(const std::string &colour) {
       best = c.name;
     }
   }
+  // Shades far from the colour on offer that people still call by its name: with
+  // only those on offer pure blue is nearest to purple, and a soft pink to grey.
+  static const MmuColour shades[] = {
+    {"Red", "B71C1C"}, {"Red", "4D0000"}, {"Red", "FF0000"},
+    {"Orange", "FF5500"}, {"Orange", "FFD0A6"},
+    {"Yellow", "FFFFB3"}, {"Yellow", "FFE08A"},
+    {"Green", "1B5E20"}, {"Green", "B3FFC6"}, {"Green", "B3FFE0"}, {"Green", "80A080"},
+    {"Cyan", "00FFFF"}, {"Cyan", "B3FFFF"}, {"Cyan", "006666"},
+    {"Blue", "90CAF9"}, {"Blue", "0000FF"}, {"Blue", "0055FF"}, {"Blue", "6677FF"}, {"Blue", "005C8A"},
+    {"Blue", "7D98B3"},
+    {"Dark blue", "000080"}, {"Dark blue", "00264D"}, {"Dark blue", "293D66"}, {"Dark blue", "0000B3"},
+    {"Dark blue", "00004D"},
+    {"Purple", "7E57C2"}, {"Purple", "C6B3FF"}, {"Purple", "ECB3FF"}, {"Purple", "4D0040"},
+    {"Purple", "662952"}, {"Purple", "3D004D"}, {"Purple", "6A00FF"}, {"Purple", "4B0082"},
+    {"Purple", "A184B3"},
+    {"Pink", "FFB3C6"}, {"Pink", "FFB3E6"}, {"Pink", "FF66B3"}, {"Pink", "FF00AA"}, {"Pink", "B37D8C"},
+    {"Brown", "D2B48C"}, {"Brown", "B38F7D"},
+    {"Grey", "616161"}, {"Grey", "C8C8C8"},
+  };
+  for (const MmuColour &c : shades) {
+    const double d = mmu_colour_distance(colour, c.hex);
+    if (d >= 0 && d < nearest) {
+      nearest = d;
+      best = c.name;
+    }
+  }
   return best;
 }
 

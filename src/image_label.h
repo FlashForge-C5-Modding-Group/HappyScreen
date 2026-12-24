@@ -12,6 +12,10 @@ class ImageLabel {
 
   lv_obj_t *get_container();
   void update_label(const char *value);
+  // a heater's icon turns warm while it has a target
+  void set_hot(bool hot);
+  // just the icon and the value, on whatever card they are in
+  void use_inline(int px);
 
  private:
   lv_obj_t *cont;

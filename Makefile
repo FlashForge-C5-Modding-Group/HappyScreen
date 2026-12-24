@@ -62,7 +62,7 @@ ifndef COSMOS
 MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/update_manager_client.cpp,$(MAINSRC))
 else
 # COSMOS builds are English only
-MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/i18n.cpp $(LVGL_DIR)/src/i18n_ui.cpp,$(MAINSRC))
+MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/i18n.cpp,$(MAINSRC))
 endif
 
 include $(LVGL_DIR)/lvgl/lvgl.mk
@@ -115,25 +115,15 @@ ifdef COSMOS
   DEFINES	    += -D UPDATE_BUTTON_FAILURE='"$(UPDATE_FAILURE)"'
   DEFINES	    += -D UPDATE_BUTTON_SUCCESS='"$(UPDATE_SUCCESS)"'
 
-  SWITCH_TO_STOCK_TEXT    ?= Switch to OC\nPatched
-  SWITCH_TO_STOCK_TITLE   ?= $(subst \n, ,$(SWITCH_TO_STOCK_TEXT))
-  SWITCH_TO_STOCK_PROMPT  ?= Are you sure you want to switch to OpenCentauri patched firmware?\n\nThis will take some time, **DO NOT TURN OFF YOUR PRINTER**, just wait for it to reboot.
-  SWITCH_TO_STOCK_FAILURE	?= Failed to initiate switch to OC Patched!
-  SWITCH_TO_STOCK_SUCCESS	?= Your printer will restart shortly!
 
-  FACTORY_RESET_TEXT    ?= Factory\nReset
+  FACTORY_RESET_TEXT    ?= Factory Reset
   FACTORY_RESET_TITLE   ?= $(subst \n, ,$(FACTORY_RESET_TEXT))
   FACTORY_RESET_PROMPT  ?= Are you sure you want factory reset?\n\nThis will reset all printer setting but it will stay using COSMOS, it will not switch back to stock.
   FACTORY_RESET_FAILURE	?= Failed to initiate factory reset!
   FACTORY_RESET_SUCCESS	?= Your printer will restart shortly!
 else
-  SWITCH_TO_STOCK_TEXT    ?= Switch to\nStock
-  SWITCH_TO_STOCK_TITLE   ?= $(subst \n, ,$(SWITCH_TO_STOCK_TEXT))
-  SWITCH_TO_STOCK_PROMPT  ?= Are you sure you want to switch to stock?\n\nThis will temporarily switch the printer to stock creality firmware!
-  SWITCH_TO_STOCK_FAILURE	?= Failed to initiate switch to stock!
-  SWITCH_TO_STOCK_SUCCESS	?= Please power cycle your printer!\nPlease wait for the stock screen to appear!
 
-  FACTORY_RESET_TEXT    ?= Factory\nReset
+  FACTORY_RESET_TEXT    ?= Factory Reset
   FACTORY_RESET_TITLE   ?= $(subst \n, ,$(FACTORY_RESET_TEXT))
   FACTORY_RESET_PROMPT  ?= Are you sure you want to factory reset?\n\nThis will reset the printer to stock creality firmware!
   FACTORY_RESET_FAILURE	?= Failed to initiate factory reset!
@@ -145,12 +135,6 @@ DEFINES	    += -D FACTORY_RESET_BUTTON_TITLE='"$(FACTORY_RESET_TITLE)"'
 DEFINES	    += -D FACTORY_RESET_BUTTON_PROMPT='"$(FACTORY_RESET_PROMPT)"'
 DEFINES	    += -D FACTORY_RESET_BUTTON_FAILURE='"$(FACTORY_RESET_FAILURE)"'
 DEFINES	    += -D FACTORY_RESET_BUTTON_SUCCESS='"$(FACTORY_RESET_SUCCESS)"'
-
-DEFINES	    += -D SWITCH_TO_STOCK_BUTTON_TEXT='"$(SWITCH_TO_STOCK_TEXT)"'
-DEFINES	    += -D SWITCH_TO_STOCK_BUTTON_TITLE='"$(SWITCH_TO_STOCK_TITLE)"'
-DEFINES	    += -D SWITCH_TO_STOCK_BUTTON_PROMPT='"$(SWITCH_TO_STOCK_PROMPT)"'
-DEFINES	    += -D SWITCH_TO_STOCK_BUTTON_FAILURE='"$(SWITCH_TO_STOCK_FAILURE)"'
-DEFINES	    += -D SWITCH_TO_STOCK_BUTTON_SUCCESS='"$(SWITCH_TO_STOCK_SUCCESS)"'
 
 OBJEXT 			?= .o
 
@@ -190,9 +174,12 @@ DEFINES				+= -D SDL_HOR_RES=800 -D SDL_VER_RES=480
 endif
 else
 # the framebuffer drives the display and blanks it for the screen timeout
-# wherever there is no SDL window (the Android app has its own build)
+# wherever there is no SDL window
 DEFINES				+= -D GUPPY_FBDEV
 endif
+
+# the panels wait for a finger, not for the processor; LVGL's drawing stays -O3
+CXX_SIZE				?= -Os
 
 COMPILE_CC				= $(CC) $(CFLAGS) $(INC) $(DEFINES)
 COMPILE_CXX				= $(CC) $(CFLAGS) $(INC) $(DEFINES) -include $(LVGL_DIR)/src/i18n_hooks.h
@@ -220,7 +207,7 @@ $(WPA_CLIENT_A): $(WPA_CLIENT_INPUTS)
 
 $(BUILD_OBJ_DIR)/%.o: %.cpp src/i18n_hooks.h | $(LIBHV_A)
 	@mkdir -p $(dir $@)
-	@$(COMPILE_CXX) -std=c++17 $(CFLAGS) -c $< -o $@
+	@$(COMPILE_CXX) -std=c++17 $(CFLAGS) $(CXX_SIZE) -c $< -o $@
 	@echo "CXX $<"
 
 $(BUILD_OBJ_DIR)/%.o: %.c | $(LIBHV_A)
@@ -279,9 +266,6 @@ test-mmu-lifecycle: libhv.a wpaclient $(MMU_TEST_OBJS)
 test-prompt-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_prompt_panel.cpp $(MMU_TEST_OBJS) $(LDFLAGS) $(LDLIBS) -o $(BUILD_DIR)/test_prompt_panel
 	$(BUILD_DIR)/test_prompt_panel
-	$(BUILD_DIR)/test_prompt_panel --phone
-	$(BUILD_DIR)/test_prompt_panel --tablet
-
 .PHONY: test-print-panel
 test-print-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_print_panel.cpp $(filter-out $(BUILD_OBJ_DIR)/src/websocket_client.o,$(MMU_TEST_OBJS)) $(LDFLAGS) $(LDLIBS) -o $(BUILD_DIR)/test_print_panel
@@ -303,6 +287,8 @@ test: libhv.a test-console-font test-notification-banner test-mmu-lifecycle test
 	$(BUILD_DIR)/test_console_colour
 	g++ -std=gnu++17 -O2 -I./src tests/test_self_update.cpp src/self_update.cpp -o $(BUILD_DIR)/test_self_update
 	$(BUILD_DIR)/test_self_update
+	g++ -std=gnu++17 -O2 -I./src tests/test_home_layout.cpp src/home_layout.cpp -o $(BUILD_DIR)/test_home_layout
+	$(BUILD_DIR)/test_home_layout
 # the backend fixture stubs State and the websocket client, so it links
 # only the backend under test (libhv for the client's base class)
 	g++ -std=gnu++17 -O2 -I./src -I./fmt/include -Ilibhv/include/ $(MMU_BACKEND_DEFS) $(MMU_BACKEND_SRC) \

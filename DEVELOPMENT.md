@@ -52,18 +52,6 @@ build/sdl/bin/grumpyscreen
 
 Add `--setup` before the target when you want to clean that target before building, for example `./build.sh --setup mips-small`.
 
-### Build for Android
-
-```
-./build.sh android
-```
-
-Builds an APK at `android/app/build/outputs/apk/release/app-release.apk` that
-runs grumpyscreen on an Android phone or tablet, talking to Moonraker over the
-network. Like the other targets it builds in the `grumpydev` container, whose
-Dockerfile includes the JDK and Android SDK. See
-[android/README.md](android/README.md).
-
 ## Testing Without a Printer
 
 `tools/fake_moonraker.py` is a fake printer behind Moonraker's API: it heats, homes, prints real gcode files, and has an AFC or Happy Hare filament changer. `tools/fake_wpa_supplicant.py` fakes the wifi side. Both need only Python 3.
@@ -81,11 +69,8 @@ Everything happens in `/tmp/grumpy-sim-7125`, so deleting files, factory reset o
 ## Code quality
 
 Use braces for every `if`, `else`, `for`, `while` and `do` body, including
-single statements. Ordinary `else if` chains are allowed. The `Braces` PR
-check covers C/C++ sources and headers in `src/`, Java sources under
-`android/app/src/`, and Java tests in `android/tests/`.
-
-Run the same syntax check locally with Python 3.10 or newer:
+single statements. Ordinary `else if` chains are allowed. The check covers C/C++ sources and headers
+in `src/` and needs Python 3.10 or newer:
 
 ```sh
 python3 -m venv /tmp/grumpyscreen-braces
@@ -94,6 +79,4 @@ python3 -m venv /tmp/grumpyscreen-braces
 /tmp/grumpyscreen-braces/bin/python -m unittest discover -s tools -p 'test_check_braces.py'
 ```
 
-The check needs no submodules, Android SDK or firmware toolchain. Configure
-`Braces` as a required status check in the repository's branch protection
-or ruleset to prevent merging a failing PR.
+The check needs no submodules or firmware toolchain.

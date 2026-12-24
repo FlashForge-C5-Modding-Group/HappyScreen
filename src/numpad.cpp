@@ -13,7 +13,6 @@ Numpad::Numpad(lv_obj_t *parent)
   , range_min(std::numeric_limits<double>::lowest())
   , range_max(std::numeric_limits<double>::max())
   , blink_timer(NULL)
-  , prev_was_empty(false)
   , highlight_target(NULL)
 {
   LOG_TRACE("creating numpad on main_cont");
@@ -35,15 +34,11 @@ Numpad::Numpad(lv_obj_t *parent)
 
   lv_obj_set_width(kb, LV_PCT(100));
   lv_obj_set_flex_grow(kb, 1);
-  static const char * kb_map[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n", LV_SYMBOL_BACKSPACE, "0", LV_SYMBOL_OK, NULL };
-  static const lv_btnmatrix_ctrl_t kb_ctrl[] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
-  lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, kb_map, kb_ctrl);
-  
+  show_keys();
   lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_USER_1);
   lv_keyboard_set_textarea(kb, input);
 
   lv_obj_add_event_cb(input, &Numpad::_handle_input, LV_EVENT_ALL, this);
-  lv_obj_add_event_cb(kb, &Numpad::_handle_kb_input, LV_EVENT_VALUE_CHANGED, this);
 }
 
 Numpad::~Numpad() {
@@ -67,7 +62,7 @@ void Numpad::handle_input(lv_event_t *e) {
   const lv_event_code_t code = lv_event_get_code(e);
 
   if (code == LV_EVENT_VALUE_CHANGED) {
-    // input validation, e.g. range
+    show_keys();
   }
 
   if (code == LV_EVENT_CANCEL) {
@@ -101,20 +96,22 @@ void Numpad::handle_input(lv_event_t *e) {
   }
 }
 
-void Numpad::handle_kb_input(lv_event_t *e) {
-  uint16_t btn = lv_btnmatrix_get_selected_btn(kb);
-  const char *btn_text = lv_btnmatrix_get_btn_text(kb, btn);
-  if (btn_text != NULL && strcmp(btn_text, LV_SYMBOL_BACKSPACE) == 0) {
-    bool is_empty = strlen(lv_textarea_get_text(input)) == 0;
-    if (is_empty && prev_was_empty) {
-      lv_obj_add_flag(edit_cont, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_move_background(edit_cont);
-      set_highlight_target(NULL);
-    }
-    prev_was_empty = is_empty;
-  } else {
-    prev_was_empty = false;
+// The key left of 0: backspace, or while there is nothing to delete an X, which
+// LVGL's keyboard answers with LV_EVENT_CANCEL.
+void Numpad::show_keys() {
+  const bool empty = lv_textarea_get_text(input)[0] == '\0';
+  if (empty == shows_close) {
+    return;
   }
+  shows_close = empty;
+  static const char *delete_map[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n",
+                                     LV_SYMBOL_BACKSPACE, "0", LV_SYMBOL_OK, NULL};
+  static const char *close_map[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n",
+                                    LV_SYMBOL_CLOSE, "0", LV_SYMBOL_OK, NULL};
+  static const lv_btnmatrix_ctrl_t delete_ctrl[] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  // no repeat: holding backspace until it is empty must not close the pad too
+  static const lv_btnmatrix_ctrl_t close_ctrl[] = {1, 1, 1, 1, 1, 1, 1, 1, 1, LV_BTNMATRIX_CTRL_NO_REPEAT | 1, 1, 1};
+  lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, empty ? close_map : delete_map, empty ? close_ctrl : delete_ctrl);
 }
 
 void Numpad::_handle_blink_timer(lv_timer_t *timer) {
@@ -172,8 +169,8 @@ void Numpad::release_if_target(lv_obj_t *obj) {
 
 void Numpad::foreground_reset() {
   LOG_TRACE("resetting foreground");
-  prev_was_empty = false;
   lv_textarea_set_text(input, "");
+  show_keys();
   lv_obj_clear_flag(edit_cont, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(edit_cont);
   lv_keyboard_set_textarea(kb, input);

@@ -116,9 +116,10 @@ void NotificationBanner::render() {
   const auto &message = messages[current];
   lv_obj_clear_flag(container, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(container);
-  lv_obj_set_style_bg_color(container, col(message.level == Level::Error ? DANGER :
-                                         message.level == Level::Warning ? WARNING : TEXT), 0);
-  const auto foreground = col(message.level == Level::Info ? BG : ON_PRIMARY);
+  const lv_color_t background = col(message.level == Level::Error ? DANGER :
+                                    message.level == Level::Warning ? WARNING : TEXT);
+  lv_obj_set_style_bg_color(container, background, 0);
+  const lv_color_t foreground = text_on(background);
   lv_obj_set_style_text_color(label, foreground, 0);
   lv_obj_set_style_text_color(close_btn, foreground, 0);
   lv_label_set_text(label, message.text.c_str());

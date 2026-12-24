@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require braced control statement bodies in src/ and Android Java sources."""
+"""Require braced control statement bodies in src/."""
 
 import argparse
 from pathlib import Path
@@ -8,30 +8,24 @@ import sys
 from tree_sitter import Language, Parser
 import tree_sitter_c
 import tree_sitter_cpp
-import tree_sitter_java
 
 
 LANGUAGES = {
     "c": Language(tree_sitter_c.language()),
     "cpp": Language(tree_sitter_cpp.language()),
-    "java": Language(tree_sitter_java.language()),
 }
 CPP_SUFFIXES = {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx"}
 LOOPS = {
     "for_statement": "for",
     "for_range_loop": "for",
-    "enhanced_for_statement": "for",
     "while_statement": "while",
     "do_statement": "do",
 }
 
 
 def source_files(root):
-    """Keep vendor dependencies and Android build output outside the check."""
-    files = {p for p in (root / "src").rglob("*") if p.suffix in CPP_SUFFIXES}
-    for directory in (root / "android/app/src", root / "android/tests"):
-        files.update(directory.rglob("*.java"))
-    return sorted(files)
+    """Keep vendor dependencies outside the check."""
+    return sorted(p for p in (root / "src").rglob("*") if p.suffix in CPP_SUFFIXES)
 
 
 def unbraced_bodies(source, language):
@@ -82,10 +76,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     files = source_files(args.root)
     if not files:
-        parser.error("no C/C++ or Android Java source files found")
+        parser.error("no C/C++ source files found")
     count = 0
     for path in files:
-        language = "java" if path.suffix == ".java" else "c" if path.suffix == ".c" else "cpp"
+        language = "c" if path.suffix == ".c" else "cpp"
         for keyword, node, _ in unbraced_bodies(path.read_bytes(), language):
             row, column = node.start_point
             print(f"{path.relative_to(args.root)}:{row + 1}:{column + 1}: "

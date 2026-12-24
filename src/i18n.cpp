@@ -1,6 +1,7 @@
 #include "i18n.h"
 #include "hv/json.hpp"
 
+#include <cctype>
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -60,7 +61,7 @@ const char *tr(const char *text) {
   }
 
   // "Extruder 0": translate the name and keep the number. In the table, the
-  // result outlives this call and a language switch can read it back.
+  // result outlives this call.
   const std::string whole(text);
   const size_t space = whole.find_last_of(' ');
   if (space == std::string::npos || space == 0 || space + 1 == whole.size() ||
@@ -123,6 +124,17 @@ size_t loaded_strings() {
   return table.size();
 }
 
+std::string from_web(const std::string &locale) {
+  std::string code = locale.substr(0, locale.find_first_of("-_"));
+  for (char &c : code) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  if (code == "cz") {
+    return "cs";  // Mainsail names it after the country
+  }
+  return code == "default" ? "" : code;
+}
+
 bool load(const std::string &dir, const std::string &code) {
   Table next;
   {
@@ -153,15 +165,6 @@ bool load(const std::string &dir, const std::string &code) {
   malloc_trim(0);
 #endif
   return true;
-}
-
-std::vector<std::pair<std::string, std::string>> reverse_table() {
-  std::vector<std::pair<std::string, std::string>> reverse;
-  reverse.reserve(table.size());
-  for (const auto &entry : table) {
-    reverse.emplace_back(entry.second, entry.first);
-  }
-  return reverse;
 }
 
 std::string default_dir() {

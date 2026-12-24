@@ -1,18 +1,20 @@
 #ifndef __SETTING_PANEL_H__
 #define __SETTING_PANEL_H__
 
-#include "platform.h"
 #include "button_container.h"
-#ifndef OS_ANDROID
+#include "preheat_popout.h"
 #include "wifi_panel.h"
-#endif
 #include "websocket_client.h"
 #include "i18n.h"
 #ifdef COSMOS
 #include "update_manager_client.h"
 #endif
+#include "colour_picker.h"
+#include "snake_game.h"
 #include "lvgl/lvgl.h"
 
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -23,10 +25,22 @@ class SettingPanel {
 
   lv_obj_t *get_container();
   void foreground();
-  void select_first_tab();
+  void set_printer_name(const std::string &name);
   // Firmware restart is a Klipper RPC, so it only works while Moonraker is
   // connected to Klipper.
   void set_firmware_restart_available(bool available);
+
+#ifndef COSMOS
+  // Unless a language was picked here, use the one Fluidd or Mainsail is set
+  // to, if there is a translation for it.
+  void follow_web_language();
+#endif
+
+  // set by the owner of the home screen
+  std::function<void()> edit_home;
+  std::function<void()> reset_home;
+  std::function<void()> edit_sidebar;
+  std::function<void()> clock_changed;
 
   void handle_callback(lv_event_t *event);
 
@@ -36,36 +50,54 @@ class SettingPanel {
   };
 
  private:
-  static void _tabview_event_cb(lv_event_t *event);
-  void refresh_active_tab();
-  void refresh_total_print_time();
-#ifndef OS_ANDROID
+  // saves a [theme] key and restarts: every style is built from the palette once
+  static void apply_theme(const char *key, const std::string &value);
+  ColourPicker colour_picker;
+  // a category in the menu at the left, and what it shows at the right
+  struct Section {
+    lv_obj_t *button;
+    lv_obj_t *page;
+  };
+  lv_obj_t *add_section(const char *name, const void *icon);
+  void select(size_t section);
+  // the background's warning and pause switch, only while there is one
+  void show_background_options();
+  void tap_banner();
+  std::unique_ptr<SnakeGame> snake;  // made when it is found
+  lv_obj_t *background_selector = nullptr;
+  lv_obj_t *background_warning = nullptr;
+  lv_obj_t *banner_name = nullptr;
+  int banner_taps = 0;
+  int before_happy = 0;  // the background to go back to
+  uint32_t banner_tapped = 0;
+  void refresh_section();
+  void create_about();
+  void refresh_about();
+  lv_obj_t *about_name = nullptr;
   static void _setting_changed_cb(lv_event_t *event);
   void setting_changed(lv_event_t *event);
   void refresh_emergency_stop_warning();
 #ifndef COSMOS
   void select_current_language();
+  void use_web_language(const std::string &locale);
 #endif
   void refresh_sleep_timeout_warning();
-#endif
 
   KWebSocketClient &ws;
   std::mutex &lv_lock;
   bool owns_cont;
   lv_obj_t *cont;
-  lv_obj_t *tabview;
-  lv_obj_t *actions_tab;
-#ifndef OS_ANDROID
-  lv_obj_t *wifi_tab;  // Android leaves the device's wifi to Android
-  lv_obj_t *settings_tab;
-#endif
-  lv_obj_t *about_tab;
+  lv_obj_t *menu;
+  lv_obj_t *pages;
+  std::vector<Section> sections;
+  size_t selected = 0;
+  lv_obj_t *home_cont;
+  lv_obj_t *prints_cont;
+  lv_obj_t *display_cont;
+  lv_obj_t *language_cont;
+  lv_obj_t *wifi_cont;
   lv_obj_t *actions_cont;
-#ifndef OS_ANDROID
-  lv_obj_t *settings_cont;
-#endif
   lv_obj_t *about_cont;
-#ifndef OS_ANDROID
   lv_obj_t *emergency_prompt_switch;
   lv_obj_t *emergency_stop_warning;
   lv_obj_t *sleep_timeout_selector;
@@ -74,30 +106,36 @@ class SettingPanel {
   std::vector<I18n::Language> languages;
 #endif
   lv_obj_t *sleep_timeout_warning;
-#endif
+  lv_obj_t *clock_selector;
+  std::vector<int> clock_offsets;  // minutes from UTC, in the selector's order
+  std::vector<lv_obj_t *> saved_switches;  // each holds its [ui] key
+  PreheatEditor preheat_editor;
 #ifdef COSMOS
   UpdateManagerClient update_manager;
 #endif
 
-#ifndef OS_ANDROID
   WifiPanel wifi_panel;
-#endif
 
   ButtonContainer restart_klipper_btn;
   ButtonContainer restart_firmware_btn;
-#ifndef OS_ANDROID
   ButtonContainer guppy_restart_btn;
   ButtonContainer support_zip_btn;
-  ButtonContainer switch_to_stock_btn;
   ButtonContainer factory_reset_btn;
-#endif
 #ifdef COSMOS
   ButtonContainer update_btn;
 #else
   ButtonContainer shutdown_host_btn;
 #endif
 
-  lv_obj_t *total_print_time_label;  // About tab
+  // the About page's figures and lines
+  lv_obj_t *about_jobs = nullptr;
+  lv_obj_t *about_time = nullptr;
+  lv_obj_t *about_filament = nullptr;
+  lv_obj_t *about_klipper = nullptr;
+  lv_obj_t *about_address = nullptr;
+  lv_obj_t *about_memory = nullptr;
+  lv_obj_t *about_storage = nullptr;
+  lv_obj_t *about_uptime = nullptr;
 };
 
 #endif // __SETTING_PANEL_H__

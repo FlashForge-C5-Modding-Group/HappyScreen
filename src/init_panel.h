@@ -34,14 +34,27 @@ class InitPanel {
   bool initialization_active(uint64_t generation);
   bool initialization_current(uint64_t generation);
   void wait_for_klipper(uint64_t generation);
-  void show_klippy_error(json &printer_info);
+  // what printer.info says of Klipper: an error is put on the screen with a way
+  // to restart; true when it is ready
+  bool show_klippy_state(json &printer_info);
+  void ask_klippy_state();
+  void restart_klipper(bool service);
+  void show_error(const std::string &title, const std::string &message);
   void initialization_complete(uint64_t generation);
   void begin_waiting(const char *message, bool firmware_restart_available);
   void set_message(const char *message);
   void update_visibility();
   static void _tabview_event_cb(lv_event_t *event);
   lv_obj_t *cont;
+  lv_obj_t *title;
   lv_obj_t *label;
+  lv_obj_t *buttons;
+  lv_timer_t *poll_timer = nullptr;
+  KWebSocketClient *connection = nullptr;  // while Moonraker is there
+  std::string error;                       // the one on the screen
+  bool service_down = false;               // Moonraker cannot reach Klipper at all
+  uint32_t down_since = 0;
+  uint32_t restarted_at = 0;               // an error older than a restart is not news
   MainPanel &main_panel;
   std::mutex &lv_lock;
   bool waiting = true;

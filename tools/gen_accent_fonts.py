@@ -7,9 +7,10 @@ import sys
 from PIL import ImageFont
 
 SIZES = (12, 14, 16, 18, 20, 22, 24, 26, 28)
-# Western European, Romanian (Ă ă, Ș ș Ț ț), then Czech (Č č Ď ď, Ě ě, Ň ň, Ř ř Š š, Ť ť, Ů ů, Ž ž)
-RANGES = ((0xC0, 0xFF), (0x102, 0x103), (0x10C, 0x10F), (0x11A, 0x11B), (0x147, 0x148),
-          (0x158, 0x161), (0x164, 0x165), (0x16E, 0x16F), (0x17D, 0x17E), (0x218, 0x21B))
+# Western European, then Romanian (Ă ă Ș ș Ț ț), Czech (Č č Ď ď Ě ě Ň ň Ř ř Š š Ť ť Ů ů Ž ž) and
+# Polish (Ą ą Ć ć Ę ę Ł ł Ń ń Ś ś Ź ź Ż ż)
+RANGES = ((0xC0, 0xFF), (0x102, 0x107), (0x10C, 0x10F), (0x118, 0x11B), (0x141, 0x144), (0x147, 0x148),
+          (0x158, 0x161), (0x164, 0x165), (0x16E, 0x16F), (0x179, 0x17E), (0x218, 0x21B))
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 BIG_SIZE = 24  # the small-screen build leaves this size and up out of flash
 

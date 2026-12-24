@@ -19,9 +19,8 @@ namespace Theme {
 
 enum Colour {
   BG,          // the page behind everything, and full-screen overlays
-  SURFACE,     // cards, panels, popout boxes: the page colour, so they read flat
-  RAISED,      // buttons, and a surface lifted off the page: one step lighter
-  SELECTED,    // the slot behind a selected nav tab: a light grey wash
+  SURFACE,     // cards, panels, popout boxes: one step lighter than the page
+  RAISED,      // buttons and tiles: one step lighter again
   BORDER,      // hairline around a surface
   BORDER_DIM,  // hairline around a small tile (a swatch, a spool)
   TEXT,        // default label
@@ -48,6 +47,21 @@ lv_color_t cfg_col(const char *key);
 // [theme] and hands them to hal_init); ask it rather than parsing them again
 lv_color_t theme_primary();
 lv_color_t theme_secondary();
+// a heater that is on, or a button that turns one on
+lv_color_t heat_colour();
+
+// Every filled control is lit from above: its colour a little lighter at the
+// top, a little darker at the bottom. LVGL works the gradient out as it draws,
+// so it costs no bitmap. Use paint() instead of lv_obj_set_style_bg_color() on
+// a button, tile or card, or its fill fades into the shared style's colour.
+void paint(lv_style_t *style, lv_color_t c);
+void paint(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector = 0);
+// paint() keeps every fill readable under the theme's one text colour: paler
+// on a light page, darker on a dark one. This one leaves the colour alone, for
+// a filament; write on it in text_on().
+void paint_exact(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector = 0);
+// a light page with dark text on it
+bool is_light();
 
 // --- metrics --------------------------------------------------------------
 //
@@ -63,6 +77,42 @@ int scale_r(int px);
 // Small printers carry 12/14/16/18/22; normal printers carry 16/20/24/26/28.
 // At 800x480, 10/12/14/16/18 map to 16/20/24/26/28.
 const lv_font_t *scale_font(int px);
+#ifndef COSMOS
+// The letters of a language too big to build in, from files beside its text.
+// Most have none. Once, before any text is measured.
+void load_language_font(const std::string &dir, const std::string &code);
+#endif
+// large figures for a card's main number: digits, "%", "-", ".", "/", "C" and
+// the degree sign only
+const lv_font_t *figure_font();
+
+// One line of text that takes a smaller size when it does not fit its width,
+// and dots only when the smallest does not either. Text that explains
+// something wraps instead.
+void fit_text(lv_obj_t *label);
+// The same for text that is drawn without a label: font, or the smaller size that fits width.
+const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space = 0);
+
+// Rows for a table whose cells are drawn by an event. LVGL crashes on removing
+// a row that never had a text, so each gets an empty one.
+void set_drawn_rows(lv_obj_t *table, uint16_t count);
+
+// The full pages opened over the tabs. Only the topmost is shown: the others
+// are hidden rather than just covered, as LVGL draws the page on top again for
+// every change of what is under it.
+void open_page(lv_obj_t *page);
+void close_page(lv_obj_t *page);
+
+// For drawing without widgets, in a table's or an object's draw event: one line
+// of text in area, smaller when it does not fit, and a number on a disc.
+void draw_text(lv_draw_ctx_t *ctx, const lv_area_t &area, const std::string &text, const lv_font_t *font,
+               lv_color_t colour, lv_text_align_t align = LV_TEXT_ALIGN_LEFT);
+void draw_marker(lv_draw_ctx_t *ctx, lv_coord_t x, lv_coord_t y, int size, const std::string &text,
+                 const lv_font_t *font, lv_color_t colour, bool hollow);
+
+// For something a grid stretched and that now goes elsewhere: LVGL keeps the
+// grid's size on it over its own.
+void leave_grid(lv_obj_t *obj);
 
 // the one spacing token: screen edges, headers, rows, cards. Also the default
 // child gap of every row and screen, so nothing needs to set pad_row/pad_column
@@ -99,7 +149,8 @@ int popout_row_w();
 struct Styles {
   lv_style_t btn;                    // flat text button
   lv_style_t card, card_pressed;     // a tappable outlined box; pressed darkens
-  lv_style_t tile;                   // an icon-over-label tile: its paddings
+  lv_style_t tile, tile_disabled;    // an icon-over-label tile; it sinks into the page when off
+  lv_style_t heat;                   // a heater's card while it has a target (LV_STATE_USER_1)
   lv_style_t row_card;               // a full-width list row, ruled off from the next
   lv_style_t panel;                  // a titled column of controls
   lv_style_t popout;                 // full-screen dim behind a popout
@@ -194,6 +245,14 @@ lv_obj_t *create_row(lv_obj_t *parent);
 // screen when parent is NULL), padded by gap() all round, no scrolling. The
 // caller still hides it / moves it to the background as its lifecycle needs.
 lv_obj_t *create_screen(lv_obj_t *parent);
+// a page opened from another: the header bar (ButtonContainer::use_header)
+// across the top and body, padded, filling the rest
+void style_subpage(lv_obj_t *page, lv_obj_t *body);
+// a print's progress bar: green in every theme's success colour, so it is not
+// taken for a slider
+// black or white, whichever reads on a filament's colour
+lv_color_t text_on(lv_color_t colour);
+void style_progress(lv_obj_t *bar);
 // Create a loading overlay when needed; deleting it also stops its animations.
 void set_loading_spinner(lv_obj_t *parent, lv_obj_t *&spinner, bool loading);
 // shared chrome for tabviews embedded inside a top-level page, such as System

@@ -17,17 +17,13 @@ reads the keys once, the first time a colour is asked for, so a change needs a
 restart. Nothing is derived: set every role a palette needs, or override only
 the ones you want to change and inherit the rest.
 
-A custom theme is therefore an override block. A light one:
+`mode` picks one of two looks, also in Settings, Display: `dark` is the palette
+above, `light` a light one built into `col()`; both use `primary_colour`. Text
+and icons have one colour per look, so `paint()` makes a fill paler or darker
+until they read on it; `paint_exact()` is for showing a colour as it is, such as
+a filament's.
 
-```ini
-[theme]
-primary_colour: 0x1976D2
-bg_colour: 0xF2F2F2
-surface_colour: 0xF2F2F2
-raised_colour: 0xE0E0E0
-border_colour: 0xE0E0E0
-text_colour: 0x212121
-```
+Any other look is an override block of the keys that differ.
 
 For a deliberately excessive example, use the included `themes/garish.cfg`
 override. Point `CONFIG_OVERRIDE_FILE` at it before starting the screen:
@@ -52,7 +48,7 @@ When adding a `Colour`, add its `[theme]` key to `grumpyscreen.cfg` and to
 
 Icons are white glyphs recoloured by the theme: `icon_colour` at rest, the
 accent while pressed, `disabled_colour` when off (`Theme::style_icon()`, which
-every icon wears). Stop, shutdown, factory reset, switch to stock and update rest
+every icon wears). Stop, shutdown, factory reset and update rest
 in `danger_colour` and cooldown in `info_colour`; the choice is made in
 `style_icon()`. Every bitmap in `assets/` must be plain white (alpha is the
 shape), because the recolour replaces the colour outright -- a coloured bitmap

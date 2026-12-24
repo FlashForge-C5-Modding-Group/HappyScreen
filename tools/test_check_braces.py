@@ -31,17 +31,6 @@ class BraceCheckTest(unittest.TestCase):
             }
         """, "cpp"), ["if", "for", "if"])
 
-    def test_java_control_bodies(self):
-        self.assertEqual(self.kinds("""
-            class X { void f() {
-                if (x) f(); else if (y) f(); else f();
-                for (;;) f();
-                for (X x : xs) f();
-                while (x) f();
-                do f(); while (x);
-            } }
-        """, "java"), ["if", "if", "else", "for", "for", "while", "do"])
-
     def test_braced_bodies_comments_and_literals_are_accepted(self):
         body = """
             if (x) { f(); } else if (y) { f(); } else { f(); }
@@ -55,15 +44,6 @@ class BraceCheckTest(unittest.TestCase):
         for language in ("c", "cpp"):
             with self.subTest(language=language):
                 self.assertEqual(self.kinds("void f() {" + body + "}", language), [])
-        self.assertEqual(self.kinds("""
-            class X { void f() {
-                if (x) { f(); } else if (y) { f(); } else { f(); }
-                for (X x : xs) { f(); }
-                while (x) { f(); }
-                do { f(); } while (x);
-                String s = "if (x) f();"; // while (x) f();
-            } }
-        """, "java"), [])
 
     def test_multiline_conditions_comments_and_empty_bodies(self):
         for language in ("c", "cpp"):
@@ -96,12 +76,8 @@ class BraceCheckTest(unittest.TestCase):
             sources = {
                 "src/a.cpp": "void f() { if (x) f(); }",
                 "src/nested/a.h": "inline void f() {}",
-                "android/app/src/main/java/X.java": "class X {}",
-                "android/app/src/test/java/XTest.java": "class XTest {}",
-                "android/tests/XTest.java": "class XTest {}",
             }
-            excluded = ["vendor/v.c", "android/app/build/X.java",
-                        "android/app/.cxx/X.java", "android/app/src/main/cpp/v.cpp"]
+            excluded = ["vendor/v.c", "src/notes.txt"]
             for name, content in {**sources, **dict.fromkeys(excluded, "ignored")}.items():
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)

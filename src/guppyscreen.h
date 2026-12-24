@@ -12,7 +12,6 @@
 #endif
 #include "lvgl/lvgl.h"
 
-#include "platform.h"
 #include "init_panel.h"
 #include "main_panel.h"
 #include "spoolman_panel.h"
@@ -32,9 +31,7 @@ class GuppyScreen {
   static GuppyScreen *instance;
   static lv_style_t style_container;
   static lv_theme_t th_new;
-#ifndef OS_ANDROID
   static lv_obj_t *screen_saver;
-#endif
   static std::mutex lv_lock;
   static KWebSocketClient ws;
   std::unique_ptr<SpoolmanPanel> spoolman_panel;
@@ -58,6 +55,7 @@ class GuppyScreen {
 
   void connect_ws(const std::string &url);
   static void pause_while_asleep(bool pause);
+  static bool touch_active();
   static void pause_touch_reads(bool pause);
   static GuppyScreen *get();
   static GuppyScreen *init(std::function<void(lv_color_t, lv_color_t)> hal_init);

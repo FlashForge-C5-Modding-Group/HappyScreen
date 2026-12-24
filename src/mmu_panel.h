@@ -5,6 +5,7 @@
 #include "filament_setup.h"
 #include "tool_map_panel.h"
 #include "button_container.h"
+#include "colour_picker.h"
 #include "websocket_client.h"
 #include "notify_consumer.h"
 #include "lvgl/lvgl.h"
@@ -21,6 +22,10 @@
 // *out) when the string is not a colour. Shared with the spoolman table,
 // which paints the same vendor hex strings.
 bool parse_colour(const std::string &colour, lv_color_t *out);
+
+// A round spool; only an outline when the colour is not known.
+lv_obj_t *create_spool(lv_obj_t *parent, int size);
+void paint_spool(lv_obj_t *spool, lv_color_t colour, bool known);
 
 // shared with the print-start tool map:
 // a dim sheet (cb on a tap outside) with a centred box, which it returns
@@ -51,6 +56,23 @@ class MmuPanel : public NotifyConsumer {
   std::function<void(const std::string &, int, std::function<void(int)>)> pick_spool;
   std::function<void()> open_spoolman;
   void set_spoolman_available(bool available);
+  // the backend's verbs, for the extruder page. caller must hold lv_lock.
+  bool can_load(int slot) const { return backend != NULL && backend->can_load(slot); }
+  bool can_unload(int slot) const { return backend != NULL && backend->can_unload(slot); }
+  void load(int slot) {
+    if (can_load(slot)) {
+      backend->load(slot);
+    }
+  }
+  void unload(int slot) {
+    if (can_unload(slot)) {
+      backend->unload(slot);
+    }
+  }
+  bool bypassed() const { return bypass; }
+  // the slots changed: loaded is an index into them, -1 for none, and detail
+  // describes it. Called with lv_lock held; no slots means no MMU.
+  std::function<void(const std::vector<MmuSlot> &slots, int loaded, const std::string &detail)> slots_changed;
   // sensors settle for a while after a connect; filament showing up in that
   // time was there all along and is not asked about
   uint32_t settle_ms = 60000;
@@ -97,11 +119,11 @@ class MmuPanel : public NotifyConsumer {
  private:
   struct Card {
     lv_obj_t *cont;
-    lv_obj_t *spool;
-    lv_obj_t *hole;
-    lv_obj_t *used;
     lv_obj_t *title;
+    lv_obj_t *spool;
     lv_obj_t *material;
+    lv_obj_t *left;      // a bar of what remains
+    lv_obj_t *left_text;
   };
 
   void refresh();
@@ -145,19 +167,18 @@ class MmuPanel : public NotifyConsumer {
 
   // Full-Screen Native Spool Edit Panel (attached to lv_scr_act())
   lv_obj_t *edit_panel_cont;
-  lv_obj_t *edit_preview_spool;
-  lv_obj_t *edit_preview_hole;
-  lv_obj_t *edit_preview_used;
-  lv_obj_t *edit_name_lbl;
-  lv_obj_t *edit_tool_lbl;
-  lv_obj_t *edit_info_lbl;   // material, colour and what is left
-  lv_obj_t *edit_load_btn;   // toggles between Load and Unload with slot state
-  lv_obj_t *edit_eject_btn;
-  lv_obj_t *edit_set_btn;    // opens the guided filament setup
-  lv_obj_t *edit_map_btn;    // which tool prints from this slot
-  // Backup and Back are icon tiles like the ones on the extruder panel,
-  // so they answer a tap the same way -- the icon takes the accent. They are
-  // built with the edit screen rather than in the constructor, hence pointers.
+  lv_obj_t *edit_ring;         // what is left, round the spool
+  lv_obj_t *edit_spool;
+  lv_obj_t *edit_material_lbl;
+  lv_obj_t *edit_colour_lbl;
+  lv_obj_t *edit_left_lbl;     // grams and percent
+  lv_obj_t *edit_backup_lbl;   // which slots stand in for which
+  // built with the edit screen rather than in the constructor, hence pointers
+  std::unique_ptr<ButtonContainer> edit_load_btn;    // Load, Swap or Unload
+  std::unique_ptr<ButtonContainer> edit_eject_btn;
+  std::unique_ptr<ButtonContainer> edit_set_btn;     // opens the guided filament setup
+  std::unique_ptr<ButtonContainer> edit_spool_btn;   // picks one of Spoolman's spools
+  std::unique_ptr<ButtonContainer> edit_map_btn;     // which tool prints from this slot
   std::unique_ptr<ButtonContainer> edit_backup_btn;  // infinite spool assignment
   std::unique_ptr<ButtonContainer> edit_back_btn;
   std::vector<std::string> materials;  // /mmu/materials
@@ -192,18 +213,7 @@ class MmuPanel : public NotifyConsumer {
   void open_backup_picker();
   void close_backup_picker();
 
-  // Custom colour popout: hue wheel + saturation/brightness sliders
-  lv_obj_t *colour_picker;
-  lv_obj_t *colour_wheel;
-  lv_obj_t *colour_sat_slider;
-  lv_obj_t *colour_val_slider;
-  lv_obj_t *colour_pick_preview;
-  lv_obj_t *colour_pick_ok;
-  lv_obj_t *colour_pick_cancel;
-  std::function<void(const std::string &)> colour_picked;
-  void open_colour_picker(const std::string &start);
-  void close_colour_picker();
-  lv_color_t picker_colour();
+  ColourPicker colour_picker;
 
   int edit_slot_idx;
   // slots are addressed by index but the backend rebuilds that vector on every
@@ -223,6 +233,10 @@ class MmuPanel : public NotifyConsumer {
   bool weight_active = false;   // ... or when the backend counts them down
   // percent of the spool left, -1 when no weight is known
   int remaining_pct(const MmuSlot &slot) const;
+  // "#12 94%", as far as it is known
+  std::string left_text(const MmuSlot &slot) const;
+  // material and what is left of it
+  std::string describe(const MmuSlot &slot) const;
   bool card_long_pressed = false; // its release still clicks
   void pick_spool_for(int idx);
 };

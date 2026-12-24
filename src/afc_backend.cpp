@@ -133,7 +133,8 @@ void AfcBackend::refresh() {
   }
 
   auto &mm = afc["/multiple_tool_mapping"_json_pointer];
-  multiple_mapping = mm.is_boolean() && mm.template get<bool>();
+  has_multiple_mapping = mm.is_boolean();
+  multiple_mapping = has_multiple_mapping && mm.template get<bool>();
 
   auto &byp = afc["/bypass_state"_json_pointer];
   if (byp.is_boolean()) {
@@ -450,6 +451,11 @@ void AfcBackend::map_tool(int tool, int slot) {
     return;
   }
   ws.gcode_script(fmt::format("SET_MAP LANE={} MAP=T{}", lane_id(slot), tool));
+}
+
+// AFC writes this to its config, so it stays on
+void AfcBackend::allow_sharing() {
+  ws.gcode_script("AFC_ENABLE_MULTIPLE_MAPPING ENABLE=1");
 }
 
 void AfcBackend::reset_tool_map() {

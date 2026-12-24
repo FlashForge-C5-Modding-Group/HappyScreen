@@ -94,8 +94,7 @@ the font licence. The normal application build needs no font converter.
 
 Ordinary UI fonts are also selected per build: 12/14/16/18/22 for small
 printers and 16/20/24/26/28 for normal printers. The 16px normal-screen font
-is used by the compact print-card footer. Android and simulator builds with
-an explicit `SDL_RES` keep the full 12–28px range for other display sizes.
+is used by the compact print-card footer. Simulator builds with an explicit `SDL_RES` keep the full 12–28px range for other display sizes.
 The fixed 14px console font is shared by both printer sizes.
 
 ### Wi-Fi scan timeouts

@@ -276,5 +276,20 @@ value: ignored
     std::remove("build/test_config_macro_override.ini");
     std::cout << "All config and MMU tests passed successfully!\n";
 
+    // A theme picked on the screen survives a restart with a main config from
+    // before the setting existed.
+    {
+        const std::string old_main = "build/test_config_old_main.ini", saved = "build/test_config_theme.ini";
+        std::ofstream(old_main) << "[theme]\nprimary_colour: 0x3B93C4\n";
+        std::remove(saved.c_str());
+        assert(conf->load(old_main));
+        conf->set_override_path(saved);
+        assert(conf->set_theme("mode", "light") && conf->set_theme("primary_colour", "0x112233"));
+        assert(conf->load(old_main) && conf->load_override(saved));
+        assert(conf->get<std::string>("/theme/mode") == "light");
+        assert(conf->get<std::string>("/theme/primary_colour") == "0x112233");
+        std::remove(old_main.c_str());
+        std::remove(saved.c_str());
+    }
     return 0;
 }

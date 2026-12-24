@@ -182,6 +182,11 @@ static lv_obj_t *browser() {
   return lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(reload)));
 }
 
+// the title bar, which goes back when it is a page and not a tab
+static lv_obj_t *browser_back() {
+  return lv_obj_get_child(lv_obj_get_child(browser(), 0), 0);
+}
+
 static const char *supported_object() {
 #ifdef MMU_BACKEND_AFC
   return "AFC";
@@ -241,7 +246,7 @@ static void test_spoolman() {
 
   select_page(f.tabs(), 1);
   assert(lv_obj_is_visible(browser()));
-  assert(!lv_obj_is_visible(lv_obj_get_parent(find_label(browser(), "Back"))));
+  assert(!lv_obj_has_flag(browser_back(), LV_OBJ_FLAG_CLICKABLE));
   disconnect(f);
   assert(f.main.home_active() && f.disabled(1));
   assert(lv_obj_get_child(f.pages(), 1) == page);
@@ -311,8 +316,8 @@ static void test_mmu() {
     assert(lv_obj_get_child_cnt(f.pages()) == 5 && !f.disabled(1));
     lv_event_send(shortcut, LV_EVENT_CLICKED, nullptr);
     assert(lv_obj_is_visible(browser()));
-    auto *back = lv_obj_get_parent(find_label(browser(), "Back"));
-    assert(lv_obj_is_visible(back));
+    auto *back = browser_back();
+    assert(lv_obj_is_visible(back) && lv_obj_has_flag(back, LV_OBJ_FLAG_CLICKABLE));
     lv_event_send(back, LV_EVENT_CLICKED, nullptr);
     assert(lv_obj_has_flag(browser(), LV_OBJ_FLAG_HIDDEN));
     assert(lv_tabview_get_tab_act(f.tabs()) == 1);
@@ -332,7 +337,7 @@ static void test_mmu() {
     lv_event_send(card, LV_EVENT_CLICKED, nullptr);
     auto *edit = lv_obj_get_child(lv_scr_act(), -1);
     assert(!lv_obj_has_flag(edit, LV_OBJ_FLAG_HIDDEN));
-    assert(find_label(edit, "Set filament"));
+    assert(find_label(edit, "Edit"));
     f.mmu.pick_spool("S1", -1, [&](int) { picked = true; });
     disconnect(f);
     assert(f.main.home_active() && f.disabled(1));
@@ -373,6 +378,9 @@ static void test_mmu() {
 static void tap(const char *text) {
   lv_obj_update_layout(lv_scr_act());
   auto *label = find_label(lv_scr_act(), text);
+  if (!label || !lv_obj_is_visible(label)) {
+    std::fprintf(stderr, "Missing visible label: %s\n", text);
+  }
   assert(label && lv_obj_is_visible(label));
   assert(lv_obj_get_width(label) > 10);  // there is room to read it
   lv_event_send(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
@@ -477,13 +485,15 @@ static void test_filament_setup() {
                                              "SET_COLOR LANE=lane1 COLOR=F44336",
                                              "SET_WEIGHT LANE=lane1 WEIGHT=430"}));
 
-  // set up while still empty: the lane shows it
+  // what AFC remembers of a lane shows only with filament in it
   select_page(f.tabs(), 1);
   lane_update(f, out);
-  lane_update(f, {{"AFC_lane lane1", {{"material", "PETG"}, {"color", "#F44336"}, {"weight", 500}}}});
-  assert(showing("PETG 50%"));
+  lane_update(f, {{"AFC_lane lane1", {{"material", "PETG"}, {"color", "#F44336"}, {"weight", 370}}}});
+  assert(!showing("37%"));
+  lane_update(f, {{"AFC_lane lane1", {{"prep", true}, {"load", true}}}});
+  assert(showing("37%"));
   lane_update(f, {{"AFC_lane lane1", {{"weight", 2450}}}});
-  assert(showing("PETG 2.5kg") || showing("PETG 2.4kg"));  // a 3 kg spool, part used
+  assert(showing("2.5kg") || showing("2.4kg"));  // a 3 kg spool, part used
   lane_update(f, {{"AFC_lane lane1", {{"weight", 500}}}});
 
   // a spool tag answers while the question is up; filament pulled out again

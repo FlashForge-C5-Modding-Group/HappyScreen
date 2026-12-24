@@ -149,20 +149,24 @@ PrintPanel::PrintPanel(KWebSocketClient &websocket, std::mutex &lock, PrintStatu
   lv_obj_add_style(file_dialog, &styles().popout_box, 0);
   lv_obj_set_style_text_font(file_dialog, scale_font(16), 0);
   lv_obj_clear_flag(file_dialog, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(file_dialog, std::min(popout_w(), scale_w(360)), std::min(popout_max_h(), scale_h(244)));
-  lv_obj_center(file_dialog);
-  static lv_coord_t rows[] = {LV_GRID_FR(1), 0, LV_GRID_TEMPLATE_LAST};
-  rows[1] = scale_r(64);
-  static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(file_dialog, cols, rows);
-  lv_obj_set_grid_cell(file_panel.get_container(), LV_GRID_ALIGN_STRETCH, 0, 3, LV_GRID_ALIGN_STRETCH, 0, 1);
-  ButtonContainer *actions[] = {&close_btn, &print_btn, &delete_btn};
-  for (int c = 0; c < 3; c++) {
-    actions[c]->use_plain();
-    actions[c]->hide_label();
-    lv_obj_set_grid_cell(actions[c]->get_container(), LV_GRID_ALIGN_STRETCH, c, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
+  // the whole screen: this is where a print is decided on
+  lv_obj_set_style_radius(file_dialog, 0, 0);
+  lv_obj_set_style_bg_color(file_dialog, col(BG), 0);
+  lv_obj_set_style_max_height(file_dialog, LV_COORD_MAX, 0);
+  lv_obj_set_size(file_dialog, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_border_width(file_dialog, 0, 0);
+  close_btn.use_header("Back");
+  lv_obj_move_to_index(close_btn.get_container(), 0);
+  style_subpage(file_dialog, file_panel.get_container());
+  for (ButtonContainer *b : {&print_btn, &delete_btn}) {
+    b->use_line();
+    lv_obj_set_parent(b->get_container(), file_panel.actions());
+    lv_obj_set_size(b->get_container(), 0, LV_PCT(100));
+    lv_obj_set_flex_grow(b->get_container(), 1);
+    lv_obj_set_style_text_font(b->get_container(), scale_font(14), 0);
   }
-  lv_obj_add_style(delete_btn.get_button(), &styles().icon_danger, 0);
+  print_btn.tint(col(SUCCESS));
+  delete_btn.tint(col(DANGER));
 
   ws.register_notify_update(this);
   ws.register_method_callback("notify_filelist_changed", "PrintPanel",
@@ -536,7 +540,7 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   auto *tile = lv_obj_create(file_grid);
   lv_obj_add_style(tile, &styles().card, 0);
   lv_obj_add_style(tile, &styles().card_pressed, LV_STATE_PRESSED);
-  lv_obj_set_style_bg_color(tile, col(RAISED), 0);
+  paint(tile, col(RAISED), 0);
   lv_obj_set_style_pad_all(tile, 0, 0);
   lv_obj_set_style_pad_row(tile, 0, 0);
   lv_obj_set_style_clip_corner(tile, true, 0);
@@ -549,8 +553,6 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   auto *preview_box = create_row(tile);
   lv_obj_set_size(preview_box, LV_PCT(100), 0);
   lv_obj_set_flex_grow(preview_box, 1);
-  lv_obj_set_style_bg_color(preview_box, col(SURFACE), 0);
-  lv_obj_set_style_bg_opa(preview_box, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(preview_box, 0, 0);
   lv_obj_clear_flag(preview_box, LV_OBJ_FLAG_CLICKABLE);
   auto *preview = lv_img_create(preview_box);
@@ -561,11 +563,8 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   auto *name = lv_label_create(tile);
   lv_obj_set_width(name, LV_PCT(100));
   lv_obj_set_style_text_font(name, scale_font(12), 0);
-  lv_obj_set_height(name, lv_font_get_line_height(scale_font(12)) + scale_r(4));
   lv_obj_set_style_pad_hor(name, scale_r(4), 0);
-  lv_obj_set_style_pad_ver(name, scale_r(2), 0);
-  lv_label_set_long_mode(name, LV_LABEL_LONG_CLIP);
-  lv_obj_set_style_anim_speed(name, scale_r(30), 0);
+  fit_text(name);
   auto *footer = create_row(tile);
   const auto *footer_font = scale_font(10);
   lv_obj_clear_flag(footer, LV_OBJ_FLAG_CLICKABLE);
@@ -581,12 +580,10 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
     lv_obj_add_style(field, &styles().dim_label, 0);
     lv_obj_set_style_text_font(field, footer_font, 0);
     lv_obj_set_size(field, LV_SIZE_CONTENT, lv_font_get_line_height(footer_font));
-    lv_label_set_long_mode(field, LV_LABEL_LONG_DOT);
+    Theme::fit_text(field);
   }
   lv_obj_set_width(material, 0);
   lv_obj_set_flex_grow(material, 1);
-  lv_label_set_long_mode(material, LV_LABEL_LONG_CLIP);
-  lv_obj_set_style_anim_speed(material, scale_r(30), 0);
   lv_obj_set_style_text_align(weight, LV_TEXT_ALIGN_RIGHT, 0);
   lv_label_set_text(time, "");
   lv_label_set_text(weight, "");
@@ -691,12 +688,6 @@ void PrintPanel::update_tile_animations() {
   }
   for (auto &tile : tiles) {
     const bool shown = lv_obj_is_visible(tile.container);
-    const auto name_mode = shown ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_CLIP;
-    for (auto *label : {tile.name, tile.material}) {
-      if (lv_label_get_long_mode(label) != name_mode) {
-        lv_label_set_long_mode(label, name_mode);
-      }
-    }
     if (!tile.loading || !shown) {
       stop_tile_spinner(tile);
     } else if (tile.loading_spinner == NULL) {

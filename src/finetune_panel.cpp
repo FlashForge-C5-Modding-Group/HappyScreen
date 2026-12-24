@@ -28,38 +28,32 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
   : NotifyConsumer(l)
   , ws(websocket_client)
   , panel_cont(create_screen(NULL))
-  , step_selector(panel_cont, "Z / PA step (mm)", {"0.01", "0.05", "0.10", ""}, 0,
+  , back_btn(panel_cont, Icons::BACK, "Fine Tune", &FineTunePanel::_handle_back, this)
+  , body(create_row(panel_cont))
+  , step_selector(body, "Z / PA step (mm)", {"0.01", "0.05", "0.10", ""}, 0,
                   &FineTunePanel::_handle_selector, this)
-  , multiplier_selector(panel_cont, "Speed / Flow step (%)", {"1", "5", "10", "25", ""}, 0,
+  , multiplier_selector(body, "Speed / Flow step (%)", {"1", "5", "10", "25", ""}, 0,
                         &FineTunePanel::_handle_selector, this)
-  , back_btn(panel_cont, Icons::BACK, "Back", &FineTunePanel::_handle_back, this)
 {
-  lv_obj_move_background(panel_cont);
+  close_page(panel_cont);
+  back_btn.use_header("Fine Tune");
+  style_subpage(panel_cont, body);
 
-  // readout | down | up | reset, four rows sharing the height above a
-  // content-sized selector row
-  static lv_coord_t col_dsc[] = {LV_GRID_FR(3), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
-                                 LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
-                                 LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(panel_cont, col_dsc, row_dsc);
+  static lv_coord_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  lv_obj_set_grid_dsc_array(body, col_dsc, row_dsc);
+  make_card(speed, 0, Icons::SPEED_UP_IMG, "Speed", "100%");
+  make_card(flow, 1, Icons::FLOW_UP_IMG, "Flow", "100%");
+  make_card(z, 2, Icons::HOME_Z, "Z offset", "0.0 mm");
+  make_card(pa, 3, Icons::PA_PLUS_IMG, "Pressure adv.", "0.0 mm/s");
 
-  make_row(z,     0, Icons::HOME_Z,       "Z offset",         "0.0 mm");
-  make_row(pa,    1, Icons::PA_PLUS_IMG,  "Pressure adv.",    "0.0 mm/s");
-  make_row(speed, 2, Icons::SPEED_UP_IMG, "Speed",            "100%");
-  make_row(flow,  3, Icons::FLOW_UP_IMG,  "Flow",             "100%");
-
-  // the selectors and Back share the content-sized bottom row: it takes the
-  // height a row of keys needs, the four parameter rows above get the rest,
-  // and all three sit at the end of it, a screen margin from the bottom edge
+  // each selector under the cards it is for would need two rows of them, so
+  // the names say which is which
   for (Selector *s : {&multiplier_selector, &step_selector}) {
     s->seat_at_row_bottom();
   }
-  lv_obj_set_grid_cell(multiplier_selector.get_container(), LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_END, 4, 1);
-  lv_obj_set_grid_cell(step_selector.get_container(), LV_GRID_ALIGN_STRETCH, 1, 2, LV_GRID_ALIGN_END, 4, 1);
-  back_btn.use_plain();
-  lv_obj_set_grid_cell(back_btn.get_container(), LV_GRID_ALIGN_STRETCH, 3, 1, LV_GRID_ALIGN_END, 4, 1);
-  back_btn.match_height(panel_cont, multiplier_selector.get_container());
+  lv_obj_set_grid_cell(multiplier_selector.get_container(), LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_END, 2, 1);
+  lv_obj_set_grid_cell(step_selector.get_container(), LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_END, 2, 1);
 
   ws.register_notify_update(this);
 }
@@ -72,52 +66,57 @@ FineTunePanel::~FineTunePanel() {
   ws.unregister_notify_update(this);
 }
 
-void FineTunePanel::make_row(Row &r, int grid_row, const void *icon, const char *name,
-                             const char *initial) {
-  // the readout card: icon, dim name, value
-  r.card = lv_obj_create(panel_cont);
-  lv_obj_add_style(r.card, &styles().card, 0);
-  lv_obj_set_style_border_width(r.card, 0, 0);  // a readout: room, but no frame
-  lv_obj_set_style_pad_hor(r.card, gap(), 0);
+void FineTunePanel::make_card(Row &r, int cell, const void *icon, const char *name, const char *initial) {
+  r.card = lv_obj_create(body);
+  lv_obj_add_style(r.card, &styles().row_card, 0);
   lv_obj_clear_flag(r.card, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(r.card, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(r.card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(r.card, gap(), 0);
-  lv_obj_set_grid_cell(r.card, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, grid_row, 1);
+  lv_obj_set_style_pad_all(r.card, gap() + gap() / 2, 0);
+  lv_obj_set_style_pad_row(r.card, gap(), 0);
+  lv_obj_set_flex_flow(r.card, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_grid_cell(r.card, LV_GRID_ALIGN_STRETCH, cell % 2, 1, LV_GRID_ALIGN_STRETCH, cell / 2, 1);
+  const auto line = [&r] {
+    auto *row = create_row(r.card);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, gap(), 0);
+    return row;
+  };
 
-  lv_obj_t *img = lv_img_create(r.card);
-  lv_img_set_src(img, icon);
-  style_icon(img);
-  lv_obj_add_event_cb(r.card, fit_first_icon, LV_EVENT_SIZE_CHANGED, NULL);
-
-  lv_obj_t *label = lv_label_create(r.card);
+  auto *head = line();
+  lv_obj_set_height(head, scale_r(26));
+  auto *image = lv_img_create(head);
+  lv_img_set_src(image, icon);
+  style_icon(image);
+  fit_img(image, scale_r(22), scale_r(22));
+  auto *label = lv_label_create(head);
   lv_label_set_text(label, name);
-  lv_obj_add_style(label, &styles().dim_label, 0);
-  // one line, dotted if it must be: a content-height label would wrap instead
-  lv_obj_set_height(label, lv_font_get_line_height(lv_obj_get_style_text_font(label, 0)));
-  lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
   lv_obj_set_flex_grow(label, 1);
+  fit_text(label);
+  r.reset = create_text_btn(head, "Reset", &FineTunePanel::_handle_btn, this);
+  lv_obj_set_size(r.reset, scale_w(54), LV_PCT(100));
+  lv_obj_set_style_pad_hor(r.reset, 0, 0);
 
-  r.value = lv_label_create(r.card);
+  auto *value_row = line();
+  lv_obj_set_flex_grow(value_row, 1);
+  r.down = create_text_btn(value_row, LV_SYMBOL_MINUS, &FineTunePanel::_handle_btn, this);
+  r.value = lv_label_create(value_row);
   lv_label_set_text(r.value, initial);
-  lv_obj_set_style_text_font(r.value, scale_font(14), 0);
-
-  r.down  = create_text_btn(panel_cont, "-", &FineTunePanel::_handle_btn, this);
-  r.up    = create_text_btn(panel_cont, "+", &FineTunePanel::_handle_btn, this);
-  r.reset = create_text_btn(panel_cont, "Reset", &FineTunePanel::_handle_btn, this);
-  int col = 1;
-  for (lv_obj_t *btn : {r.down, r.up, r.reset}) {
-    lv_obj_set_grid_cell(btn, LV_GRID_ALIGN_STRETCH, col++, 1, LV_GRID_ALIGN_STRETCH, grid_row, 1);
-  }
-  // the signs read better a size up
+  lv_obj_set_style_text_font(r.value, scale_font(18), 0);
+  lv_obj_set_style_text_align(r.value, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_flex_grow(r.value, 1);
+  fit_text(r.value);
+  r.up = create_text_btn(value_row, LV_SYMBOL_PLUS, &FineTunePanel::_handle_btn, this);
   for (lv_obj_t *btn : {r.down, r.up}) {
+    lv_obj_set_size(btn, scale_w(54), LV_PCT(100));
     lv_obj_set_style_text_font(lv_obj_get_child(btn, 0), scale_font(18), 0);
+    paint(btn, theme_primary());
   }
 }
 
 void FineTunePanel::foreground() {
   update_values(State::get_instance()->get_data("/printer_state"_json_pointer));
-  lv_obj_move_foreground(panel_cont);
+  open_page(panel_cont);
 }
 
 void FineTunePanel::consume(json &j) {

@@ -1,4 +1,7 @@
 #include "guppyscreen.h"
+#include "i18n.h"
+#include "background.h"
+#include "app_name.h"
 
 #include "config.h"
 #include "theme.h"
@@ -8,9 +11,7 @@
 #include "lv_drivers/sdl/sdl_common.h"
 #endif
 #include "logger.h"
-#ifndef OS_ANDROID
 #include "self_update.h"
-#endif
 #include "state.h"
 #if defined(GUPPY_CALIBRATE) || (defined(GUPPY_FBDEV) && !defined(COSMOS))
 #include <fstream>
@@ -18,7 +19,7 @@
 #ifdef GUPPY_SDL
 #include <cstdlib>
 #endif
-#if !defined(GUPPY_SDL) && !defined(OS_ANDROID)
+#ifndef GUPPY_SDL
 #include <poll.h>
 
 // lv_drivers' touch device; -1 when it could not be opened
@@ -68,9 +69,7 @@ GuppyScreen *GuppyScreen::instance = NULL;
 lv_style_t GuppyScreen::style_container;
 lv_theme_t GuppyScreen::th_new;
 
-#ifndef OS_ANDROID
 lv_obj_t *GuppyScreen::screen_saver = NULL;
-#endif
 
 KWebSocketClient GuppyScreen::ws(NULL);
 
@@ -120,10 +119,13 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
   auto primary_color = Theme::cfg_col("primary_colour");
   auto secondary_color = Theme::cfg_col("secondary_colour");
 
-  LOG_INFO("GrumpyScreen Version: {}-{}", GUPPYSCREEN_BRANCH, GUPPYSCREEN_VERSION);
+  LOG_INFO("{} Version: {}-{}", APP_NAME, GUPPYSCREEN_BRANCH, GUPPYSCREEN_VERSION);
 
   /*LittlevGL init*/
   lv_init();
+#ifndef COSMOS
+  Theme::load_language_font(I18n::default_dir(), I18n::current());
+#endif
 
   /*Linux frame buffer device init*/
 #ifdef GUPPY_FBDEV
@@ -164,9 +166,12 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
 
   ws.register_notify_update(State::get_instance());
 
+  // before the panels, which show what is chosen
+  Background::set_pause_in_print(conf->get<bool>("/ui/background_pause", true));
+  Background::set_style(conf->get<std::string>("/ui/background", "auto"));
+
   GuppyScreen *gs = GuppyScreen::get();
 
-#ifndef OS_ANDROID
   screen_saver = lv_obj_create(lv_scr_act());
 
   lv_obj_set_size(screen_saver, LV_PCT(100), LV_PCT(100));
@@ -183,7 +188,6 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
   lv_obj_set_style_bg_color(screen_saver, lv_color_black(), 0);
 #endif
   lv_obj_move_background(screen_saver);
-#endif
 
 #ifdef GUPPY_CALIBRATE
   lv_obj_t *main_screen = lv_disp_get_scr_act(NULL);
@@ -219,8 +223,6 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
 
 void GuppyScreen::loop() {
   /*Handle LitlevGL tasks (tickless mode)*/
-#ifndef OS_ANDROID
-  // Android manages screen timeout and brightness through the device settings.
   std::atomic_bool is_sleeping(false);
   Config *conf = Config::get_instance();
   int32_t display_sleep = conf->get<int32_t>("/ui/display_sleep_sec") * 1000;
@@ -233,7 +235,6 @@ void GuppyScreen::loop() {
   LOG_DEBUG("Display sleep timeout: {} ms, starting inactivity baseline: {} ms",
            display_sleep,
            inactive_baseline);
-#endif
 
   while (1) {
 #ifdef GUPPY_SDL
@@ -243,17 +244,11 @@ void GuppyScreen::loop() {
 #endif
 
     lv_lock.lock();
-#ifndef OS_ANDROID
     // Network callbacks can add animations between loop iterations.
     pause_animations(is_sleeping.load());
-#endif
     const uint32_t time_till_next = lv_timer_handler();
 
-#ifdef OS_ANDROID
-    android_set_menu_visible(instance->main_panel.printer_menu_visible());
-#endif
 
-#ifndef OS_ANDROID
     // The Settings panel updates Config in place, so do not keep using the
     // startup snapshot after the user changes the timeout.
     // Once a second is soon enough, and spares a config lookup every pass.
@@ -264,11 +259,10 @@ void GuppyScreen::loop() {
     if (lv_tick_elaps(update_checked) >= 3000) {
       update_checked = lv_tick_get();
       if (self_update.replaced()) {
-        LOG_INFO("GrumpyScreen was updated, starting the new version");
+        LOG_INFO("{} was updated, starting the new version", APP_NAME);
         self_update.restart();
       }
     }
-#endif
 
 #ifdef GUPPY_SDL
     if (sdl_quit_qry) {
@@ -277,7 +271,6 @@ void GuppyScreen::loop() {
     }
 #endif
 
-#ifndef OS_ANDROID
     if (display_sleep != -1) {
       const uint32_t current_inactive = lv_disp_get_inactive_time(NULL);
       if (current_inactive < last_inactive) {
@@ -306,9 +299,6 @@ void GuppyScreen::loop() {
           pause_while_asleep(true);
           ws.set_display_asleep(true);
           is_sleeping = true;
-        } else {
-          // A touch read that did not wake the display (a release with no press)
-          pause_touch_reads(true);
         }
       } else {
         if (is_sleeping.load()) {
@@ -332,6 +322,11 @@ void GuppyScreen::loop() {
       }
     }
     pause_animations(is_sleeping.load());
+#ifndef GUPPY_SDL
+    const bool resting = is_sleeping.load() || !touch_active();
+    if (resting) {
+      pause_touch_reads(true);
+    }
 #endif
 
     lv_lock.unlock();
@@ -339,8 +334,9 @@ void GuppyScreen::loop() {
     // Wait until LVGL's next timer is due, capped at one display frame so
     // updates from the network thread are rendered promptly. SDL also needs
     // its event poll serviced every 10 ms. The lock is released while waiting.
-    // Asleep nothing has to be shown promptly, and touch reads are paused, so
-    // the loop waits on the touch device itself, up to 100 ms at a time.
+    // Asleep or with no finger on the screen the touch reads are paused, and the
+    // loop waits on the touch device itself, up to 100 ms at a time: a touch
+    // ends the wait at once, and a new reading can wait that long to be shown.
 #ifdef GUPPY_SDL
     const uint32_t awake_wait = 10;
 #else
@@ -354,8 +350,8 @@ void GuppyScreen::loop() {
     else if (wait_ms > max_wait) {
       wait_ms = max_wait;
     }
-#if !defined(GUPPY_SDL) && !defined(OS_ANDROID)
-    if (is_sleeping.load() && evdev_fd >= 0) {
+#ifndef GUPPY_SDL
+    if (resting && evdev_fd >= 0) {
       if (time_till_next > wait_ms) {
         wait_ms = time_till_next < 100 ? time_till_next : 100;
       }
@@ -388,6 +384,7 @@ void GuppyScreen::pause_while_asleep(bool pause) {
     }
   }
   pause_touch_reads(pause);
+  Background::set_asleep(pause);
 }
 
 // Called under lv_lock. Pause only the animation timer; input, network-driven
@@ -408,12 +405,26 @@ void GuppyScreen::pause_animations(bool pause) {
   }
 }
 
+// A finger on the screen, lately, or a list still moving after one: LVGL works
+// all of these out from its touch reads.
+bool GuppyScreen::touch_active() {
+  if (lv_disp_get_inactive_time(NULL) < 500) {
+    return true;
+  }
+  for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL; indev = lv_indev_get_next(indev)) {
+    if (indev->proc.state == LV_INDEV_STATE_PRESSED || lv_indev_get_scroll_obj(indev) != NULL) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // LVGL reads the touch panel every LV_INDEV_DEF_READ_PERIOD (30 ms), which
-// would wake the loop 33 times a second while the display sleeps. Asleep, the
-// loop waits on the touch device instead, and resuming reads it at once, so a
+// would wake the loop 33 times a second. With no finger on it the loop waits on
+// the touch device instead, and resuming reads it at once, so a
 // waking touch is seen pressed while the screen saver still catches it.
 void GuppyScreen::pause_touch_reads(bool pause) {
-#if !defined(GUPPY_SDL) && !defined(OS_ANDROID)
+#ifndef GUPPY_SDL
   if (evdev_fd < 0) {
     return; // nothing to wait on, so keep reading
   }
@@ -524,11 +535,6 @@ void GuppyScreen::new_theme_apply_cb(lv_theme_t *th, lv_obj_t *obj) {
     lv_obj_add_style(obj, &s.switch_knob, LV_PART_KNOB);
     lv_obj_add_style(obj, &s.track, LV_PART_INDICATOR);
     lv_obj_add_style(obj, &s.fill, LV_PART_INDICATOR | LV_STATE_CHECKED);
-#ifdef OS_ANDROID
-    // LVGL's default switch is a fixed 36x21px (from LV_DPI_DEF, not the
-    // screen), a speck on a phone; size it from the touch target instead
-    lv_obj_set_size(obj, Theme::touch_h() * 7 / 8, Theme::touch_h() / 2);
-#endif
   } else if (lv_obj_check_type(obj, &lv_slider_class) || lv_obj_check_type(obj, &lv_bar_class)) {
     lv_obj_add_style(obj, &s.groove, LV_PART_MAIN);
     lv_obj_add_style(obj, &s.fill, LV_PART_INDICATOR);

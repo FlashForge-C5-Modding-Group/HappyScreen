@@ -28,6 +28,14 @@ public:
             return false;
         }
         merge_override(j_, override_json);
+        // Settings saved from the screen count even when the main config was
+        // written before they existed.
+        for (const char* key : SAVED_KEYS) {
+            const auto saved = json::json_pointer(key);
+            if (override_json.contains(saved)) {
+                j_[saved] = override_json[saved];
+            }
+        }
         return true;
     }
 
@@ -47,6 +55,23 @@ public:
             return false;
         }
         j_["ui"]["display_sleep_sec"] = seconds;
+        return true;
+    }
+
+    // One of the /ui/ entries of SAVED_KEYS.
+    bool set_ui(const std::string& key, const std::string& value) {
+        if (!ConfigOverride(writable_path()).set_ui(key, value)) {
+            return false;
+        }
+        set_typed(j_["ui"], key, value);
+        return true;
+    }
+
+    bool set_theme(const std::string& key, const std::string& value) {
+        if (!ConfigOverride(writable_path()).set_theme(key, value)) {
+            return false;
+        }
+        j_["theme"][key] = value;
         return true;
     }
 
@@ -111,6 +136,11 @@ public:
     const std::string& get_path() const { return path_; }
 
 private:
+    static constexpr const char* SAVED_KEYS[] = {
+        "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/sidebar", "/ui/clock_utc_offset_min",
+        "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete", "/ui/background", "/ui/background_pause", "/ui/snake_best",
+        "/ui/preheat_presets", "/theme/mode"};
+
     Config() = default;
     Config(const Config&) = delete;
     Config& operator=(const Config&) = delete;

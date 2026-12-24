@@ -78,7 +78,7 @@ Selector::Selector(lv_obj_t *parent,
 }
 
 Selector::~Selector() {
-  if (cont != NULL) {
+  if (cont != NULL && lv_obj_is_valid(cont)) {  // its page may have gone first
     lv_obj_del(cont);
     cont = NULL;
   }

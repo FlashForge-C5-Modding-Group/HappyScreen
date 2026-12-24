@@ -338,8 +338,8 @@ extern uint32_t custom_tick_get(void);
 #define LV_FONT_MONTSERRAT_10 0
 #define LV_FONT_MONTSERRAT_16 1
 /* Keep only the sizes selected by Theme::scale_font on each printer.
- * Android and explicit custom-resolution simulator builds need the full range. */
-#if defined(OS_ANDROID) || defined(GUPPY_CUSTOM_SCREEN)
+ * Explicit custom-resolution simulator builds need the full range. */
+#ifdef GUPPY_CUSTOM_SCREEN
 #define LV_FONT_MONTSERRAT_12 1
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_18 1
@@ -359,7 +359,7 @@ extern uint32_t custom_tick_get(void);
 #define LV_FONT_MONTSERRAT_28 0
 #else
 #define LV_FONT_MONTSERRAT_12 0
-#define LV_FONT_MONTSERRAT_14 0
+#define LV_FONT_MONTSERRAT_14 1  /* only for text shrunk by Theme::fit_text */
 #define LV_FONT_MONTSERRAT_18 0
 #define LV_FONT_MONTSERRAT_20 1
 #define LV_FONT_MONTSERRAT_22 0
@@ -465,7 +465,7 @@ extern uint32_t custom_tick_get(void);
 
 #define LV_USE_ARC        1
 
-#define LV_USE_ANIMIMG    1
+#define LV_USE_ANIMIMG    0
 
 #define LV_USE_BAR        1
 
@@ -473,7 +473,7 @@ extern uint32_t custom_tick_get(void);
 
 #define LV_USE_BTNMATRIX  1
 
-#define LV_USE_CANVAS     1
+#define LV_USE_CANVAS     0
 
 #define LV_USE_CHECKBOX   1
 
@@ -512,7 +512,7 @@ extern uint32_t custom_tick_get(void);
 /*-----------
  * Widgets
  *----------*/
-#define LV_USE_CALENDAR   1
+#define LV_USE_CALENDAR   0
 #if LV_USE_CALENDAR
     #define LV_CALENDAR_WEEK_STARTS_MONDAY 0
     #if LV_CALENDAR_WEEK_STARTS_MONDAY
@@ -530,17 +530,17 @@ extern uint32_t custom_tick_get(void);
 
 #define LV_USE_COLORWHEEL 1
 
-#define LV_USE_IMGBTN     1
+#define LV_USE_IMGBTN     0
 
 #define LV_USE_KEYBOARD   1
 
-#define LV_USE_LED        1
+#define LV_USE_LED        0
 
-#define LV_USE_LIST       1
+#define LV_USE_LIST       0
 
-#define LV_USE_MENU       1
+#define LV_USE_MENU       0
 
-#define LV_USE_METER      1
+#define LV_USE_METER      0
 
 #define LV_USE_MSGBOX     1
 
@@ -550,11 +550,11 @@ extern uint32_t custom_tick_get(void);
 
 #define LV_USE_TABVIEW    1
 
-#define LV_USE_TILEVIEW   1
+#define LV_USE_TILEVIEW   0
 
-#define LV_USE_WIN        1
+#define LV_USE_WIN        0
 
-#define LV_USE_SPAN       1
+#define LV_USE_SPAN       0
 #if LV_USE_SPAN
     /*A line text can contain maximum num of span descriptor */
     #define LV_SPAN_SNIPPET_STACK_SIZE 64

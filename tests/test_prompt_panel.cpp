@@ -82,7 +82,7 @@ static void test_prompt_errors(PromptPanel &prompt, lv_obj_t *box) {
   banner.clear_all();
 }
 
-int main(int argc, char **argv) {
+int main() {
   assert(Config::get_instance()->load("grumpyscreen.cfg"));
   lv_init();
   static lv_color_t pixels[800];
@@ -90,14 +90,12 @@ int main(int argc, char **argv) {
   lv_disp_draw_buf_init(&buffer, pixels, nullptr, 800);
   lv_disp_drv_t driver;
   lv_disp_drv_init(&driver);
-  const bool phone = argc > 1 && std::strcmp(argv[1], "--phone") == 0;
-  const bool tablet = argc > 1 && std::strcmp(argv[1], "--tablet") == 0;
-  driver.hor_res = phone ? 2400 : tablet ? 2560 : 800;
-  driver.ver_res = phone ? 1080 : tablet ? 1600 : 480;
+  driver.hor_res = 800;
+  driver.ver_res = 480;
   driver.dpi = LV_DPI_DEF * driver.hor_res / 480;
   driver.draw_buf = &buffer;
   auto *display = lv_disp_drv_register(&driver);
-  // Model Android's uncapped font metrics; the desktop fonts stop at 28px.
+  // Text as tall as its size asks for: the built-in fonts stop at 28px.
   lv_font_t body_font = *Theme::scale_font(12);
   body_font.line_height = Theme::scale_r(12) * 5 / 4;
   lv_font_t header_font = *Theme::scale_font(18);

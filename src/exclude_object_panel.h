@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+// The objects of the running print on the bed and in a list. Tapping one in
+// either selects it; the button, or holding it on the bed, excludes it.
 class ExcludeObjectPanel : public NotifyConsumer {
  public:
   ExcludeObjectPanel(KWebSocketClient &ws, std::mutex &l);
@@ -16,82 +18,74 @@ class ExcludeObjectPanel : public NotifyConsumer {
 
   void foreground();
   void consume(json &j);
-  void handle_callback(lv_event_t *e);
-  void handle_canvas_event(lv_event_t *e);
-  void handle_zoom(lv_event_t *e);
-  void handle_dialog_result(uint32_t button_idx);
-
-  static void _handle_callback(lv_event_t *e) {
-    static_cast<ExcludeObjectPanel *>(e->user_data)->handle_callback(e);
-  }
-
-  static void _handle_canvas_event(lv_event_t *e) {
-    static_cast<ExcludeObjectPanel *>(e->user_data)->handle_canvas_event(e);
-  }
-
-  static void _handle_zoom(lv_event_t *e) {
-    static_cast<ExcludeObjectPanel *>(e->user_data)->handle_zoom(e);
-  }
 
  private:
-  struct ObjBox {
-    std::string name;
-    int number;
-    lv_coord_t x0, y0, x1, y1;
-    lv_coord_t cx, cy, radius;
-    bool excluded;
-    std::vector<lv_point_t> polygon;
-    double mx, my;  // the centre on the bed, in mm
+  struct Point {
+    double x;
+    double y;
   };
+  struct Object {
+    std::string name;   // Klipper's
+    std::string label;  // the model's
+    std::vector<Point> outline;  // on the bed, in mm
+    Point low, high;             // the box round it
+    bool excluded;
+    bool printing;
+  };
+
+  void close();
+  void load_bed_bounds();
+  void load_objects();  // from State, and shows them
+  void fit_view();
+  void set_zoom(double z);
+  void clamp_view();
+  void update_buttons();
+  void select(const std::string &name);
+  double px_per_mm() const;
+  // where a point of the bed is on the screen
+  lv_point_t to_px(const Point &p) const;
+  const Object *hit_test(const lv_point_t &point) const;
+  const Object *selected() const;
+  void draw_plate(lv_event_t *e);
+  void draw_row(lv_event_t *e);
+  void touch(lv_event_t *e);
+  void confirm_exclude();
+
+  static void on_back(lv_event_t *e);
+  static void on_plate(lv_event_t *e);
+  static void on_list(lv_event_t *e);
+  static void on_zoom(lv_event_t *e);
+  static void on_exclude(lv_event_t *e);
 
   KWebSocketClient &ws;
   lv_obj_t *panel_cont;
-  lv_obj_t *canvas;
-  lv_coord_t canvas_dim;
-  lv_color_t *canvas_buf;
-  lv_obj_t *info_cont;
-  lv_obj_t *status_label;
-  lv_obj_t *zoom_row;
+  ButtonContainer back_btn;
+  lv_obj_t *body;
+  lv_obj_t *plate;  // drawn by draw_plate
   lv_obj_t *zoom_out_btn;
   lv_obj_t *zoom_in_btn;
-  ButtonContainer back_btn;
-
-  bool is_foreground = false;
-  std::string pending_name;
-  std::string selected_name;
+  lv_obj_t *side;
+  lv_obj_t *list;   // one empty cell per object; draw_row paints them
+  lv_obj_t *exclude_btn;
+  lv_obj_t *empty_label;
   lv_obj_t *confirm_mbox = nullptr;
 
-  double bed_min_x = 0.0;
-  double bed_max_x = 220.0;
-  double bed_min_y = 0.0;
-  double bed_max_y = 220.0;
+  bool is_foreground = false;
+  std::vector<Object> objects;
+  std::string selected_name;
+  std::string pending_name;  // being asked about
 
-  // the view: a zoom factor and the bed point, in mm, at the canvas centre
-  double zoom = 1.0;
-  double view_x = 110.0;
-  double view_y = 110.0;
+  Point bed_low = {0, 0};
+  Point bed_high = {220, 220};
+  // a zoom factor, 1 for the whole bed, and the bed point in the middle
+  double zoom = 1;
+  Point view = {110, 110};
 
-  // the current touch on the canvas
-  bool press_on_canvas = false;
+  // the current touch on the plate
   bool dragged = false;
-  bool long_pressed = false;
+  bool held = false;
   lv_point_t press_point = {0, 0};
-  double press_view_x = 0.0;
-  double press_view_y = 0.0;
-
-  std::vector<ObjBox> obj_boxes;
-
-  void load_bed_bounds();
-  void reset_view();
-  void clamp_view();
-  void set_zoom(double z);
-  void update_zoom_buttons();
-  void redraw();
-  double px_per_mm();
-  lv_point_t to_px(double mx, double my);
-  const ObjBox *hit_test(const lv_point_t &point);
-  void confirm_exclude(const ObjBox &obj);
-  void do_exclude();
+  Point press_view = {0, 0};
 };
 
 #endif // __EXCLUDE_OBJECT_PANEL_H__

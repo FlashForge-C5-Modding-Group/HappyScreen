@@ -12,7 +12,6 @@ class AfcBackend : public MmuBackend {
   AfcBackend(KWebSocketClient &ws) : ws(ws) {}
 
   const char *vendor() const override { return "AFC"; }
-  const char *backup_label() const override { return "Infinite\nSpool"; }
 
   bool detect() override;
   bool owns_update(json &j) override;
@@ -25,7 +24,9 @@ class AfcBackend : public MmuBackend {
   void set_material(int slot, const std::string &material) override;
   void set_backup(int slot, int backup) override;
   void reset_failure() override;
-  bool can_set_weight() const override { return !spoolman && weight_tracked; }
+  // a slot with one of Spoolman's spools is not configurable at all; without
+  // one AFC counts the weight itself, linked or not
+  bool can_set_weight() const override { return weight_tracked; }
   void set_weight(int slot, int grams) override;
   void dismiss_message() override;
 
@@ -47,6 +48,8 @@ class AfcBackend : public MmuBackend {
   bool can_map_tool(int tool) const override;
   void map_tool(int tool, int slot) override;
   bool can_share_slot() const override { return multiple_mapping; }
+  bool can_allow_sharing() const override { return has_multiple_mapping && !multiple_mapping; }
+  void allow_sharing() override;
   bool can_reset_tool_map() const override { return !printing && !slots.empty(); }
   void reset_tool_map() override;
 
@@ -68,6 +71,7 @@ class AfcBackend : public MmuBackend {
   std::vector<std::string> lane_ids;
   bool printing = false;
   bool multiple_mapping = false;
+  bool has_multiple_mapping = false;  // AFC before it had none to turn on
   std::string acked_error;  // queued error already popped, until the queue moves on
 };
 

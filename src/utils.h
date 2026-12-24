@@ -44,6 +44,14 @@ namespace KUtils {
   std::string get_obj_name(const std::string &id);
   std::string to_title(std::string s);
   std::string eta_string(int64_t s);
+  // ui.clock_utc_offset_min when no time zone has been chosen
+  constexpr int CLOCK_OFF = 9999;
+  // for the home page on a few days of the year, nullptr on the rest
+  const char *holiday_greeting(int month, int day);
+  // the time of day in seconds since the epoch, already moved to its zone
+  std::string clock_text(int64_t local, bool hours_24);
+  // the same for something that ends later: "9:05 +1d" when that is tomorrow
+  std::string finish_text(int64_t local_now, int64_t local_end, bool hours_24);
   size_t bytes_to_mb(size_t s);
 
   template<typename T, typename U> void sort_map_values(std::map<T, U> v,

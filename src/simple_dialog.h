@@ -50,8 +50,9 @@ static inline void simple_dialog_btnm_draw_part_cb(lv_event_t *e) {
     }
 
     dsc->rect_dsc->bg_color = Theme::col(Theme::DANGER);
+    dsc->rect_dsc->bg_grad.dir = LV_GRAD_DIR_NONE;  // the key's own fill is the accent
     dsc->rect_dsc->bg_opa = LV_OPA_COVER;
-    dsc->label_dsc->color = Theme::col(Theme::ON_PRIMARY);
+    dsc->label_dsc->color = Theme::text_on(Theme::col(Theme::DANGER));
 }
 
 static inline bool simple_dialog_has_overlay(lv_obj_t *overlay) {
@@ -143,8 +144,7 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
     lv_obj_set_style_pad_ver(title_label, Theme::gap(), 0);
     lv_obj_set_style_pad_hor(title_label, Theme::popout_pad(), 0);
     lv_obj_set_style_text_font(title_label, Theme::scale_font(18), 0);
-    // the accent and the danger colour both take the on-primary text
-    lv_obj_set_style_text_color(title_label, Theme::col(Theme::ON_PRIMARY), 0);
+    lv_obj_set_style_text_color(title_label, Theme::text_on(title_bg), 0);
     lv_obj_set_style_text_align(title_label, LV_TEXT_ALIGN_CENTER, 0);
 
     // the message sits in its own margin, clear of the banner above it and the

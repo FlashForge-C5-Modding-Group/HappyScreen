@@ -1,15 +1,30 @@
 #include "main_panel.h"
+#include "background.h"
 #include "config.h"
 #include "state.h"
 #include "lvgl/lvgl.h"
 #include "logger.h"
 #include "theme.h"
+#include "utils.h"
 
 using namespace Theme;
 #include "icons.h"
 
 #include <algorithm>
+#include <sstream>
 #include <string>
+
+static const lv_color_t EXTRUDER_TILE = lv_color_hex(0x7D5BA6);
+static const lv_color_t FINETUNE_TILE = lv_color_hex(0x2F8F86);
+static const lv_color_t MACROS_TILE = lv_color_hex(0x56699A);
+
+static void show_if(lv_obj_t *obj, bool visible) {
+  if (visible) {
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+  }
+}
 
 static constexpr int FULL_TAB_BAR_W = 80;
 static constexpr int COMPACT_TAB_BAR_W = 50;
@@ -17,18 +32,23 @@ static constexpr int COMPACT_TAB_BAR_W = 50;
 // Square buttons on the normal screen; the compact strip is a little wider
 // than its rows so six touch targets still fit in 272px of height.
 static int tab_bar_w() {
-#ifdef OS_ANDROID
-  // Keep scaling past 800x480 on dense phone and tablet displays.
-  return std::clamp(scale_w(50), COMPACT_TAB_BAR_W, std::max(FULL_TAB_BAR_W, scale_r(48)));
-#else
   return std::clamp(scale_w(50), COMPACT_TAB_BAR_W, FULL_TAB_BAR_W);
-#endif
 }
-
-static int reclaimed_tab_bar_w() { return std::max(0, FULL_TAB_BAR_W - tab_bar_w()); }
 
 // Stop uses the shared action icon sizing, so the drawn tab icons share its cap.
 static int nav_icon_px() { return std::min(action_icon_size(), std::max(40, tab_bar_w() * 2 / 3)); }
+
+// The graph keeps a reading every four seconds, and shows the last of them.
+static constexpr uint16_t CHART_POINTS = 2500;
+static constexpr uint16_t HOME_SPAN = 128;
+static constexpr struct {
+  const char *text;
+  uint16_t points;
+} GRAPH_SPANS[] = {{"5 min", 75}, {"15 min", 225}, {"1 h", 900}, {"2.5 h", 2250}};
+
+static uint16_t zoom_for(uint16_t points) {
+  return static_cast<uint16_t>(LV_IMG_ZOOM_NONE * CHART_POINTS / points);
+}
 
 MainPanel::MainPanel(KWebSocketClient &websocket,
 		     std::mutex &lock,
@@ -43,31 +63,106 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , main_tab(lv_tabview_add_tab(tabview, " "))
   , filament_tab(NULL)
   , print_tab(lv_tabview_add_tab(tabview, " "))
-  , console_tab(lv_tabview_add_tab(tabview, " "))
-  , console_panel(ws, lock, console_tab)
+  , control_tab(lv_tabview_add_tab(tabview, " "))
+  , move_page(create_screen(NULL))
+  , move_back_btn(move_page, Icons::BACK, "Move", [](lv_event_t *e) {
+      lv_obj_add_flag(static_cast<MainPanel *>(lv_event_get_user_data(e))->move_page, LV_OBJ_FLAG_HIDDEN);
+    }, this)
+  , move_body(create_row(move_page))
+  , graph_page(create_screen(NULL))
+  , graph_back_btn(graph_page, Icons::BACK, "Temperatures", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->close_graph();
+    }, this)
+  , graph_body(create_row(graph_page))
+  , graph_legend(create_row(graph_body))
+  , graph_spans(create_row(graph_body))
+  , console_page(create_screen(NULL))
+  , console_back_btn(console_page, Icons::BACK, "Console", [](lv_event_t *e) {
+      lv_obj_add_flag(static_cast<MainPanel *>(lv_event_get_user_data(e))->console_page, LV_OBJ_FLAG_HIDDEN);
+    }, this)
+  , console_body(create_row(console_page))
+  , console_panel(ws, lock, console_body)
+  , macros_page(create_screen(NULL))
+  , macros_back_btn(macros_page, Icons::BACK, "Macros", [](lv_event_t *e) {
+      lv_obj_add_flag(static_cast<MainPanel *>(lv_event_get_user_data(e))->macros_page, LV_OBJ_FLAG_HIDDEN);
+    }, this)
+  , macros_body(create_row(macros_page))
+  , macro_panel(macros_body, [this](const std::string &gcode) { ws.gcode_script(gcode); })
   , setting_tab(lv_tabview_add_tab(tabview, " "))
   , setting_panel(websocket, lock, setting_tab)
   , main_cont(create_screen(main_tab))  // fills the tab: it is the page
   , print_status_panel(websocket, lock, main_cont)
   , print_panel(ws, lock, print_status_panel, mmu, print_tab)
   , numpad(Numpad(main_cont))
-  , extruder_panel(ws, lock, numpad)
+  , extruder_panel(ws, lock)
   , prompt_panel(websocket, lock, main_cont, print_status_panel)
   , spoolman_panel(sm)
   , mmu_panel(mmu)
-  , temp_cont(lv_obj_create(main_cont))
-  , actions_cont(create_row(main_cont))
-  , temp_chart_box(lv_obj_create(main_cont))
+  , status_bar(create_row(main_cont))
+  , state_label(lv_label_create(status_bar))
+  , dots(create_row(status_bar))
+  , network_label(lv_label_create(status_bar))
+  , delete_page_btn(create_text_btn(status_bar, "Delete page", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->home.remove_current();
+    }, this))
+  , done_btn(create_text_btn(status_bar, "Done", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->home.edit(false);
+    }, this))
+  , home(main_cont)
+  , temperatures(create_row(home.shelf()))
+  , hero(create_row(home.shelf()))
+  , nozzle_card(std::make_unique<SensorContainer>(ws, home.shelf(), Icons::EXTRUDER, "Nozzle", heat_colour(), true,
+                                                  true, numpad, "extruder", nullptr, nullptr))
+  , bed_card(std::make_unique<SensorContainer>(ws, home.shelf(), Icons::BED, "Bed", heat_colour(), true, true,
+                                               numpad, "heater_bed", nullptr, nullptr))
+  , filament_card(home.shelf(), [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_filament_tab();
+    }, this)
+  , preheat(ws)
+  , temp_cont(lv_obj_create(temperatures))
+  , lower_row(create_row(temperatures))
+  , heat_actions(create_row(lower_row))
+  , temp_chart_box(lv_obj_create(lower_row))
   , temp_chart(lv_chart_create(temp_chart_box))
-  , homing_btn(actions_cont, Icons::MOVE, "Homing", &MainPanel::_handle_homing_cb, this)
-  , extrude_btn(actions_cont, Icons::EXTRUDE_IMG, "Extruder", &MainPanel::_handle_extrude_cb, this)
-  , action_btn(actions_cont, Icons::FAN, "Fans", &MainPanel::_handle_fanpanel_cb, this)
-  , led_btn(actions_cont, Icons::LIGHT_IMG, "LED", &MainPanel::_handle_ledpanel_cb, this)
+  , temp_preheat_btn(heat_actions, Icons::BED, "Preheat", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_preheat();
+    }, this)
+  , cooldown_btn(heat_actions, Icons::COOLDOWN_IMG, "Cooldown", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->cool_down();
+    }, this)
+  , homing_btn(control_tab, Icons::MOVE, "Move", &MainPanel::_handle_homing_cb, this)
+  , extrude_btn(control_tab, Icons::EXTRUDE_IMG, "Extruder", &MainPanel::_handle_extrude_cb, this)
+  , preheat_btn(control_tab, Icons::BED, "Preheat", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_preheat();
+    }, this)
+  , action_btn(control_tab, Icons::FAN, "Fans", &MainPanel::_handle_fanpanel_cb, this)
+  , finetune_btn(control_tab, Icons::SPEED_UP_IMG, "Fine Tune", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->print_status_panel.get_finetune_panel().foreground();
+    }, this)
+  , macros_btn(control_tab, Icons::NAV_TOOLS, "Macros", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_macros();
+    }, this)
+  , console_btn(control_tab, Icons::NAV_CONSOLE, "Console", [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_console();
+    }, this)
+  , led_btn(control_tab, Icons::LIGHT_IMG, "LED", &MainPanel::_handle_ledpanel_cb, this)
   , emergency_btn(tabview, Icons::EMERGENCY, "Stop", &MainPanel::_handle_emergency_cb, this,
                   "Emergency Stop", "Do you want to emergency stop?",
                   {"Back", "Emergency Stop"})
 {
-  print_panel.print_started = [this] { show_home(); };
+  print_panel.print_started = [this] {
+    show_home();
+    home.show("print");
+  };
+  print_status_panel.closed = [this] { update_print_tab(); };
+  setting_panel.edit_home = [this] { edit_home(); };
+  setting_panel.reset_home = [this] { reset_home(); };
+  lv_obj_add_event_cb(led_btn.get_container(), [](lv_event_t *e) {
+    static_cast<MainPanel *>(lv_event_get_user_data(e))->open_led_page();
+  }, LV_EVENT_LONG_PRESSED, this);
+  home.held = [this](const std::string &id) { return id == "light" && klipper_ready && open_led_page(); };
+  setting_panel.edit_sidebar = [this] { open_sidebar_editor(); };
+  setting_panel.clock_changed = [this] { update_clock(); };
   emergency_btn.set_prompt_condition([] {
     return Config::get_instance()->get<bool>("/ui/prompt_emergency_stop");
   });
@@ -79,6 +174,20 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
       };
       spoolman_panel->lanes_of = [this](int id) { return mmu_panel->spool_lanes(id); };
     }
+    home.set_available("filament", false);  // until there is an MMU
+    if (mmu_panel != NULL) {
+      extruder_panel.can_load = [this](int slot) { return mmu_panel->can_load(slot); };
+      extruder_panel.can_unload = [this](int slot) { return mmu_panel->can_unload(slot); };
+      extruder_panel.load_slot = [this](int slot) { mmu_panel->load(slot); };
+      extruder_panel.unload_slot = [this](int slot) { mmu_panel->unload(slot); };
+      mmu_panel->slots_changed = [this](const std::vector<MmuSlot> &slots, int loaded,
+                                        const std::string &detail) {
+        filament_card.update(slots, loaded, detail);
+        // bypassed, filament goes straight to the head, as without the unit
+        extruder_panel.set_slots(mmu_panel->bypassed() ? std::vector<MmuSlot>() : slots);
+        home.set_available("filament", !slots.empty());
+      };
+    }
 
     lv_obj_add_event_cb(tabview, &MainPanel::_tabview_event_cb,
                             LV_EVENT_VALUE_CHANGED, this);
@@ -86,6 +195,14 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
 }
 
 MainPanel::~MainPanel() {
+  if (mmu_panel != NULL) {
+    mmu_panel->slots_changed = nullptr;  // its card goes with this panel
+  }
+  if (clock_timer != nullptr) {
+    lv_timer_del(clock_timer);
+  }
+  nozzle_card.reset();
+  bed_card.reset();
   print_panel.background();
   if (tabview != NULL) {
     if (spoolman_panel != NULL) {
@@ -117,8 +234,7 @@ void MainPanel::set_klipper_ready(bool ready) {
   klipper_ready = ready;
   console_panel.set_gcode_input_enabled(ready);
 
-  for (ButtonContainer *button : {&homing_btn, &extrude_btn, &action_btn,
-                                  &led_btn, &emergency_btn}) {
+  for (ButtonContainer *button : {&action_btn, &finetune_btn, &macros_btn, &led_btn, &emergency_btn}) {
     if (ready) {
       button->enable();
     }
@@ -126,41 +242,225 @@ void MainPanel::set_klipper_ready(bool ready) {
       button->disable();
     }
   }
+  for (const char *id : {"fans", "light", "finetune", "macros"}) {
+    enable_home_tile(id, ready);
+  }
   update_print_tab();
+  update_actions(print_state);
+  update_status_bar();
   for (const auto &sensor : sensors) {
     sensor.second->set_enabled(ready);
   }
+  nozzle_card->set_enabled(ready);
+  bed_card->set_enabled(ready);
   if (ready) {
     lv_obj_clear_state(print_status_panel.get_mini_status(), LV_STATE_DISABLED);
   }
   else {
     lv_obj_add_state(print_status_panel.get_mini_status(), LV_STATE_DISABLED);
     print_status_panel.background();
-    homing_panel.background();
     extruder_panel.background();
     fan_panel.background();
     led_panel.background();
     print_panel.background();
+    lv_obj_add_flag(move_page, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(macros_page, LV_OBJ_FLAG_HIDDEN);
+    close_graph();
+    preheat.close();
     numpad.background();
+    print_status_panel.get_finetune_panel().background();
+  }
+}
+
+void MainPanel::open_filament_tab() {
+  if (filament_tab != NULL && mmu_available) {
+    lv_tabview_set_act(tabview, lv_obj_get_index(filament_tab), LV_ANIM_OFF);
+    lv_event_send(tabview, LV_EVENT_VALUE_CHANGED, NULL);
+  }
+}
+
+void MainPanel::open_console() {
+  lv_obj_clear_flag(console_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(console_page);
+}
+
+void MainPanel::open_macros() {
+  lv_obj_clear_flag(macros_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(macros_page);
+}
+
+void MainPanel::update_actions(const std::string &state) {
+  print_state = state;
+  Background::set_printing(klipper_ready && (state == "printing" || state == "paused"));
+  const bool allowed = klipper_ready && print_state != "printing";
+  homing_panel.set_allowed(allowed);
+  for (ButtonContainer *button : {&homing_btn, &extrude_btn, &preheat_btn, &temp_preheat_btn, &cooldown_btn}) {
+    if (allowed) {
+      button->enable();
+    } else {
+      button->disable();
+    }
+  }
+  for (const char *id : {"extruder", "preheat", "cooldown"}) {
+    enable_home_tile(id, allowed);
+  }
+  if (!allowed) {
+    preheat.close();
+  }
+  update_status_bar();
+}
+
+void MainPanel::enable_home_tile(const char *id, bool enabled) {
+  const auto tile = home_tiles.find(id);
+  if (tile == home_tiles.end()) {
+    return;  // Klipper's state is known before the tiles are built
+  }
+  if (enabled) {
+    tile->second->enable();
+  } else {
+    tile->second->disable();
+  }
+}
+
+void MainPanel::update_status_bar() {
+  const bool editing = home.editing();
+  const char *text = !klipper_ready ? "Not connected"
+                     : print_state == "printing" ? "Printing"
+                     : print_state == "paused" ? "Paused"
+                     : print_state == "complete" ? "Print complete" : "Ready";
+  if (printer_name.empty()) {
+    lv_label_set_text(state_label, text);
+  } else {
+    // its own name first, never a word to translate
+    lv_label_set_text(state_label, fmt::format("{}  " LV_SYMBOL_BULLET "  {}", printer_name, I18n::tr(text)).c_str());
+  }
+  // the editor's buttons take the bar over, at a height a finger can hit
+  lv_obj_set_height(status_bar, scale_r(editing ? 34 : 18));
+  for (auto *label : {state_label, network_label}) {
+    show_if(label, !editing);
+  }
+  for (auto *button : {delete_page_btn, done_btn}) {
+    show_if(button, editing);
+  }
+
+  const int pages = home.page_count();
+  while (static_cast<int>(lv_obj_get_child_cnt(dots)) > pages) {
+    lv_obj_del(lv_obj_get_child(dots, -1));
+  }
+  while (static_cast<int>(lv_obj_get_child_cnt(dots)) < pages) {
+    auto *dot = lv_obj_create(dots);
+    lv_obj_add_style(dot, &styles().row, 0);
+    lv_obj_set_size(dot, scale_r(7), scale_r(7));
+    lv_obj_set_style_radius(dot, scale_r(2), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+  }
+  for (int i = 0; i < pages; i++) {
+    lv_obj_set_style_bg_color(lv_obj_get_child(dots, i), col(i == home.current() ? TEXT : RAISED), 0);
+  }
+}
+
+void MainPanel::update_clock() {
+  std::tm date{};
+  const bool known = local_date(&date);
+  Background::set_date(known ? date.tm_mon + 1 : 0, known ? date.tm_mday : 0);
+  if (clock_timer != nullptr && !home_active()) {
+    return;  // Home brings it up to date
+  }
+  Config *conf = Config::get_instance();
+  std::string text;
+  if (conf->get<bool>("/ui/show_ip", true)) {
+    const std::string interface = KUtils::get_wifi_interface();
+    const std::string ip = interface.empty() ? "" : KUtils::interface_ip(interface);
+    if (!ip.empty() && ip != "0.0.0.0") {
+      text = fmt::format("{}  " LV_SYMBOL_WIFI, ip);  // also what to type into a browser
+    }
+  }
+  // printers run on UTC, so there is no clock until its zone is chosen
+  const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  if (offset != KUtils::CLOCK_OFF) {
+    text += (text.empty() ? "" : "   ") +
+            KUtils::clock_text(std::time(nullptr) + offset * 60, conf->get<bool>("/ui/clock_24h", true));
+  }
+  set_label_if_changed(network_label, text.c_str());
+}
+
+void MainPanel::edit_home() {
+  show_home();
+  home.edit(true);
+}
+
+void MainPanel::reset_home() {
+  home.load(HomePages::DEFAULT_LAYOUT);
+  Config::get_instance()->set_ui("home_pages", HomePages::DEFAULT_LAYOUT);
+}
+
+void MainPanel::update_overview() {
+  State *s = State::get_instance();
+  const auto &active = s->get_data("/printer_state/toolhead/extruder"_json_pointer);
+  const std::string name = active.is_string() && !active.get_ref<const std::string &>().empty()
+      ? active.template get<std::string>() : "extruder";
+  if (name != nozzle) {
+    nozzle = name;
+    // with several heads, which one: "extruder" is T0, "extruderN" is TN
+    const bool several = s->get_data("/printer_state/extruder1"_json_pointer).is_object();
+    const std::string tool = name.size() > 8 ? name.substr(8) : "0";
+    nozzle_card->set_id(name, several ? fmt::format("{} T{}", I18n::tr("Nozzle"), tool).c_str() : "Nozzle");
+  }
+  const auto show = [s](SensorContainer &card, const std::string &object) {
+    const auto &target = s->get_data(json::json_pointer("/printer_state/" + object + "/target"));
+    if (target.is_number()) {
+      card.update_target(target.template get<int>());
+    }
+    const auto &value = s->get_data(json::json_pointer("/printer_state/" + object + "/temperature"));
+    if (value.is_number()) {
+      card.update_value(value.template get<int>());
+    }
+  };
+  show(*nozzle_card, nozzle);
+  show(*bed_card, "heater_bed");
+  preheat.update();
+  const std::string fan_speed = fmt::format("{}%", fan_panel.speed());
+  action_btn.set_value(fan_speed.c_str());
+  home_tiles["fans"]->set_value(fan_speed.c_str());
+  const auto &speed = s->get_data("/printer_state/gcode_move/speed_factor"_json_pointer);
+  if (speed.is_number()) {
+    const std::string percent = fmt::format("{:.0f}%", speed.template get<double>() * 100);
+    finetune_btn.set_value(percent.c_str());
+    home_tiles["finetune"]->set_value(percent.c_str());
   }
 }
 
 void MainPanel::update_print_tab() {
   auto *buttons = lv_tabview_get_tab_btns(tabview);
   const auto index = lv_obj_get_index(print_tab);
-  if (klipper_ready && !PrintPanel::printer_busy()) {
+  const bool busy = klipper_ready && PrintPanel::printer_busy();
+  if (klipper_ready) {
     lv_btnmatrix_clear_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);
   } else {
     lv_btnmatrix_set_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);
-    if (lv_tabview_get_tab_act(tabview) == index) {
-      show_home();
-    }
+  }
+  const json &progress = State::get_instance()->get_data("/printer_state/virtual_sdcard/progress"_json_pointer);
+  print_percent = !busy ? -1 : progress.is_number() ? static_cast<int>(progress.template get<double>() * 100) : 0;
+  lv_obj_invalidate(buttons);
+  if (lv_tabview_get_tab_act(tabview) != index || (klipper_ready && print_status_panel.is_foreground())) {
+    return;
+  }
+  if (busy || !klipper_ready) {
+    show_home();  // the files are no use now
+  } else {
+    print_panel.foreground();
   }
 }
 
 void MainPanel::show_home() {
   lv_tabview_set_act(tabview, lv_obj_get_index(main_tab), LV_ANIM_OFF);
   lv_event_send(tabview, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+void MainPanel::follow_web_language() {
+#ifndef COSMOS
+  setting_panel.follow_web_language();
+#endif
 }
 
 void MainPanel::append_console_output(const std::string &text) {
@@ -172,25 +472,6 @@ bool MainPanel::home_active() const {
   return lv_tabview_get_tab_act(tabview) == lv_obj_get_index(main_tab);
 }
 
-#ifdef OS_ANDROID
-bool MainPanel::printer_menu_visible() {
-  const int main_index = lv_obj_get_index(tabview);
-  // Page panels leave the strip exposed. Only a full-screen panel above the
-  // tabview (including print tuning and macro prompts) covers the menu.
-  for (uint32_t i = main_index + 1; i < lv_obj_get_child_cnt(lv_scr_act()); i++) {
-    auto *panel = lv_obj_get_child(lv_scr_act(), i);
-    if (panel != prompt_panel.get_container() && lv_obj_get_style_bg_opa(panel, 0) != LV_OPA_COVER) {
-      continue;
-    }
-    if (lv_obj_is_visible(panel) && lv_obj_get_x(panel) <= 0 && lv_obj_get_y(panel) <= 0 &&
-        lv_obj_get_width(panel) >= lv_obj_get_width(tabview) &&
-        lv_obj_get_height(panel) >= lv_obj_get_height(tabview)) {
-      return false;
-    }
-  }
-  return true;
-}
-#endif
 
 void MainPanel::add_tab_change_cb(lv_event_cb_t cb, void *user_data) {
   lv_obj_add_event_cb(tabview, cb, LV_EVENT_VALUE_CHANGED, user_data);
@@ -204,7 +485,7 @@ void MainPanel::remove_tab_change_cb(lv_event_cb_t cb, void *user_data) {
 // of 20 keeps the four tick steps whole numbers.
 void MainPanel::fit_chart_range() {
   auto now = std::time(nullptr);
-  if (now - chart_range_ts < 2) {
+  if (now - chart_range_ts < 4) {
     return;
   }
   chart_range_ts = now;
@@ -245,9 +526,17 @@ void MainPanel::init(json &j) {
     }
   }
   fit_chart_range();
+  led_panel.settings_arrived();
+  update_led();
   auto fans = State::get_instance()->get_display_fans();
   print_status_panel.init(fans);
   update_print_tab();
+  // a screen that starts during a print gets no change of state to act on
+  json &state = State::get_instance()->get_data("/printer_state/print_stats/state"_json_pointer);
+  if (state.is_string()) {
+    update_actions(state.template get<std::string>());
+  }
+  update_overview();
   if (mmu_panel != NULL) {
     mmu_panel->init_state();
   }
@@ -270,20 +559,40 @@ void MainPanel::consume(json &j) {
     }
   }
   fit_chart_range();
+  update_graph();
+  update_overview();
 
   json &pstat_state = j["/params/0/print_stats/state"_json_pointer];
   if (!pstat_state.is_null()) {
     update_print_tab();
-    if (klipper_ready && pstat_state.template get<std::string>() != "printing") {
-      homing_btn.enable();
-      extrude_btn.enable();
-    } else {
-      homing_btn.disable();
-      extrude_btn.disable();
+    update_actions(pstat_state.template get<std::string>());
+  } else if (print_percent >= 0) {
+    const json &progress = j["/params/0/virtual_sdcard/progress"_json_pointer];
+    if (progress.is_number() && static_cast<int>(progress.template get<double>() * 100) != print_percent) {
+      print_percent = static_cast<int>(progress.template get<double>() * 100);
+      // its own button, not the whole sidebar
+      auto *buttons = lv_tabview_get_tab_btns(tabview);
+      lv_area_t area = reinterpret_cast<lv_btnmatrix_t *>(buttons)->button_areas[lv_obj_get_index(print_tab)];
+      lv_area_move(&area, buttons->coords.x1, buttons->coords.y1);
+      lv_obj_invalidate_area(buttons, &area);
     }
   }
 
-  led_btn.set_image(led_panel.get_main_button_image());
+  update_led();
+}
+
+void MainPanel::update_led() {
+  const std::string value = led_panel.value_text();
+  if (value == led_value) {
+    return;
+  }
+  led_value = value;
+  const bool on = led_panel.is_on();
+  for (ButtonContainer *tile : {&led_btn, home_tiles["light"].get()}) {
+    tile->set_image(on ? Icons::LIGHT_IMG : Icons::LIGHT_OFF);
+    tile->tint(on ? col(WARNING) : col(RAISED));
+    tile->set_value(value.c_str());
+  }
 }
 
 static void scroll_begin_event(lv_event_t * e) {
@@ -307,13 +616,38 @@ const lv_img_dsc_t *MainPanel::tab_icon(uint16_t id) const {
   if (is(filament_tab)) {
     return filament_is_mmu ? Icons::NAV_SPOOL : Icons::NAV_SPOOLMAN;
   }
-  if (is(console_tab)) {
-    return Icons::NAV_CONSOLE;
+  if (is(control_tab)) {
+    return Icons::FINE_TUNE_IMG;
   }
   if (is(setting_tab)) {
     return Icons::NAV_TOOLS;
   }
   return NULL;
+}
+
+void MainPanel::draw_print_ring(lv_draw_ctx_t *ctx, const lv_area_t &slot, bool selected) const {
+  const lv_color_t accent = selected ? col(ON_PRIMARY) : print_state == "paused" ? col(WARNING) : theme_primary();
+  const lv_point_t middle = {static_cast<lv_coord_t>((slot.x1 + slot.x2) / 2),
+                             static_cast<lv_coord_t>((slot.y1 + slot.y2) / 2)};
+  const int radius = std::min(lv_area_get_width(&slot), lv_area_get_height(&slot)) / 2 - gap() / 2;
+  lv_draw_arc_dsc_t arc;
+  lv_draw_arc_dsc_init(&arc);
+  arc.width = scale_r(4);
+  arc.color = selected ? accent : col(RAISED);
+  arc.opa = selected ? LV_OPA_30 : LV_OPA_COVER;
+  lv_draw_arc(ctx, &arc, &middle, radius, 0, 360);
+  if (print_percent > 0) {
+    arc.color = accent;
+    arc.opa = LV_OPA_COVER;
+    // from the top; LVGL's zero is at the right
+    const int end = std::min(print_percent, 100) * 360 / 100;
+    lv_draw_arc(ctx, &arc, &middle, radius, end == 360 ? 0 : 270, end == 360 ? 360 : (270 + end) % 360);
+  }
+  const lv_font_t *font = scale_font(12);
+  const int inside = radius - arc.width - 1;
+  const lv_coord_t top = middle.y - lv_font_get_line_height(font) / 2;
+  draw_text(ctx, {static_cast<lv_coord_t>(middle.x - inside), top, static_cast<lv_coord_t>(middle.x + inside), slot.y2},
+            fmt::format("{}%", print_percent), font, selected ? accent : col(TEXT), LV_TEXT_ALIGN_CENTER);
 }
 
 void MainPanel::_draw_tab_icon(lv_event_t *e) {
@@ -336,6 +670,10 @@ void MainPanel::_draw_tab_icon(lv_event_t *e) {
   }
 
   const auto &slot = self->tab_icon_area;
+  if (self->print_percent >= 0 && lv_obj_get_index(self->print_tab) == part->id) {
+    self->draw_print_ring(part->draw_ctx, slot, lv_tabview_get_tab_act(self->tabview) == part->id);
+    return;
+  }
   // Ask the decoder so this also works with encoded image sources.
   lv_img_header_t header;
   if (lv_img_decoder_get_info(icon, &header) != LV_RES_OK || header.w == 0 || header.h == 0) {
@@ -361,7 +699,7 @@ void MainPanel::_draw_tab_icon(lv_event_t *e) {
   const bool disabled = lv_btnmatrix_has_btn_ctrl(lv_event_get_target(e), part->id,
                                                  LV_BTNMATRIX_CTRL_DISABLED);
   image.recolor = disabled ? col(DISABLED)
-                          : lv_tabview_get_tab_act(self->tabview) == part->id ? theme_primary() : col(TEXT);
+                          : lv_tabview_get_tab_act(self->tabview) == part->id ? col(ON_PRIMARY) : col(TEXT);
   lv_draw_img(part->draw_ctx, &image, &area, icon);
 }
 
@@ -383,15 +721,31 @@ void MainPanel::_tabview_event_cb(lv_event_t *e) {
 
     // Button-matrix events also arrive when Home is already selected, so it
     // returns from a home action panel as well as switching from another tab.
-    self->homing_panel.background();
+    lv_obj_add_flag(self->console_page, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(self->macros_page, LV_OBJ_FLAG_HIDDEN);
+    hide_popout(self->sidebar_editor);
+    lv_obj_add_flag(self->move_page, LV_OBJ_FLAG_HIDDEN);
+    self->close_graph();
+    self->home.edit(false);
+    self->preheat.close();
     self->extruder_panel.background();
     self->fan_panel.background();
     self->led_panel.background();
     self->print_status_panel.background();
+    self->print_status_panel.get_finetune_panel().background();
     self->numpad.background();
 
+    if (idx == lv_obj_get_index(self->main_tab)) {
+        self->new_greeting();
+        self->update_clock();
+    }
     if (idx == lv_obj_get_index(self->print_tab)) {
-        if (!self->klipper_ready || PrintPanel::printer_busy()) {
+        if (self->klipper_ready && PrintPanel::printer_busy()) {
+            self->print_panel.background();
+            self->print_status_panel.foreground();
+            return;
+        }
+        if (!self->klipper_ready) {
             self->update_print_tab();
             return;
         }
@@ -402,10 +756,7 @@ void MainPanel::_tabview_event_cb(lv_event_t *e) {
     if (self->filament_tab != NULL && idx == lv_obj_get_index(self->filament_tab) &&
         !self->filament_is_mmu && self->spoolman_available) {
         self->spoolman_panel->foreground();
-    } else if (idx == lv_obj_get_index(self->console_tab)) {
-        self->console_panel.select_first_tab();
     } else if (idx == lv_obj_get_index(self->setting_tab)) {
-        self->setting_panel.select_first_tab();
         self->setting_panel.foreground();
     }
 }
@@ -424,23 +775,16 @@ void MainPanel::create_panel() {
   emergency_btn.hide_label();
   auto *stop = emergency_btn.get_container();
   lv_obj_add_flag(stop, LV_OBJ_FLAG_FLOATING);
-  // the selection fills its whole slot; a padded, rounded pill read as a
-  // floating bubble rather than part of the bar
-  lv_obj_set_style_radius(tab_btns, 0, LV_PART_ITEMS);
+  emergency_btn.tint(lv_color_mix(col(DANGER), col(BG), LV_OPA_60));
+  // The page that is open sits on an accent tile the size of its touch target.
+  lv_obj_set_style_radius(tab_btns, radius_md(), LV_PART_ITEMS);
   lv_obj_set_style_bg_opa(tab_btns, LV_OPA_TRANSP, LV_PART_ITEMS);
-  // The selected tab keeps its grey wash; the draw callback colours the icon.
-  lv_obj_set_style_bg_opa(tab_btns, LV_OPA_20, LV_STATE_CHECKED | LV_PART_ITEMS);
-  lv_obj_set_style_bg_color(tab_btns, col(SELECTED), LV_STATE_CHECKED | LV_PART_ITEMS);
+  lv_obj_set_style_bg_opa(tab_btns, LV_OPA_COVER, LV_STATE_CHECKED | LV_PART_ITEMS);
+  paint(tab_btns, theme_primary(), LV_STATE_CHECKED | LV_PART_ITEMS);
   lv_obj_set_style_outline_width(tab_btns, 0, LV_PART_ITEMS | LV_STATE_FOCUS_KEY);
   lv_obj_set_style_border_side(tab_btns, 0, LV_PART_ITEMS | LV_STATE_CHECKED);
   lv_obj_add_event_cb(tab_btns, &MainPanel::_draw_tab_icon, LV_EVENT_DRAW_PART_BEGIN, this);
   lv_obj_add_event_cb(tab_btns, &MainPanel::_draw_tab_icon, LV_EVENT_DRAW_PART_END, this);
-#ifdef OS_ANDROID
-  // the app draws the icons from their SVGs, at exactly the size shown
-  android_set_nav_icon_px(nav_icon_px());
-  // the top of the strip is the app's printer menu, which it draws itself
-  android_place_menu(tab_bar_w(), android_menu_height());
-#endif
 
   layout_navigation();
 
@@ -450,11 +794,12 @@ void MainPanel::create_panel() {
   lv_obj_set_style_bg_color(lv_scr_act(), col(BG), 0);
   lv_obj_set_style_bg_color(tabview, col(BG), 0);
   lv_obj_set_style_bg_opa(tabview, LV_OPA_COVER, 0);
-  for (lv_obj_t *tab : {main_tab, print_tab, console_tab, setting_tab, filament_tab}) {
+  for (lv_obj_t *tab : {main_tab, print_tab, control_tab, setting_tab, filament_tab}) {
     if (tab == NULL) {
       continue;
     }
     lv_obj_add_style(tab, &styles().screen, 0);
+    Background::add_page(tab);
     // the tab is only a page behind a panel that pads itself; without this
     // the screen style's gap would double up with the panel's own
     lv_obj_set_style_pad_all(tab, 0, 0);
@@ -464,14 +809,31 @@ void MainPanel::create_panel() {
 
   // These panels keep their existing foreground/background lifecycle, but
   // occupy only the page to the right of the shared navigation strip.
-  for (auto *panel : {homing_panel.get_container(), extruder_panel.get_container(),
-                      fan_panel.get_container(), led_panel.get_container(),
-                      print_status_panel.get_container()}) {
+  console_back_btn.use_header("Console");
+  style_subpage(console_page, console_body);
+  lv_obj_set_style_pad_all(console_body, 0, 0);
+  macros_back_btn.use_header("Macros");
+  style_subpage(macros_page, macros_body);
+  lv_obj_set_style_pad_all(macros_body, 0, 0);
+  lv_obj_add_flag(macros_page, LV_OBJ_FLAG_HIDDEN);
+  move_back_btn.use_header("Move");
+  style_subpage(move_page, move_body);
+  graph_back_btn.use_header("Temperatures");
+  style_subpage(graph_page, graph_body);
+  lv_obj_add_flag(graph_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(move_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(console_page, LV_OBJ_FLAG_HIDDEN);
+  for (auto *panel : {extruder_panel.get_container(), fan_panel.get_container(), led_panel.get_container(),
+                      print_status_panel.get_container(),
+                      print_status_panel.get_finetune_panel().get_container(), console_page, macros_page, move_page,
+                      graph_page}) {
     lv_obj_set_width(panel, lv_disp_get_hor_res(NULL) - tab_bar_w());
     lv_obj_align(panel, LV_ALIGN_TOP_RIGHT, 0, 0);
   }
 
   create_main(main_tab);
+  create_control();
+  order_tabs();
 }
 
 void MainPanel::layout_navigation() {
@@ -479,34 +841,38 @@ void MainPanel::layout_navigation() {
   auto *stop = emergency_btn.get_container();
   // Give tabs and Stop the same square target, limited by the height available
   // on compact screens. Distribute any spare height between and around them.
-#ifdef OS_ANDROID
-  const int menu_h = android_menu_height();
-#else
-  const int menu_h = 0;
-#endif
-  const int rows = lv_obj_get_child_cnt(lv_tabview_get_content(tabview)) + 1;
-  const int available_h = lv_disp_get_ver_res(NULL) - menu_h;
-  const int row_h = std::max(1, std::min(tab_bar_w(), available_h / rows));
-  const int icon_px = std::max(1, std::min({nav_icon_px(), tab_bar_w() - 2 * gap(),
-                                         row_h - 2 * gap()}));
+  // Stop is a row of its own under the tabs, or over the one that is its place
+  const int rows = lv_obj_get_child_cnt(lv_tabview_get_content(tabview)) + (stop_tab == nullptr ? 1 : 0);
+  const int available_h = lv_disp_get_ver_res(NULL);
+  // the page shows round every tile
+  const int inset = std::max(2, gap() / 2);
+  const int tile_w = tab_bar_w() - 2 * inset;
+  const int row_h = std::max(1, std::min(tile_w, available_h / rows - inset));
+  const int icon_px = std::max(1, std::min({nav_icon_px(), tile_w - 2 * gap(), row_h - 2 * gap()}));
   const int spare_h = std::max(0, available_h - rows * row_h);
   const int row_gap = spare_h / (rows + 1);
   const int remainder = spare_h - row_gap * (rows + 1);
   const int top = row_gap + remainder / 2;
   const int bottom = row_gap + remainder - remainder / 2;
   lv_obj_set_style_pad_row(tab_btns, row_gap, 0);
-  lv_obj_set_style_pad_top(tab_btns, menu_h + top, 0);
-  lv_obj_set_style_pad_bottom(tab_btns, row_h + row_gap + bottom, 0);
-  lv_obj_set_style_pad_left(stop, (tab_bar_w() - icon_px) / 2, 0);
-  lv_obj_set_style_pad_right(stop, tab_bar_w() - icon_px - (tab_bar_w() - icon_px) / 2, 0);
-  lv_obj_set_size(stop, tab_bar_w(), row_h);
-  lv_obj_align(stop, LV_ALIGN_BOTTOM_LEFT, 0, -bottom);
+  lv_obj_set_style_pad_top(tab_btns, top, 0);
+  lv_obj_set_style_pad_bottom(tab_btns, stop_tab == nullptr ? row_h + row_gap + bottom : bottom, 0);
+  lv_obj_set_style_pad_hor(tab_btns, inset, 0);
+  lv_obj_set_style_pad_left(stop, (tile_w - icon_px) / 2, 0);
+  lv_obj_set_style_pad_right(stop, tile_w - icon_px - (tile_w - icon_px) / 2, 0);
+  lv_obj_set_size(stop, tile_w, row_h);
+  if (stop_tab == nullptr) {
+    lv_obj_align(stop, LV_ALIGN_BOTTOM_LEFT, inset, -bottom);
+  } else {
+    const int place = lv_obj_get_index(stop_tab);
+    lv_obj_align(stop, LV_ALIGN_TOP_LEFT, inset, top + place * (row_h + row_gap));
+  }
 }
 
 void MainPanel::handle_homing_cb(lv_event_t *event) {
   if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
     LOG_TRACE("clicked homing");
-    homing_panel.foreground();
+    open_move();
   }
 }
 
@@ -524,12 +890,21 @@ void MainPanel::handle_fanpanel_cb(lv_event_t *event) {
   }
 }
 
+// A tap switches the lights; holding opens the page with their brightness.
 void MainPanel::handle_ledpanel_cb(lv_event_t *event) {
   if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
-    LOG_TRACE("clicked led panel");
-    led_panel.activate();
-    led_btn.set_image(led_panel.get_main_button_image());
+    led_panel.toggle();
+    update_led();
   }
+}
+
+bool MainPanel::open_led_page() {
+  if (!led_panel.has_page()) {
+    return false;
+  }
+  lv_indev_wait_release(lv_indev_get_act());  // or letting go would also switch them
+  led_panel.foreground();
+  return true;
 }
 
 void MainPanel::handle_emergency_cb(lv_event_t *event) {
@@ -541,39 +916,264 @@ void MainPanel::handle_emergency_cb(lv_event_t *event) {
 
 void MainPanel::create_main(lv_obj_t * parent) {
   lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_flex_flow(main_cont, LV_FLEX_FLOW_COLUMN);
 
-  // Temperature readings and graph line up on the left; the action column
-  // matches the right-hand button columns on the fan and LED panels.
-  static lv_coord_t grid_main_row_dsc[] = {LV_GRID_FR(42), LV_GRID_FR(58), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t grid_main_col_dsc[] = {LV_GRID_FR(1), (lv_coord_t)scale_w(84), LV_GRID_TEMPLATE_LAST};
-
-  lv_obj_set_grid_dsc_array(main_cont, grid_main_col_dsc, grid_main_row_dsc);
-
-  lv_obj_set_grid_cell(actions_cont, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
-  lv_obj_set_flex_flow(actions_cont, LV_FLEX_FLOW_COLUMN);
-  for (ButtonContainer *b : {&homing_btn, &extrude_btn, &action_btn,
-                             &led_btn}) {
-    b->use_plain();
-    lv_obj_set_width(b->get_container(), LV_PCT(100));
-    lv_obj_set_height(b->get_container(), 0);
-    lv_obj_set_flex_grow(b->get_container(), 1);
+  // the printer's state | which page | its address and the time
+  lv_obj_set_width(status_bar, LV_PCT(100));
+  lv_obj_add_flag(status_bar, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(status_bar, [](lv_event_t *e) {
+    static_cast<MainPanel *>(lv_event_get_user_data(e))->home.edit(true);
+  }, LV_EVENT_LONG_PRESSED, this);
+  paint(done_btn, theme_primary());
+  paint(delete_page_btn, col(DANGER));
+  for (auto *button : {done_btn, delete_page_btn}) {
+    lv_obj_set_size(button, scale_w(96), LV_PCT(100));
   }
+  lv_obj_align(delete_page_btn, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_align(done_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_set_style_text_font(state_label, scale_font(14), 0);
+  lv_obj_set_width(state_label, LV_PCT(41));  // up to the page dots
+  fit_text(state_label);
+  lv_obj_align(state_label, LV_ALIGN_LEFT_MID, gap() / 2, 0);
+  lv_obj_set_style_text_color(network_label, col(TEXT_DIM), 0);
+  lv_label_set_text(network_label, "");
+  lv_obj_align(network_label, LV_ALIGN_RIGHT_MID, -gap() / 2, 0);
+  update_clock();
+  clock_timer = lv_timer_create([](lv_timer_t *t) {
+    static_cast<MainPanel *>(t->user_data)->update_clock();
+  }, 5000, this);
+  lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
+  lv_obj_align(dots, LV_ALIGN_CENTER, 0, 0);
 
+  lv_obj_set_parent(homing_panel.get_container(), home.shelf());
+  home.page_changed = [this] { update_status_bar(); };
+  home.edited = [this](const std::string &layout) {
+    if (layout != Config::get_instance()->get<std::string>("/ui/home_pages")) {
+      Config::get_instance()->set_ui("home_pages", layout);
+    }
+  };
+
+  create_home_widgets();
+  create_temperatures();
+  std::vector<HomeWidget> widgets = {
+    {"print", "Print status", hero, HomeLayout::COLS, 1, Icons::PRINT, 2, 1},
+    {"nozzle", "Nozzle", nozzle_card->get_sensor(), 1, 1, Icons::EXTRUDER},
+    {"bed", "Bed", bed_card->get_sensor(), 1, 1, Icons::BED},
+    {"filament", "Filament", filament_card.get_container(), 1, 1, Icons::NAV_SPOOL},
+    {"temperatures", "Temperatures", temperatures, HomeLayout::COLS, 2, Icons::HEATER, 3, 2},
+    {"move", "Move", homing_panel.get_container(), HomeLayout::COLS, 2, Icons::MOVE, 3, 2}};
+  for (const auto &tile : tile_widgets()) {
+    widgets.push_back(tile);
+  }
+  home.create(std::move(widgets), Config::get_instance()->get<std::string>("/ui/home_pages", HomePages::DEFAULT_LAYOUT));
+
+  set_klipper_ready(klipper_ready);  // now that there are tiles to switch
+
+  // Keep the keypad wide enough for its three columns of keys.
+  lv_obj_update_layout(main_cont);
+  numpad.cover_from(lv_obj_get_content_width(main_cont) / 2);
+}
+
+// The control page's tiles again, for the home pages.
+std::vector<HomeWidget> MainPanel::tile_widgets() {
+  struct Tile {
+    const char *id;
+    const char *name;
+    const lv_img_dsc_t *icon;
+    lv_color_t colour;
+    lv_event_cb_t cb;
+  };
+  const Tile tiles[] = {
+    {"preheat", "Preheat", Icons::BED, heat_colour(), [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_preheat();
+    }},
+    {"cooldown", "Cooldown", Icons::COOLDOWN_IMG, lv_color_hex(0x3A7CA5), [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->cool_down();
+    }},
+    {"extruder", "Extruder", Icons::EXTRUDE_IMG, EXTRUDER_TILE, &MainPanel::_handle_extrude_cb},
+    {"fans", "Fans", Icons::FAN, theme_primary(), &MainPanel::_handle_fanpanel_cb},
+    {"light", "LED", Icons::LIGHT_IMG, col(RAISED), &MainPanel::_handle_ledpanel_cb},
+    {"finetune", "Fine Tune", Icons::SPEED_UP_IMG, FINETUNE_TILE, [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->print_status_panel.get_finetune_panel().foreground();
+    }},
+    {"macros", "Macros", Icons::NAV_TOOLS, MACROS_TILE, [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_macros();
+    }},
+    {"console", "Console", Icons::NAV_CONSOLE, col(RAISED), [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->open_console();
+    }}};
+  std::vector<HomeWidget> widgets;
+  for (const auto &t : tiles) {
+    auto &tile = home_tiles[t.id];
+    tile = std::make_unique<ButtonContainer>(home.shelf(), t.icon, t.name, t.cb, this);
+    tile->use_widget(t.colour);
+    widgets.push_back({t.id, t.name, tile->get_container(), 1, 1, t.icon});
+  }
+  return widgets;
+}
+
+void MainPanel::open_preheat() {
+  preheat.open(tab_bar_w());
+}
+
+void MainPanel::cool_down() {
+  ws.gcode_script(Config::get_instance()->get<std::string>("/default_macros/cooldown"));
+}
+
+// The move pad's home page, or the pad on a page of its own when the user has
+// taken it off the home screen.
+void MainPanel::open_move() {
+  if (home.has("move")) {
+    show_home();
+    home.show("move");
+    return;
+  }
+  auto *pad = homing_panel.get_container();
+  lv_obj_set_parent(pad, move_body);
+  leave_grid(pad);
+  lv_obj_set_size(pad, LV_PCT(100), LV_PCT(100));
+  lv_obj_clear_flag(move_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(move_page);
+}
+
+// A printer that has not reached a time server yet is in 1970, on New Year's Day.
+bool MainPanel::local_date(std::tm *date) {
+  const int offset = Config::get_instance()->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  const std::time_t local = std::time(nullptr) + (offset == KUtils::CLOCK_OFF ? 0 : offset * 60);
+  return gmtime_r(&local, date) != nullptr && date->tm_year >= 2024 - 1900;
+}
+
+// Another line each time Home is opened.
+void MainPanel::new_greeting() {
+  std::tm date{};
+  const bool known = local_date(&date);
+  const char *holiday = known ? KUtils::holiday_greeting(date.tm_mon + 1, date.tm_mday) : nullptr;
+  if (holiday != nullptr) {
+    lv_label_set_text(greeting, holiday);
+  } else if (known && date.tm_hour < 5 &&
+             Config::get_instance()->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF) != KUtils::CLOCK_OFF && date.tm_min % 2 == 0) {
+    lv_label_set_text(greeting, "Still up? Me too.");
+  } else {
+    next_greeting();
+  }
+}
+
+// It has more to say when tapped, and in the end has had enough.
+void MainPanel::poke_greeting() {
+  greeting_pokes = lv_tick_elaps(greeting_poked) < 1000 ? greeting_pokes + 1 : 1;
+  greeting_poked = lv_tick_get();
+  if (greeting_pokes % 10 == 0) {
+    lv_label_set_text(greeting, "Hey, that tickles!");
+  } else {
+    next_greeting();
+  }
+}
+
+void MainPanel::next_greeting() {
+  static constexpr const char *LINES[] = {
+    "Ready to print", "Ready for your command!", "What are we making today?", "Let's make something!",
+    "Time for another Benchy?", "Bored. Print something!", "Your next idea goes here"};
+  constexpr size_t count = sizeof(LINES) / sizeof(LINES[0]);
+  // the millisecond of a tap is random enough; never the one just shown
+  greeting_line = (greeting_line + 1 + (lv_tick_get() + std::time(nullptr)) % (count - 1)) % count;
+  lv_label_set_text(greeting, LINES[greeting_line]);
+}
+
+void MainPanel::create_home_widgets() {
+  lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_ROW);
+
+  // the print, or the way to start one
+  lv_obj_set_parent(print_status_panel.get_mini_status(), hero);
+  auto *ready = lv_obj_create(hero);
+  lv_obj_add_style(ready, &styles().row_card, 0);
+  lv_obj_set_size(ready, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_pad_all(ready, 2 * gap(), 0);
+  lv_obj_clear_flag(ready, LV_OBJ_FLAG_SCROLLABLE);
+  greeting = lv_label_create(ready);
+  lv_obj_set_width(greeting, LV_PCT(85));
+  lv_obj_set_style_text_font(greeting, scale_font(18), 0);
+  fit_text(greeting);
+  lv_obj_align(greeting, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_add_flag(greeting, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(greeting, [](lv_event_t *e) {
+    static_cast<MainPanel *>(lv_event_get_user_data(e))->poke_greeting();
+  }, LV_EVENT_CLICKED, this);
+  new_greeting();
+  auto *hint = lv_label_create(ready);
+  lv_label_set_text(hint, "Pick a file from the printer");
+  lv_obj_set_width(hint, LV_PCT(85));
+  fit_text(hint);
+  lv_obj_add_style(hint, &styles().dim_label, 0);
+  lv_obj_align(hint, LV_ALIGN_TOP_LEFT, 0, scale_r(26));
+  auto *start = create_text_btn(ready, "Choose a file", [](lv_event_t *e) {
+    auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
+    lv_tabview_set_act(self->tabview, lv_obj_get_index(self->print_tab), LV_ANIM_OFF);
+    lv_event_send(self->tabview, LV_EVENT_VALUE_CHANGED, NULL);
+  }, this);
+  paint(start, theme_primary());
+  lv_obj_set_size(start, scale_w(150), touch_h());
+  lv_obj_align(start, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  auto *picture = lv_img_create(ready);
+  lv_img_set_src(picture, Icons::PRINT);
+  lv_obj_set_style_img_recolor_opa(picture, LV_OPA_COVER, 0);
+  lv_obj_set_style_img_recolor(picture, col(RAISED), 0);
+  lv_obj_align(picture, LV_ALIGN_RIGHT_MID, -gap(), 0);
+  print_status_panel.set_idle_card(ready);
+
+  for (auto *card : {nozzle_card.get(), bed_card.get()}) {
+    card->card();
+    lv_obj_set_style_pad_all(card->get_sensor(), 2 * gap(), 0);
+    // tall: the name at the top like the filament card's, the reading below
+    lv_obj_set_flex_align(card->get_sensor(), LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER);
+  }
+  lv_obj_set_style_pad_all(filament_card.get_container(), 2 * gap(), 0);
+}
+
+void MainPanel::create_control() {
+  lv_obj_set_style_pad_all(control_tab, gap(), 0);
+  lv_obj_clear_flag(control_tab, LV_OBJ_FLAG_SCROLLABLE);
+  static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  lv_obj_set_grid_dsc_array(control_tab, cols, rows);
+  // the light is last: a printer without one leaves no hole
+  const std::pair<ButtonContainer *, lv_color_t> tiles[] = {
+    {&homing_btn, lv_color_hex(0x4E9A47)}, {&extrude_btn, EXTRUDER_TILE},
+    {&preheat_btn, heat_colour()},         {&action_btn, theme_primary()},
+    {&finetune_btn, FINETUNE_TILE},        {&macros_btn, MACROS_TILE},
+    {&console_btn, col(RAISED)},           {&led_btn, col(RAISED)}};
+  int i = 0;
+  for (const auto &tile : tiles) {
+    tile.first->use_widget(tile.second);
+    lv_obj_set_grid_cell(tile.first->get_container(), LV_GRID_ALIGN_STRETCH, i % 4, 1, LV_GRID_ALIGN_STRETCH, i / 4, 1);
+    i++;
+  }
+}
+
+void MainPanel::create_temperatures() {
+  lv_obj_set_flex_flow(temperatures, LV_FLEX_FLOW_COLUMN);
   lv_obj_clear_flag(temp_cont, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_style(temp_cont, &styles().row, 0);
 
   lv_obj_set_flex_flow(temp_cont, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(temp_cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                         LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_grid_cell(temp_cont, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
-  // while printing, the status chip is the first row of the column (it is
-  // hidden otherwise, and flex skips hidden children)
-  lv_obj_set_parent(print_status_panel.get_mini_status(), temp_cont);
-  lv_obj_move_to_index(print_status_panel.get_mini_status(), 0);
+  // the page's height is shared between the heaters and the row below them
+  for (auto *part : {temp_cont, lower_row}) {
+    lv_obj_set_size(part, LV_PCT(100), 0);
+    lv_obj_set_flex_grow(part, 1);
+  }
 
-  // Keep the keypad wide enough for its three columns of keys.
-  lv_obj_update_layout(main_cont);
-  numpad.cover_from(lv_obj_get_content_width(main_cont) / 2);
+  lv_obj_set_flex_flow(lower_row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_size(heat_actions, scale_w(84), LV_PCT(100));
+  lv_obj_set_flex_flow(heat_actions, LV_FLEX_FLOW_COLUMN);
+  lv_obj_move_foreground(heat_actions);  // right of the graph
+  for (ButtonContainer *b : {&temp_preheat_btn, &cooldown_btn}) {
+    b->use_plain();
+    lv_obj_set_size(b->get_container(), LV_PCT(100), 0);
+    lv_obj_set_flex_grow(b->get_container(), 1);
+  }
 
   // lv_chart places primary-Y tick labels at obj->coords.x1 minus the label
   // width -- outside the widget, not inside its padding (lv_chart.c:1414). So
@@ -582,13 +1182,9 @@ void MainPanel::create_main(lv_obj_t * parent) {
   // look and a left gutter; the chart is transparent inside it, and the labels
   // land in that gutter.
   lv_obj_add_style(temp_chart_box, &styles().panel, 0);
-  // the graph keeps the hairline frame it has always been drawn in: it is a
-  // plotted box, not a group of controls
-  lv_obj_set_style_border_width(temp_chart_box, border_w(), 0);
-  lv_obj_set_style_border_color(temp_chart_box, col(BORDER), 0);
   lv_obj_clear_flag(temp_chart_box, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_grid_cell(temp_chart_box, LV_GRID_ALIGN_STRETCH, 0, 1,
-                       LV_GRID_ALIGN_STRETCH, 1, 1);
+  lv_obj_set_size(temp_chart_box, 0, LV_PCT(100));
+  lv_obj_set_flex_grow(temp_chart_box, 1);
   // room for the tick labels, which lv_chart draws to the left of the plot
   const lv_coord_t tick_gutter = scale_w(30);
   lv_obj_set_style_pad_left(temp_chart_box, tick_gutter, 0);
@@ -618,32 +1214,139 @@ void MainPanel::create_main(lv_obj_t * parent) {
 
   // one guide per labelled value
   lv_chart_set_div_line_count(temp_chart, 5, 0);
-  lv_chart_set_point_count(temp_chart, 5000);
-  lv_chart_set_zoom_x(temp_chart, 5000);
+  lv_chart_set_point_count(temp_chart, CHART_POINTS);
+  lv_chart_set_zoom_x(temp_chart, zoom_for(HOME_SPAN));
   // the history scrolls under a finger, but a bar over the trace only clutters
   lv_obj_set_scrollbar_mode(temp_chart, LV_SCROLLBAR_MODE_OFF);
   lv_obj_scroll_to_x(temp_chart, LV_COORD_MAX, LV_ANIM_OFF);
+  lv_obj_add_event_cb(temp_chart, [](lv_event_t *e) {
+    static_cast<MainPanel *>(lv_event_get_user_data(e))->open_graph();
+  }, LV_EVENT_CLICKED, this);
+
+  // the graph's own page: the chart joins it when it is opened
+  static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t rows[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  lv_obj_set_grid_dsc_array(graph_body, cols, rows);
+  lv_obj_set_width(graph_legend, scale_w(118));
+  lv_obj_set_flex_flow(graph_legend, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_grid_cell(graph_legend, LV_GRID_ALIGN_START, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
+  manage_scroll(graph_legend);
+  lv_obj_set_height(graph_spans, scale_r(34));
+  lv_obj_set_flex_flow(graph_spans, LV_FLEX_FLOW_ROW);
+  lv_obj_set_grid_cell(graph_spans, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_START, 1, 1);
+  for (const auto &span : GRAPH_SPANS) {
+    auto *button = create_text_btn(graph_spans, span.text, [](lv_event_t *e) {
+      const auto points = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->set_graph_span(static_cast<uint16_t>(points));
+    }, this);
+    lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<uintptr_t>(span.points)));
+    paint(button, theme_primary(), LV_STATE_CHECKED);
+    lv_obj_set_size(button, 0, LV_PCT(100));
+    lv_obj_set_flex_grow(button, 1);
+  }
+}
+
+void MainPanel::open_graph() {
+  if (!lv_obj_has_flag(graph_page, LV_OBJ_FLAG_HIDDEN)) {
+    return;  // tapped on its own page
+  }
+  lv_obj_set_parent(temp_chart_box, graph_body);
+  lv_obj_set_grid_cell(temp_chart_box, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
+  lv_obj_clean(graph_legend);
+  graph_values.clear();
+  for (const auto &entry : sensors) {
+    lv_chart_series_t *series = entry.second->get_series();
+    auto *item = lv_btn_create(graph_legend);
+    lv_obj_set_size(item, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(item, gap(), 0);
+    lv_obj_set_style_pad_row(item, 0, 0);
+    lv_obj_set_flex_flow(item, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_border_width(item, scale_r(3), 0);
+    lv_obj_set_style_border_side(item, LV_BORDER_SIDE_LEFT, 0);
+    lv_obj_set_style_border_color(item, series->color, 0);
+    lv_obj_set_style_pad_ver(item, scale_r(1), 0);
+    paint(item, col(RAISED), LV_STATE_CHECKED);
+    lv_obj_set_style_opa(item, LV_OPA_40, LV_STATE_CHECKED);  // its line is hidden
+    lv_obj_add_flag(item, LV_OBJ_FLAG_CHECKABLE);
+    auto *name = lv_label_create(item);
+    lv_label_set_text(name, entry.second->get_name());
+    lv_obj_set_width(name, LV_PCT(100));
+    lv_obj_set_height(name, lv_font_get_line_height(lv_obj_get_style_text_font(name, 0)));
+    Theme::fit_text(name);
+    lv_obj_add_style(name, &styles().dim_label, 0);
+    auto *value = lv_label_create(item);
+    lv_label_set_text(value, "");
+    lv_obj_set_style_text_font(value, scale_font(14), 0);
+    graph_values[entry.first] = value;
+    lv_obj_set_user_data(item, series);
+    lv_obj_add_event_cb(item, [](lv_event_t *e) {
+      auto *item = lv_event_get_current_target(e);
+      lv_chart_hide_series(static_cast<MainPanel *>(lv_event_get_user_data(e))->temp_chart,
+                           static_cast<lv_chart_series_t *>(lv_obj_get_user_data(item)),
+                           lv_obj_has_state(item, LV_STATE_CHECKED));
+    }, LV_EVENT_VALUE_CHANGED, this);
+  }
+  lv_obj_clear_flag(graph_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(graph_page);
+  refresh_scroll(graph_legend);
+  update_graph();
+  set_graph_span(GRAPH_SPANS[1].points);
+}
+
+void MainPanel::close_graph() {
+  if (lv_obj_has_flag(graph_page, LV_OBJ_FLAG_HIDDEN)) {
+    return;
+  }
+  for (const auto &entry : sensors) {
+    lv_chart_hide_series(temp_chart, entry.second->get_series(), false);
+  }
+  lv_obj_add_flag(graph_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_parent(temp_chart_box, lower_row);
+  lv_obj_move_to_index(temp_chart_box, 0);
+  leave_grid(temp_chart_box);
+  lv_obj_set_size(temp_chart_box, 0, LV_PCT(100));
+  lv_obj_set_flex_grow(temp_chart_box, 1);
+  set_graph_span(HOME_SPAN);
+}
+
+void MainPanel::update_graph() {
+  if (lv_obj_has_flag(graph_page, LV_OBJ_FLAG_HIDDEN)) {
+    return;
+  }
+  for (const auto &entry : graph_values) {
+    const auto &sensor = sensors.at(entry.first);
+    set_label_if_changed(entry.second, (sensor->get_target() > 0
+        ? fmt::format("{}° / {}°", sensor->get_value(), sensor->get_target())
+        : fmt::format("{}°", sensor->get_value())).c_str());
+  }
+}
+
+void MainPanel::set_graph_span(uint16_t points) {
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(graph_spans); i++) {
+    auto *button = lv_obj_get_child(graph_spans, i);
+    if (reinterpret_cast<uintptr_t>(lv_obj_get_user_data(button)) == points) {
+      lv_obj_add_state(button, LV_STATE_CHECKED);
+    } else {
+      lv_obj_clear_state(button, LV_STATE_CHECKED);
+    }
+  }
+  lv_chart_set_zoom_x(temp_chart, zoom_for(points));
+  lv_obj_update_layout(temp_chart);
+  lv_obj_scroll_to_x(temp_chart, LV_COORD_MAX, LV_ANIM_OFF);  // the newest at the right
 }
 
 void MainPanel::create_sensors(json &temp_sensors) {
   std::lock_guard<std::mutex> lock(lv_lock);
+  close_graph();  // its legend names the old ones
   sensors.clear();  // before their rows, which hold the sensors' widgets
   for (auto *row : sensor_rows) {
     lv_obj_del(row);
   }
   sensor_rows.clear();
-  const int compact_range = FULL_TAB_BAR_W - COMPACT_TAB_BAR_W;
-  const int compact_amount = reclaimed_tab_bar_w();
-  // More than two readings pair up side by side where half the column still
-  // has room for a name and both temperatures. Three rows fit the top of the
-  // page; additional rows remain reachable by scrolling.
-  constexpr lv_coord_t min_paired_w = 240;
-  lv_obj_update_layout(temp_cont);
-  const lv_coord_t half_w = (lv_obj_get_content_width(temp_cont) -
-                             lv_obj_get_style_pad_column(temp_cont, 0)) / 2;
-  const bool paired = temp_sensors.size() > 2 && half_w >= min_paired_w;
-  const size_t rows = paired ? (temp_sensors.size() + 1) / 2 : temp_sensors.size();
-  const bool many_sensors = rows > 3;
+  // Three cards a row, or two rows of two. Two rows fit the page; more are
+  // reached by scrolling.
+  const size_t columns = temp_sensors.size() == 4 ? 2 : std::clamp<size_t>(temp_sensors.size(), 1, 3);
+  const bool many_sensors = temp_sensors.size() > 2 * columns;
   if (many_sensors) {
     lv_obj_add_flag(temp_cont, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(temp_cont, LV_DIR_VER);
@@ -651,18 +1354,6 @@ void MainPanel::create_sensors(json &temp_sensors) {
   } else {
     lv_obj_clear_flag(temp_cont, LV_OBJ_FLAG_SCROLLABLE);
   }
-  const auto size_row = [&](lv_obj_t *row) {
-    if (many_sensors && paired) {
-      lv_obj_set_height(row, LV_SIZE_CONTENT);  // two-line cards size the row
-    } else if (many_sensors) {
-      const int compact_trim = 2 * compact_amount / compact_range;
-      lv_obj_set_height(row, scale_r(34) - compact_trim);
-    } else {
-      lv_obj_set_height(row, 0);
-      lv_obj_set_flex_grow(row, 1);
-      lv_obj_set_style_min_height(row, scale_r(30), 0);
-    }
-  };
   const auto add_cell = [&](lv_obj_t *row) {
     auto *cell = lv_obj_create(row);
     lv_obj_add_style(cell, &styles().row, 0);
@@ -702,35 +1393,30 @@ void MainPanel::create_sensors(json &temp_sensors) {
     lv_chart_series_t *temp_series =
       lv_chart_add_series(temp_chart, color_code, LV_CHART_AXIS_PRIMARY_Y);
 
-    lv_obj_t *parent = temp_cont;
-    if (paired) {
-      if (index % 2 == 0) {
-        auto *row = lv_obj_create(temp_cont);
-        lv_obj_add_style(row, &styles().row, 0);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        size_row(row);
-        sensor_rows.push_back(row);
+    if (index % columns == 0) {
+      auto *row = create_row(temp_cont);
+      lv_obj_set_width(row, LV_PCT(100));
+      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+      if (many_sensors) {
+        lv_obj_set_height(row, scale_r(48));
+      } else {
+        lv_obj_set_height(row, 0);
+        lv_obj_set_flex_grow(row, 1);
       }
-      parent = sensor_rows.back();
+      sensor_rows.push_back(row);
     }
-    auto sc = std::make_shared<SensorContainer>(ws, parent, sensor_img,
+    auto sc = std::make_shared<SensorContainer>(ws, sensor_rows.back(), sensor_img,
 			   display_name.c_str(), color_code, controllable, false, numpad, key,
         		   temp_chart, temp_series);
     sc->set_enabled(klipper_ready);
-    if (paired) {
-      lv_obj_set_size(sc->get_sensor(), 0, many_sensors ? LV_SIZE_CONTENT : LV_PCT(100));
-      lv_obj_set_flex_grow(sc->get_sensor(), 1);
-      sc->compact();
-    } else {
-      size_row(sc->get_sensor());
-    }
+    lv_obj_set_size(sc->get_sensor(), 0, LV_PCT(100));
+    lv_obj_set_flex_grow(sc->get_sensor(), 1);
+    sc->card();
     sensors.insert({key, sc});
     ++index;
   }
-  // A lone last reading keeps the width of the pair above it.
-  if (paired && index % 2 != 0) {
+  // The last row's cards keep the width of those above them.
+  for (; index % columns != 0; ++index) {
     add_cell(sensor_rows.back());
   }
 
@@ -752,8 +1438,9 @@ void MainPanel::create_leds(json &leds) {
   } else {
     led_btn.hide();
   }
+  home.set_available("light", has_leds);
   led_panel.init(leds);
-  led_btn.set_image(led_panel.get_main_button_image());
+  update_led();
 }
 
 void MainPanel::set_spoolman_available(bool available) {
@@ -793,12 +1480,160 @@ void MainPanel::ensure_filament_tab() {
   auto *pages = lv_tabview_get_content(tabview);
   auto *active = lv_obj_get_child(pages, lv_tabview_get_tab_act(tabview));
   filament_tab = lv_tabview_add_tab(tabview, " ");
-  lv_obj_move_to_index(filament_tab, 1);
+  order_tabs();
   lv_obj_add_style(filament_tab, &styles().screen, 0);
+  Background::add_page(filament_tab);
   lv_obj_set_style_pad_all(filament_tab, 0, 0);
   layout_navigation();
   lv_tabview_set_act(tabview, lv_obj_get_index(active), LV_ANIM_OFF);
   update_print_tab();
+}
+
+std::vector<std::pair<std::string, lv_obj_t *>> MainPanel::tabs() const {
+  std::vector<std::pair<std::string, lv_obj_t *>> usual = {
+    {"home", main_tab}, {"filament", filament_tab}, {"print", print_tab}, {"control", control_tab},
+    {"settings", setting_tab}, {"stop", stop_tab}};
+  std::vector<std::pair<std::string, lv_obj_t *>> ordered;
+  std::istringstream names(Config::get_instance()->get<std::string>("/ui/sidebar", ""));
+  std::string name;
+  while (names >> name) {
+    const auto it = std::find_if(usual.begin(), usual.end(), [&](const auto &tab) { return tab.first == name; });
+    if (it != usual.end()) {
+      ordered.push_back(*it);
+      usual.erase(it);
+    }
+  }
+  ordered.insert(ordered.end(), usual.begin(), usual.end());  // a name left out of the setting still has its button
+  return ordered;
+}
+
+// Icons, pages and buttons all go by the page's index, so moving the page moves
+// its button.
+void MainPanel::order_tabs() {
+  auto *pages = lv_tabview_get_content(tabview);
+  auto *active = lv_obj_get_child(pages, lv_tabview_get_tab_act(tabview));
+  int index = 0;
+  if (stop_tab == nullptr && tabs().back().first != "stop") {
+    stop_tab = lv_tabview_add_tab(tabview, " ");
+  }
+  for (const auto &tab : tabs()) {
+    if (tab.second != NULL) {
+      lv_obj_move_to_index(tab.second, index++);
+    }
+  }
+  auto *buttons = lv_tabview_get_tab_btns(tabview);
+  lv_btnmatrix_clear_btn_ctrl_all(buttons, LV_BTNMATRIX_CTRL_DISABLED | LV_BTNMATRIX_CTRL_HIDDEN);
+  if (stop_tab != nullptr) {
+    lv_btnmatrix_set_btn_ctrl(buttons, lv_obj_get_index(stop_tab), LV_BTNMATRIX_CTRL_HIDDEN);
+  }
+  lv_tabview_set_act(tabview, lv_obj_get_index(active), LV_ANIM_OFF);
+  update_print_tab();
+  update_filament_tab();
+  layout_navigation();
+  lv_obj_invalidate(buttons);
+}
+
+void MainPanel::open_sidebar_editor() {
+  if (sidebar_editor == nullptr) {
+    sidebar_list = create_popout(&sidebar_editor, [](lv_event_t *e) {
+      if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+        hide_popout(static_cast<MainPanel *>(lv_event_get_user_data(e))->sidebar_editor);
+      }
+    }, this);
+    lv_obj_set_flex_flow(sidebar_list, LV_FLEX_FLOW_COLUMN);
+  }
+  build_sidebar_editor();
+  show_popout(sidebar_editor);
+}
+
+// A line per button with arrows that move it up and down.
+void MainPanel::build_sidebar_editor() {
+  lv_obj_clean(sidebar_list);
+  const std::map<std::string, std::pair<const char *, const lv_img_dsc_t *>> shown = {
+    {"home", {"Home", Icons::NAV_HOME}},
+    {"filament", {"Filament", filament_is_mmu ? Icons::NAV_SPOOL : Icons::NAV_SPOOLMAN}},
+    {"print", {"Print", Icons::PRINT}},
+    {"control", {"Control", Icons::FINE_TUNE_IMG}},
+    {"settings", {"Settings", Icons::NAV_TOOLS}},
+    {"stop", {"Stop", Icons::EMERGENCY}}};
+  const auto order = tabs();
+  for (size_t i = 0; i < order.size(); i++) {
+    if (order[i].second == NULL && order[i].first != "stop") {
+      continue;
+    }
+    auto *row = create_row(sidebar_list);
+    lv_obj_set_size(row, LV_PCT(100), scale_r(31));  // six and Done without scrolling
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 2 * gap(), 0);
+    const auto &look = shown.at(order[i].first);
+    auto *icon = lv_img_create(row);
+    lv_img_set_src(icon, look.second);
+    style_icon(icon);
+    fit_img(icon, scale_r(26), scale_r(26));
+    auto *name = lv_label_create(row);
+    lv_label_set_text(name, look.first);
+    lv_obj_set_flex_grow(name, 1);
+    for (const int step : {-1, 1}) {
+      auto *arrow = create_text_btn(row, step < 0 ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, [](lv_event_t *e) {
+        auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
+        const auto code = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+        const size_t from = code / 2;
+        const int step = code % 2 ? 1 : -1;
+        auto order = self->tabs();
+        size_t to = from + step;
+        // over the button of a page this printer does not have
+        while (to < order.size() && order[to].second == NULL && order[to].first != "stop") {
+          to += step;
+        }
+        if (to >= order.size()) {
+          return;
+        }
+        std::swap(order[from], order[to]);
+        std::string text;
+        for (const auto &tab : order) {
+          text += (text.empty() ? "" : " ") + tab.first;
+        }
+        Config::get_instance()->set_ui("sidebar", text);
+        self->order_tabs();
+        // from inside this button's own event
+        lv_async_call([](void *p) { static_cast<MainPanel *>(p)->build_sidebar_editor(); }, self);
+      }, this);
+      lv_obj_set_user_data(arrow, reinterpret_cast<void *>(static_cast<intptr_t>(i * 2 + (step > 0))));
+      lv_obj_set_size(arrow, scale_r(50), LV_PCT(100));
+    }
+  }
+  auto *close = create_text_btn(sidebar_list, "Done", [](lv_event_t *e) {
+    hide_popout(static_cast<MainPanel *>(lv_event_get_user_data(e))->sidebar_editor);
+  }, this);
+  paint(close, theme_primary());
+  lv_obj_set_size(close, LV_PCT(100), scale_r(32));
+}
+
+void MainPanel::follow_printer_name() {
+  // the first of these that has one; each reply starts the next question
+  ws.send_jsonrpc("server.database.get_item", {{"namespace", "fluidd"}, {"key", "uiSettings.general.instanceName"}},
+                  [this](json &d) {
+    const auto use = [this](const json &name) {
+      if (!name.is_string() || name.get_ref<const std::string &>().empty()) {
+        return false;
+      }
+      std::lock_guard<std::mutex> lock(lv_lock);
+      printer_name = name.get<std::string>();
+      setting_panel.set_printer_name(printer_name);
+      update_status_bar();
+      return true;
+    };
+    if (use(d.value("/result/value"_json_pointer, json()))) {
+      return;
+    }
+    ws.send_jsonrpc("server.database.get_item", {{"namespace", "mainsail"}, {"key", "general.printername"}},
+                    [use](json &d) {
+      if (!use(d.value("/result/value"_json_pointer, json()))) {
+        use(State::get_instance()->get_data("/printer_info/hostname"_json_pointer));
+      }
+    });
+  });
 }
 
 void MainPanel::update_filament_tab() {

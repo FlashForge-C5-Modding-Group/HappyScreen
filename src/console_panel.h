@@ -2,11 +2,9 @@
 #define __CONSOLE_PANEL_H__
 
 #include "button_container.h"
-#include "macro_panel.h"
 #include "websocket_client.h"
 #include "lvgl/lvgl.h"
 
-#include <memory>
 #include <mutex>
 #include <list>
 
@@ -16,8 +14,6 @@ class ConsolePanel {
   ~ConsolePanel();
 
   lv_obj_t *get_container();
-  void foreground();
-  void select_first_tab();
   void set_gcode_input_enabled(bool enabled);
   void append_output(const std::string &text);
   void handle_macro_response(json &d);
@@ -38,10 +34,7 @@ class ConsolePanel {
   std::string colourize(const std::string &text) const;
   KWebSocketClient &ws;
   std::mutex &lv_lock;
-  // Console and Macros tabs
-  lv_obj_t *tabview;
   lv_obj_t *console_cont;
-  lv_obj_t *macro_tab;
   lv_obj_t *top_cont;
   lv_obj_t *output;
   lv_obj_t *lower_cont;   // the entry row and its keyboard
@@ -49,7 +42,6 @@ class ConsolePanel {
   lv_obj_t *input;
   lv_obj_t *kb;
   ButtonContainer delete_btn;
-  std::unique_ptr<MacroPanel> macro_panel;
   bool gcode_input_enabled = false;
   bool colours = true;
 };

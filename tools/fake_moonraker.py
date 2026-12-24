@@ -103,7 +103,7 @@ async def http_reply(path):
 
 # ------------------------------------------------------------------ ui config
 COMMANDS = {"factory_reset_cmd": "factory-reset", "gui_restart_cmd": "restart-gui",
-            "switch_to_stock_cmd": "switch-to-stock", "support_zip_cmd": "support-zip",
+            "support_zip_cmd": "support-zip",
             "restart_wifi_cmd": "restart-wifi"}
 
 
@@ -172,6 +172,11 @@ async def main():
     M.build_power()
     K.build_config()
     K.build_objects(keep=mmu.objects())
+    if a.web_language:
+        ui, code = a.web_language.split(":", 1)
+        MOONRAKER_DB = sys.modules["moonsim.moonraker"].DATABASE
+        MOONRAKER_DB[ui] = ({"uiSettings": {"general": {"locale": code}}} if ui == "fluidd"
+                            else {"general": {"language": code}})
     if a.ui_config:
         write_ui_config(a.ui_config, a.ui_config_base)
     if a.queue:
@@ -218,7 +223,7 @@ def parse_args(argv=None):
                         "instead of reading the gcode root")
 
     g = ap.add_argument_group("printer")
-    g.add_argument("--extruders", type=int, default=1, choices=range(1, 5), help="extruder, extruder1, ...")
+    g.add_argument("--extruders", type=int, default=1, choices=range(1, 9), help="extruder, extruder1, ...")
     g.add_argument("--fans", type=int, default=1, help="how many of grumpyscreen.cfg's fans exist (1-%d)" % len(K.FAN_IDS))
     g.add_argument("--leds", type=int, default=1, help="how many of grumpyscreen.cfg's output_pin leds exist (0-%d)" % len(K.LED_IDS))
     g.add_argument("--rgb-led", action="store_true", help="add [led chamber_light] (colour_data, SET_LED)")
@@ -237,7 +242,9 @@ def parse_args(argv=None):
                    help="afc: AFC lane objects; hh: Happy Hare mmu object; none: no changer")
     g.add_argument("--lanes", type=int, default=4, help="lanes / gates (1-16)")
     g.add_argument("--creator5", action="store_true",
-                   help="afc: a Creator 5's lanes, three direct heads and an ACE on the first (use with --extruders 4)")
+                   help="a Creator 5's fans, lights, chamber heater and size, and for afc its lanes: three direct "
+                        "heads and an ACE on the first (use with --extruders 4)")
+    g.add_argument("--no-ace", action="store_true", help="--creator5 with four direct heads instead")
     g.add_argument("--afc-multi-map", action="store_true", help="AFC enable_multiple_mapping (two tools on one lane)")
     g.add_argument("--spoolman", choices=["off", "readonly", "push", "pull"], default="push",
                    help="'off' drops moonraker's spoolman component; for hh, 'pull' makes Happy Hare own "
@@ -254,6 +261,8 @@ def parse_args(argv=None):
                         "moves to the next mode on each refresh")
     g.add_argument("--history", type=int, default=6, help="past jobs seeded into print history")
     g.add_argument("--queue", default="", help="comma-separated files seeded into the job queue")
+    g.add_argument("--web-language", default="", metavar="UI:CODE",
+                   help="language set in the web interface, e.g. fluidd:de or mainsail:cz")
     g.add_argument("--no-power-devices", action="store_true", help="no machine.device_power devices")
     g.add_argument("--reboot-time", type=float, default=8.0, help="seconds a reboot keeps the host down")
     g.add_argument("--shutdown-time", type=float, default=15.0,

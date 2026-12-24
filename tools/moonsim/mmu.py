@@ -64,14 +64,18 @@ CREATOR5_LANES = [
     ("lane4", "ACE_1", "extruder0", "T6", None, "", True, 0),
 ]
 
+# and one without: every head takes filament directly
+CREATOR5_DIRECT = [("extruder0", "Tools", "extruder0", "T0", "PLA", "#FFEB3B", True, 1000)] + CREATOR5_LANES[:3]
 
-def build_creator5(afc):
-    afc.update(units=["ACE2 ACE_1", "Toolchanger Tools"], spoolman=None,
+
+def build_creator5(afc, ace):
+    rows = CREATOR5_LANES if ace else CREATOR5_DIRECT
+    afc.update(units=["ACE2 ACE_1"] * ace + ["Toolchanger Tools"],
                extruders=["extruder%d" % i for i in range(4)],
-               hubs=["ACE_1_hub%d" % i for i in range(1, 5)],
-               lanes=[r[0] for r in CREATOR5_LANES], maps=[r[3] for r in CREATOR5_LANES])
+               hubs=["ACE_1_hub%d" % i for i in range(1, 5)] if ace else [],
+               lanes=[r[0] for r in rows], maps=[r[3] for r in rows])
     STATE["AFC_Toolchanger Tools"] = {}
-    for name, unit, extruder, tool, material, colour, filled, weight in CREATOR5_LANES:
+    for name, unit, extruder, tool, material, colour, filled, weight in rows:
         lane = make_lane(name, int(name[-1]), tool, material, colour, filled, filled, weight)
         lane.update(unit=unit, extruder=extruder, tool_loaded=filled and unit == "Tools",
                     hub="direct" if unit == "Tools" else "ACE_1_hub" + name[-1])
@@ -98,7 +102,7 @@ def build_afc(a):
            "led_state": True, "multiple_tool_mapping": bool(a.afc_multi_map)}
     STATE["AFC"] = afc
     if a.creator5:
-        build_creator5(afc)
+        build_creator5(afc, not a.no_ace)
         refresh_message()
         return
     taken = set()
@@ -378,6 +382,14 @@ async def handle_afc(cmd):
     elif cmd.name == "SET_WEIGHT":
         lane = STATE[lane_key(cmd.get("LANE"))]
         lane["weight"] = cmd.get_float("WEIGHT", 0.0)
+        mark(lane_key(lane["name"]))
+    elif cmd.name == "SET_SPOOL_ID":
+        lane = STATE[lane_key(cmd.get("LANE"))]
+        sid = p.get("SPOOL_ID", "")
+        spool = spoolman.find(int(sid)) if sid.isdigit() else None
+        lane["spool_id"] = spool["id"] if spool else None
+        if spool:
+            lane.update(material=spool["material"], color="#" + spool["color"], weight=spool["remaining"])
         mark(lane_key(lane["name"]))
     elif cmd.name == "SET_RUNOUT":
         lane = STATE[lane_key(cmd.get("LANE"))]

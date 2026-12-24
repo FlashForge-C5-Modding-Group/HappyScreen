@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Checks every language file against the English keys in it.json:
-same keys, same {} placeholders, and no two English strings sharing
-a translation, which live switching could not tell apart."""
+same keys and same {} placeholders."""
 import json
 import pathlib
 import re
@@ -29,13 +28,9 @@ def main():
             problems.append(f"{path.name}: missing {key!r}")
         for key in table.keys() - english.keys():
             problems.append(f"{path.name}: unknown {key!r}")
-        seen = {}
         for key, value in table.items():
             if placeholders(key) != placeholders(value):
                 problems.append(f"{path.name}: placeholders differ in {key!r}")
-            if value in seen:
-                problems.append(f"{path.name}: {key!r} and {seen[value]!r} share {value!r}")
-            seen[value] = key
 
     print("\n".join(problems) or f"{len(english)} strings OK")
     return 1 if problems else 0

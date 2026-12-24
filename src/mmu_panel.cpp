@@ -39,6 +39,41 @@ static constexpr int DARK_COLOUR = 60;
 // tiles are the same kind of thing, so they ask the same question.
 static lv_color_t tile_bg() { return col(RAISED); }
 
+lv_obj_t *create_spool(lv_obj_t *parent, int size) {
+  lv_obj_t *spool = lv_obj_create(parent);
+  lv_obj_add_style(spool, &styles().row, 0);
+  lv_obj_set_size(spool, size, size);
+  lv_obj_set_style_radius(spool, LV_RADIUS_CIRCLE, 0);
+  lv_obj_t *hole = lv_obj_create(spool);
+  lv_obj_add_style(hole, &styles().row, 0);
+  lv_obj_set_size(hole, size / 3, size / 3);
+  lv_obj_set_style_radius(hole, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(hole, col(BG), 0);
+  lv_obj_set_style_bg_opa(hole, LV_OPA_COVER, 0);
+  lv_obj_center(hole);
+  for (lv_obj_t *obj : {spool, hole}) {
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_border_width(obj, scale_r(2), 0);
+  }
+  return spool;
+}
+
+void paint_spool(lv_obj_t *spool, lv_color_t colour, bool known) {
+  lv_obj_set_style_bg_color(spool, colour, 0);
+  lv_obj_set_style_bg_opa(spool, known ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  // a colour close to the card's would lose its edge
+  const int level = lv_color_brightness(colour);
+  const lv_color_t rim = !known ? col(BORDER_DIM)
+                         : level < DARK_COLOUR || level > 200 ? col(TEXT_DIM) : lv_color_darken(colour, LV_OPA_30);
+  lv_obj_set_style_border_color(spool, rim, 0);
+  lv_obj_set_style_border_color(lv_obj_get_child(spool, 0), rim, 0);
+}
+
+static lv_color_t left_colour(int percent) {
+  return percent <= 10 ? col(DANGER) : percent <= 25 ? col(WARNING) : col(SUCCESS);
+}
+
 // What a card or tile calls a slot: its physical position, counted from 1 in
 // the order the backend reports the slots, and the tool(s) mapped to it --
 // "S1 (T2)". A tool number alone reads as a position, and T2 need not be in
@@ -66,126 +101,6 @@ bool parse_colour(const std::string &colour, lv_color_t *out) {
   return false;
 }
 
-// The rim round the disc and the rim round its hole are the same ring seen
-// from two sides, so they are one width -- and a scaled one: a raw 1 stayed a
-// hairline while the disc's grew with the display.
-static int spool_rim() { return scale_r(2); }
-
-static void style_spool_icon(lv_obj_t *spool, lv_obj_t *hole, int diameter) {
-  lv_obj_set_size(spool, diameter, diameter);
-  lv_obj_set_style_pad_all(spool, 0, 0);
-  lv_obj_set_style_radius(spool, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_clip_corner(spool, true, 0);
-  lv_obj_set_style_border_width(spool, spool_rim(), 0);
-  lv_obj_clear_flag(spool, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(spool, LV_OBJ_FLAG_CLICKABLE);
-
-  // The empty-slot transparency grid is a tiled background image, switched on
-  // and off with bg_img_opa: with clip_corner set LVGL draws a bg image in a
-  // second, radius-masked pass, so it lands inside the circle. It used to be a
-  // 4x4 grid of child objects per spool -- ~150 across a full page of cards,
-  // for a fixed pattern. The image is 1-bit alpha: its set bits are painted in
-  // bg_img_recolor and bg_color shows through the rest.
-  lv_obj_set_style_bg_img_src(spool, Icons::CHECKER, 0);
-  lv_obj_set_style_bg_img_tiled(spool, true, 0);
-  lv_obj_set_style_bg_img_recolor(spool, col(SURFACE), 0);
-  lv_obj_set_style_bg_img_recolor_opa(spool, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_img_opa(spool, LV_OPA_TRANSP, 0);
-
-  // the hole shows the page through the spool
-  int hole_size = std::max(scale_r(10), diameter / 3);
-  lv_obj_set_size(hole, hole_size, hole_size);
-  lv_obj_set_style_radius(hole, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(hole, col(BG), 0);
-  lv_obj_set_style_bg_opa(hole, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(hole, 0, 0);
-  lv_obj_center(hole);
-  lv_obj_move_foreground(hole);
-  lv_obj_clear_flag(hole, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(hole, LV_OBJ_FLAG_CLICKABLE);
-}
-
-// What is used of the spool, dimmed over the disc clockwise from 12 o'clock:
-// the rest keeps the filament's colour, so the disc reads as a pie chart. An
-// arc as wide as its radius is a wedge; the hole stays on top of it.
-static lv_obj_t *create_used_arc(lv_obj_t *spool, lv_obj_t *hole, int diameter) {
-  lv_obj_t *arc = lv_arc_create(spool);
-  lv_obj_remove_style_all(arc);
-  const int d = diameter - 2 * spool_rim();
-  lv_obj_set_size(arc, d, d);
-  lv_obj_center(arc);
-  lv_arc_set_rotation(arc, 270);
-  lv_arc_set_bg_angles(arc, 0, 360);
-  lv_arc_set_range(arc, 0, 100);
-  lv_obj_set_style_arc_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(arc, d / 2, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_rounded(arc, false, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(arc, col(BG), LV_PART_INDICATOR);
-  lv_obj_set_style_arc_opa(arc, LV_OPA_70, LV_PART_INDICATOR);
-  lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_flag(arc, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(hole);
-  return arc;
-}
-
-static void paint_used_arc(lv_obj_t *arc, int remaining_pct) {
-  if (remaining_pct < 0) {
-    lv_obj_add_flag(arc, LV_OBJ_FLAG_HIDDEN);
-    return;
-  }
-  lv_arc_set_value(arc, 100 - remaining_pct);
-  lv_obj_clear_flag(arc, LV_OBJ_FLAG_HIDDEN);
-}
-
-// two colours near enough that a ring of one round a disc of the other would
-// not read as a ring: the channel differences summed, on a 0..765 scale
-// The spool shows what is in the lane, never whether it is the loaded one:
-// that is the lane's own accent border and its accent tool label, and a third
-// marker on the same card only competes with them.
-static void paint_spool_icon(lv_obj_t *spool, lv_obj_t *hole, lv_color_t colour,
-                             bool colour_valid, bool has_filament) {
-  if (has_filament) {
-    // Ready (assumed normal state). Dark filament blends into the card
-    // background, so give it a grey rim instead of a darkened one
-    lv_obj_set_style_bg_img_opa(spool, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(spool, colour, 0);
-    lv_obj_set_style_bg_opa(spool, LV_OPA_COVER, 0);
-    const bool dark = lv_color_brightness(colour) < DARK_COLOUR;
-    const lv_color_t rim = dark ? col(TEXT_DIM) : lv_color_darken(colour, LV_OPA_30);
-    lv_obj_set_style_border_color(spool, rim, 0);
-    lv_obj_set_style_border_width(spool, spool_rim(), 0);
-    // the hole is rimmed like the disc, so it reads as a hole and not a gap
-    if (hole != NULL) {
-      lv_obj_set_style_border_color(hole, rim, 0);
-      lv_obj_set_style_border_width(hole, spool_rim(), 0);
-    }
-  } else if (colour_valid) {
-    // Empty but a colour is configured: show it translucent so fill state stays readable
-    lv_obj_set_style_bg_img_opa(spool, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(spool, colour, 0);
-    lv_obj_set_style_bg_opa(spool, LV_OPA_50, 0);
-    lv_obj_set_style_border_color(spool, col(BORDER_DIM), 0);
-    lv_obj_set_style_border_width(spool, spool_rim(), 0);
-    if (hole != NULL) {
-      lv_obj_set_style_border_width(hole, 0, 0);
-    }
-  } else {
-    // Empty spool, no colour -> alpha-channel checkerboard, the light tiles
-    // being the spool's own background showing through the image
-    lv_obj_set_style_bg_img_opa(spool, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(spool, col(DISABLED), 0);
-    lv_obj_set_style_bg_opa(spool, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(spool, col(BORDER_DIM), 0);
-    lv_obj_set_style_border_width(spool, spool_rim(), 0);
-    if (hole != NULL) {
-      // the same grey as the disc's own rim: RAISED is a shade off the hole's
-      // fill, so it read as a slightly bigger hole rather than a ring
-      lv_obj_set_style_border_color(hole, col(BORDER_DIM), 0);
-      lv_obj_set_style_border_width(hole, spool_rim(), 0);
-    }
-  }
-}
-
 MmuPanel::MmuPanel(KWebSocketClient &c, std::mutex &l)
   : NotifyConsumer(l)
   , ws(c)
@@ -203,27 +118,16 @@ MmuPanel::MmuPanel(KWebSocketClient &c, std::mutex &l)
   , current_page(0)
   , built_page_count(SIZE_MAX)
   , edit_panel_cont(NULL)
-  , edit_preview_spool(NULL)
-  , edit_preview_hole(NULL)
-  , edit_preview_used(NULL)
-  , edit_name_lbl(NULL)
-  , edit_tool_lbl(NULL)
-  , edit_info_lbl(NULL)
-  , edit_load_btn(NULL)
-  , edit_eject_btn(NULL)
-  , edit_set_btn(NULL)
-  , edit_map_btn(NULL)
+  , edit_ring(NULL)
+  , edit_spool(NULL)
+  , edit_material_lbl(NULL)
+  , edit_colour_lbl(NULL)
+  , edit_left_lbl(NULL)
+  , edit_backup_lbl(NULL)
   , map_picker(NULL)
   , map_picker_list(NULL)
   , backup_picker(NULL)
   , backup_picker_list(NULL)
-  , colour_picker(NULL)
-  , colour_wheel(NULL)
-  , colour_sat_slider(NULL)
-  , colour_val_slider(NULL)
-  , colour_pick_preview(NULL)
-  , colour_pick_ok(NULL)
-  , colour_pick_cancel(NULL)
   , edit_slot_idx(-1)
   , loaded_idx(-1)
   , activity(MmuActivity::Idle)
@@ -235,24 +139,15 @@ MmuPanel::MmuPanel(KWebSocketClient &c, std::mutex &l)
   // never allocate any of this panel's LVGL objects
   ws.register_notify_update(this);
   setup.pick_colour = [this](const std::string &start, std::function<void(const std::string &)> picked) {
-    colour_picked = picked;
-    open_colour_picker(start);
+    colour_picker.open(start, picked);
   };
   setup.closed = [this](bool saved) {
-    close_colour_picker();
+    colour_picker.close();
     if (saved) {
       close_edit();
     }
     ask_next();
   };
-#ifndef COSMOS
-  // the status line and cards are built with fmt::format
-  I18n::on_switch([this]() {
-    if (cont != NULL) {
-      populate();
-    }
-  });
-#endif
 }
 
 MmuPanel::~MmuPanel() {
@@ -261,10 +156,6 @@ MmuPanel::~MmuPanel() {
   if (backup_picker != NULL) {
     lv_obj_del(backup_picker);
     backup_picker = NULL;
-  }
-  if (colour_picker != NULL) {
-    lv_obj_del(colour_picker);
-    colour_picker = NULL;
   }
   if (map_picker != NULL) {
     lv_obj_del(map_picker);
@@ -300,7 +191,8 @@ void MmuPanel::create(lv_obj_t *parent) {
   lv_obj_set_flex_grow(status_bar, 1);
   lv_obj_add_style(status_bar, &styles().card, 0);
   lv_obj_add_style(status_bar, &styles().card_pressed, LV_STATE_PRESSED);
-  lv_obj_set_style_bg_color(status_bar, tile_bg(), 0);  // it is a button, so it wears one
+  lv_obj_set_style_border_width(status_bar, 0, 0);
+  lv_obj_set_style_bg_opa(status_bar, LV_OPA_TRANSP, 0);  // a title, until there is something to act on
   lv_obj_set_style_pad_hor(status_bar, gap() * 2, 0);
   lv_obj_set_style_pad_ver(status_bar, gap() / 2, 0);
   lv_obj_clear_flag(status_bar, LV_OBJ_FLAG_SCROLLABLE);
@@ -308,9 +200,9 @@ void MmuPanel::create(lv_obj_t *parent) {
   lv_obj_add_event_cb(status_bar, &MmuPanel::_handle_status_bar, LV_EVENT_CLICKED, this);
 
   status_label = lv_label_create(status_bar);
-  lv_label_set_long_mode(status_label, LV_LABEL_LONG_DOT);
+  Theme::fit_text(status_label);
   lv_label_set_text(status_label, "MMU Standby");
-  lv_obj_set_style_text_font(status_label, scale_font(12), 0);
+  lv_obj_set_style_text_font(status_label, scale_font(16), 0);
   lv_obj_align(status_label, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_set_width(status_label, LV_PCT(100));
   lv_obj_clear_flag(status_label, LV_OBJ_FLAG_CLICKABLE);
@@ -323,9 +215,8 @@ void MmuPanel::create(lv_obj_t *parent) {
             self->open_spoolman();
           }
         }, this);
-    spoolman_btn->use_plain();
-    spoolman_btn->hide_label();
-    lv_obj_set_size(spoolman_btn->get_container(), scale_r(HEADER_HEIGHT), LV_PCT(100));
+    spoolman_btn->use_line();
+    lv_obj_set_size(spoolman_btn->get_container(), scale_w(118), LV_PCT(100));
     set_spoolman_available(spoolman_available);
   }
 
@@ -369,8 +260,10 @@ void MmuPanel::set_spoolman_available(bool available) {
   if (spoolman_btn != NULL) {
     if (available) {
       spoolman_btn->enable();
+      spoolman_btn->show();
     } else {
       spoolman_btn->disable();
+      spoolman_btn->hide();
     }
   }
 }
@@ -383,116 +276,74 @@ void MmuPanel::create_edit_screen() {
     return;
   }
 
-  lv_color_t primary = theme_primary();
-
   edit_panel_cont = create_screen(NULL);
-  lv_obj_set_flex_flow(edit_panel_cont, LV_FLEX_FLOW_ROW);
-
-  // Left Column: preview, info and slot actions. The panel style has no
-  // pad_row of its own, so the columns say so or the LVGL default leaks in
-  lv_obj_t *left_col = lv_obj_create(edit_panel_cont);
-  lv_obj_set_size(left_col, scale_w(185), LV_PCT(100));
-  lv_obj_add_style(left_col, &styles().panel, 0);
-  lv_obj_set_style_pad_row(left_col, gap(), 0);
-  lv_obj_clear_flag(left_col, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(left_col, LV_FLEX_FLOW_COLUMN);
-
-  // Left Top Info Box: takes whatever the action buttons leave
-  lv_obj_t *preview_box = create_row(left_col);
-  lv_obj_set_width(preview_box, LV_PCT(100));
-  lv_obj_set_flex_grow(preview_box, 1);
-  lv_obj_set_flex_flow(preview_box, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(preview_box, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-  edit_name_lbl = lv_label_create(preview_box);
-  lv_label_set_text(edit_name_lbl, ""); // the slot's own name lands here on open
-  lv_obj_set_style_text_font(edit_name_lbl, scale_font(14), 0);
-
-  edit_preview_spool = lv_obj_create(preview_box);
-  edit_preview_hole = lv_obj_create(edit_preview_spool);
-  style_spool_icon(edit_preview_spool, edit_preview_hole, scale_r(48));
-  edit_preview_used = create_used_arc(edit_preview_spool, edit_preview_hole, scale_r(48));
-
-  // this line can grow ("S1 (T0) backs up S2 (T1), S3 (T2)"), so it truncates
-  // rather than spill out of the column
-  edit_tool_lbl = lv_label_create(preview_box);
-  lv_label_set_text(edit_tool_lbl, "");  // the slot's label lands here on open
-  lv_obj_set_style_text_color(edit_tool_lbl, primary, 0);
-  lv_label_set_long_mode(edit_tool_lbl, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(edit_tool_lbl, LV_PCT(100));
-  lv_obj_set_style_text_align(edit_tool_lbl, LV_TEXT_ALIGN_CENTER, 0);
-
-  // Left Bottom Actions Box: Load/Unload toggle + Eject
-  lv_obj_t *left_actions = create_row(left_col);
-  lv_obj_set_size(left_actions, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(left_actions, LV_FLEX_FLOW_COLUMN);
-
-  edit_load_btn = create_text_btn(left_actions, "Load", &MmuPanel::_handle_edit_action, this);
-  lv_obj_set_size(edit_load_btn, LV_PCT(100), scale_r(40));
-
-  edit_eject_btn = create_text_btn(left_actions, "Eject Spool", &MmuPanel::_handle_edit_action, this);
-  lv_obj_set_size(edit_eject_btn, LV_PCT(100), scale_r(40));
-
-  // These two take the accent under a finger, the way a lane tile does. The
-  // colour filter LVGL's own theme puts on a pressed button is switched off
-  // for that state, or it would darken the accent instead of showing it.
-  for (lv_obj_t *b : {edit_load_btn, edit_eject_btn}) {
-    lv_obj_set_style_bg_color(b, theme_primary(), LV_STATE_PRESSED);
-    lv_obj_set_style_color_filter_opa(b, LV_OPA_TRANSP, LV_STATE_PRESSED);
-  }
-
-  // Right Column: the filament in the slot, its tool, backup and back
-  lv_obj_t *right_col = lv_obj_create(edit_panel_cont);
-  lv_obj_set_height(right_col, LV_PCT(100));
-  lv_obj_set_flex_grow(right_col, 1);
-  lv_obj_add_style(right_col, &styles().panel, 0);
-  // a rule between what the lane does and what the spool in it is, the same
-  // hairline as every other border in the UI
-  lv_obj_set_style_border_side(right_col, LV_BORDER_SIDE_LEFT, 0);
-  lv_obj_set_style_border_width(right_col, border_w(), 0);
-  lv_obj_set_style_border_color(right_col, col(BORDER), 0);
-  lv_obj_set_style_pad_left(right_col, gap() * 2, 0);
-  lv_obj_set_style_pad_row(right_col, gap(), 0);
-  lv_obj_clear_flag(right_col, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(right_col, LV_FLEX_FLOW_COLUMN);
-
-  edit_info_lbl = lv_label_create(right_col);
-  lv_label_set_text(edit_info_lbl, "");
-  lv_label_set_long_mode(edit_info_lbl, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(edit_info_lbl, LV_PCT(100));
-  lv_obj_set_height(edit_info_lbl, 3 * lv_font_get_line_height(scale_font(14)) + 2 * scale_r(4));
-  lv_obj_set_style_text_font(edit_info_lbl, scale_font(14), 0);
-  lv_obj_set_style_text_line_space(edit_info_lbl, scale_r(4), 0);
-
-  edit_set_btn = create_text_btn(right_col, "Set filament", &MmuPanel::_handle_edit_action, this);
-  edit_map_btn = create_text_btn(right_col, "", &MmuPanel::_handle_edit_action, this);
-  for (lv_obj_t *b : {edit_set_btn, edit_map_btn}) {
-    lv_obj_set_size(b, LV_PCT(100), scale_r(40));
-  }
-
-  // Backup and Back: two icon tiles sharing a row, built and
-  // styled the way the extruder panel's tiles are, so a tap turns the icon the
-  // accent colour rather than shading a box.
-  lv_obj_t *action_row = create_row(right_col);
-  lv_obj_set_width(action_row, LV_PCT(100));
-  lv_obj_set_height(action_row, 0);
-  lv_obj_set_flex_grow(action_row, 1);  // the leftover height, so the icons fill it
-  lv_obj_set_flex_flow(action_row, LV_FLEX_FLOW_ROW);
-
-  // the label is the vendor's own term for the feature, set when the screen
-  // opens (no backend is selected yet when this is built)
-  edit_backup_btn.reset(new ButtonContainer(action_row, Icons::INFINITY_IMG, "Backup",
-                                            &MmuPanel::_handle_edit_action, this));
-  edit_back_btn.reset(new ButtonContainer(action_row, Icons::BACK, "Back",
+  // the slot's name is the page's title; it lands there on open
+  edit_back_btn.reset(new ButtonContainer(edit_panel_cont, Icons::BACK, "",
                                           &MmuPanel::_handle_edit_action, this));
-  // these sit inside the right-hand panel, and a set of controls gets one box
-  // round it, not a box each.
-  for (ButtonContainer *b : {edit_backup_btn.get(), edit_back_btn.get()}) {
-    b->use_plain();
-    lv_obj_set_width(b->get_container(), 0);
-    lv_obj_set_height(b->get_container(), LV_PCT(100));
-    lv_obj_set_flex_grow(b->get_container(), 1);
+  edit_back_btn->use_header("");
+  lv_obj_t *body = create_row(edit_panel_cont);
+  style_subpage(edit_panel_cont, body);
+  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+
+  // The spool with a ring of what is left round it, and what it is.
+  lv_obj_t *about = create_row(body);
+  lv_obj_set_width(about, LV_PCT(100));
+  lv_obj_set_flex_grow(about, 1);
+  lv_obj_set_flex_flow(about, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(about, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(about, 4 * gap(), 0);
+  lv_obj_set_style_pad_column(about, 5 * gap(), 0);
+
+  const int ring = scale_r(158);
+  edit_ring = lv_arc_create(about);
+  lv_obj_remove_style(edit_ring, NULL, LV_PART_KNOB);
+  lv_obj_clear_flag(edit_ring, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(edit_ring, ring, ring);
+  lv_obj_set_style_pad_all(edit_ring, 0, 0);
+  lv_arc_set_rotation(edit_ring, 270);
+  lv_arc_set_bg_angles(edit_ring, 0, 360);
+  lv_arc_set_range(edit_ring, 0, 100);
+  for (const lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+    lv_obj_set_style_arc_width(edit_ring, scale_r(6), part);
   }
+  edit_spool = create_spool(edit_ring, ring - scale_r(24));
+  lv_obj_center(edit_spool);
+
+  lv_obj_t *words = create_row(about);
+  lv_obj_set_size(words, 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(words, 1);
+  lv_obj_set_flex_flow(words, LV_FLEX_FLOW_COLUMN);
+  const auto line = [words](int font, Colour colour) {
+    lv_obj_t *label = lv_label_create(words);
+    lv_label_set_text(label, "");
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_obj_set_style_text_font(label, scale_font(font), 0);
+    lv_obj_set_style_text_color(label, col(colour), 0);
+    Theme::fit_text(label);
+    return label;
+  };
+  edit_material_lbl = line(18, TEXT);
+  edit_colour_lbl = line(14, TEXT_DIM);
+  edit_left_lbl = line(16, TEXT);
+  edit_backup_lbl = line(12, TEXT_DIM);
+
+  // What can be done with it, in one row along the bottom.
+  lv_obj_t *actions = create_row(body);
+  lv_obj_set_size(actions, LV_PCT(100), scale_r(60));
+  lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
+  const auto action = [this, actions](const lv_img_dsc_t *icon, const char *text) {
+    auto button = std::make_unique<ButtonContainer>(actions, icon, text, &MmuPanel::_handle_edit_action, this);
+    button->use_plain();
+    lv_obj_set_size(button->get_container(), 0, LV_PCT(100));
+    lv_obj_set_flex_grow(button->get_container(), 1);
+    return button;
+  };
+  edit_load_btn = action(Icons::LOAD_FILAMENT_IMG, "Load");
+  edit_eject_btn = action(Icons::ARROW_UP, "Eject");
+  edit_set_btn = action(Icons::FINE_TUNE_IMG, "Edit");
+  edit_spool_btn = action(Icons::NAV_SPOOLMAN, "Spoolman");
+  edit_map_btn = action(Icons::EXTRUDER, "");
+  edit_backup_btn = action(Icons::INFINITY_IMG, "Backup");
 
   // built hidden below everything; open_edit() lifts it
   lv_obj_add_flag(edit_panel_cont, LV_OBJ_FLAG_HIDDEN);
@@ -549,6 +400,9 @@ void MmuPanel::clear() {
   setup.close();
   current_page = 0;
   refresh();
+  if (slots_changed) {
+    slots_changed(slots, -1, "");
+  }
   if (cont != NULL) {
     close_edit();
     lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
@@ -572,6 +426,15 @@ void MmuPanel::refresh() {
 
   backend->refresh();
   slots = backend->slots;
+  // what a backend remembers of a spool that is gone would read as one that is there
+  for (MmuSlot &slot : slots) {
+    if (!mmu_has_filament(slot)) {
+      slot.material.clear();
+      slot.colour.clear();
+      slot.weight = 0;
+      slot.spool_id = -1;
+    }
+  }
   loaded_idx = backend->loaded_slot;
   activity = backend->activity;
   message = backend->message;
@@ -636,7 +499,8 @@ void MmuPanel::rebuild_grid(size_t page_count) {
   built_page_count = page_count;
 
   bool single_row_mode = page_count <= CARDS_PER_ROW;
-  int spool_diam = single_row_mode ? scale_r(60) : scale_r(42);
+
+  const int spool_size = scale_r(single_row_mode ? 72 : 42);
 
   // rows flex-grow, so hiding row 2 hands its share of the height to row 1
   if (single_row_mode) {
@@ -657,8 +521,8 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     // button grey inside the same hairline every button set wears, and the
     // accent under a finger.
     lv_obj_add_style(card.cont, &styles().card, 0);
-    lv_obj_set_style_bg_color(card.cont, tile_bg(), 0);
-    lv_obj_set_style_bg_color(card.cont, theme_primary(), LV_STATE_PRESSED);
+    paint(card.cont, tile_bg(), 0);
+    paint(card.cont, theme_primary(), LV_STATE_PRESSED);
     lv_obj_set_style_radius(card.cont, radius_sm(), 0);
     lv_obj_clear_flag(card.cont, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(card.cont, LV_OBJ_FLAG_CLICKABLE);
@@ -666,40 +530,44 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     lv_obj_add_event_cb(card.cont, &MmuPanel::_handle_card, LV_EVENT_PRESSED, this);
     lv_obj_add_event_cb(card.cont, &MmuPanel::_handle_card, LV_EVENT_LONG_PRESSED, this);
 
+    // the lane, its filament, what is left
     lv_obj_set_flex_flow(card.cont, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(card.cont, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(card.cont, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(card.cont, scale_r(4), 0);
+    lv_obj_set_style_pad_hor(card.cont, gap(), 0);
+    lv_obj_set_style_pad_row(card.cont, 0, 0);
 
-    card.spool = lv_obj_create(card.cont);
-    card.hole = lv_obj_create(card.spool);
-    style_spool_icon(card.spool, card.hole, spool_diam);
-    card.used = create_used_arc(card.spool, card.hole, spool_diam);
-
-    // Group the two text lines tightly; SPACE_EVENLY on the card then puts
-    // the breathing room above the spool and below the text
-    lv_obj_t *text_box = create_row(card.cont);
-    lv_obj_set_size(text_box, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_row(text_box, scale_r(1), 0);
-    lv_obj_clear_flag(text_box, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_flex_flow(text_box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(text_box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    // both lines truncate with an ellipsis: a long name would otherwise wrap
-    // and have its second line cut off by the card
-    card.title = lv_label_create(text_box);
-    lv_label_set_long_mode(card.title, LV_LABEL_LONG_DOT);
+    card.title = lv_label_create(card.cont);
+    Theme::fit_text(card.title);
     lv_obj_set_width(card.title, LV_PCT(100));
-    lv_obj_set_style_text_align(card.title, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(card.title, "");
-    lv_obj_set_style_text_font(card.title, scale_font(14), 0);
-    lv_obj_clear_flag(card.title, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_text_font(card.title, scale_font(12), 0);
 
-    card.material = lv_label_create(text_box);
-    lv_label_set_long_mode(card.material, LV_LABEL_LONG_DOT);
+    card.spool = create_spool(card.cont, spool_size);
+
+    card.material = lv_label_create(card.cont);
+    Theme::fit_text(card.material);
     lv_obj_set_width(card.material, LV_PCT(100));
     lv_obj_set_style_text_align(card.material, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(card.material, scale_font(12), 0);
     lv_label_set_text(card.material, "");
-    lv_obj_add_style(card.material, &styles().dim_label, 0);
-    lv_obj_clear_flag(card.material, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *foot = create_row(card.cont);
+    lv_obj_set_size(foot, LV_PCT(100), lv_font_get_line_height(scale_font(10)));
+    lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(foot, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(foot, LV_OBJ_FLAG_CLICKABLE);
+    card.left = lv_bar_create(foot);
+    lv_obj_set_size(card.left, 0, scale_r(4));
+    lv_obj_set_flex_grow(card.left, 1);
+    lv_obj_clear_flag(card.left, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(card.left, col(BG), 0);
+    lv_obj_set_style_bg_opa(card.left, LV_OPA_60, 0);
+    lv_obj_set_style_bg_grad_dir(card.left, LV_GRAD_DIR_NONE, LV_PART_INDICATOR);
+    card.left_text = lv_label_create(foot);
+    lv_obj_add_style(card.left_text, &styles().dim_label, 0);
+    lv_obj_set_style_text_font(card.left_text, scale_font(10), 0);
+    lv_label_set_text(card.left_text, "");
 
     visible_cards.push_back(card);
   }
@@ -744,9 +612,38 @@ void MmuPanel::update_nav(size_t total_pages) {
   }
 }
 
+std::string MmuPanel::left_text(const MmuSlot &slot) const {
+  std::string text;
+  if (spoolman_active && slot.spool_id >= 0) {
+    text = fmt::format("#{}", slot.spool_id);
+  }
+  const int pct = remaining_pct(slot);
+  if (pct >= 0) {
+    // a bigger spool than the backend assumes: a percentage would sit at 100
+    text += (text.empty() ? "" : " ") + (slot.weight > slot.full_weight ? fmt::format("{:.1f}kg", slot.weight / 1000.0)
+                                                                      : fmt::format("{}%", pct));
+  }
+  return text;
+}
+
+static const char *material_text(const MmuSlot &slot) {
+  return !slot.material.empty() ? slot.material.c_str() : I18n::tr(mmu_has_filament(slot) ? "Not set" : "Empty");
+}
+
+std::string MmuPanel::describe(const MmuSlot &slot) const {
+  const std::string left = left_text(slot);
+  return material_text(slot) + (left.empty() ? "" : " " + left);
+}
+
 void MmuPanel::populate() {
   if (cont == NULL) {
     return;
+  }
+  if (slots_changed) {
+    const bool loaded = loaded_idx >= 0 && (size_t)loaded_idx < slots.size();
+    slots_changed(slots, loaded ? loaded_idx : -1,
+                  loaded ? fmt::format("{}: {}", slot_label(slots[loaded_idx], loaded_idx),
+                                       describe(slots[loaded_idx])) : "");
   }
 
   // slots can shrink on a klipper reconfig; don't strand the view on an empty page
@@ -783,9 +680,14 @@ void MmuPanel::populate() {
     lv_color_t colour = slot_colour(slot, &colour_valid);
     bool backup = is_backup_slot((int)slot_idx);
 
-    paint_spool_icon(card.spool, card.hole, colour, colour_valid, has_filament);
+    paint_spool(card.spool, colour, colour_valid);
+    lv_obj_set_style_text_color(card.material, col(has_filament ? TEXT : TEXT_DIM), 0);
+    // the bar keeps its place when nothing is known, so the cards line up
     const int pct = remaining_pct(slot);
-    paint_used_arc(card.used, pct);
+    lv_bar_set_value(card.left, std::max(0, pct), LV_ANIM_OFF);
+    lv_obj_set_style_opa(card.left, pct < 0 ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(card.left, left_colour(pct), LV_PART_INDICATOR);
+    set_label_if_changed(card.left_text, left_text(slot).c_str());
 
     // Line 1: slot and tool (e.g. "S1 (T0)", "S1 (T0) (B)")
     std::string tool_str = slot_label(slot, slot_idx);
@@ -793,22 +695,8 @@ void MmuPanel::populate() {
       tool_str += " (B)";
     }
     lv_label_set_text(card.title, tool_str.c_str());
-    lv_obj_set_style_text_color(card.title, slot.tool_loaded ? primary : col(TEXT), 0);
 
-    // Line 2: Material. A configured material shows even when the slot is
-    // physically empty (the translucent spool conveys emptiness); bare slots say "Empty"
-    std::string mat_line = !slot.material.empty() ? slot.material
-                           : I18n::tr(has_filament ? "Not set" : "Empty");
-    if (spoolman_active && slot.spool_id >= 0) {
-      mat_line += fmt::format(" #{}", slot.spool_id);
-    }
-    if (pct >= 0 && slot.weight > slot.full_weight) {
-      // a bigger spool than the backend assumes: a percentage would sit at 100
-      mat_line += fmt::format(" {:.1f}kg", slot.weight / 1000.0);
-    } else if (pct >= 0) {
-      mat_line += fmt::format(" {}%", pct);
-    }
-    lv_label_set_text(card.material, mat_line.c_str());
+    set_label_if_changed(card.material, material_text(slot));
 
     // the loaded lane outlines itself in the accent, a step heavier than the
     // hairline the others wear
@@ -838,13 +726,15 @@ void MmuPanel::populate() {
 
   // Keep the status header useful after a fault's overlay is dismissed.
   if (error_state) {
-    lv_obj_set_style_bg_color(status_bar, col(DANGER), 0);
+    lv_obj_set_style_bg_opa(status_bar, LV_OPA_COVER, 0);
+    paint(status_bar, col(DANGER), 0);
     lv_label_set_text(status_label, "MMU error - Tap to reset");
   } else if (bypass) {
-    lv_obj_set_style_bg_color(status_bar, col(WARNING), 0);
+    lv_obj_set_style_bg_opa(status_bar, LV_OPA_COVER, 0);
+    paint(status_bar, col(WARNING), 0);
     lv_label_set_text(status_label, "Bypass Active - Single Spool");
   } else {
-    lv_obj_set_style_bg_color(status_bar, tile_bg(), 0);  // resting: same fill as a lane
+    lv_obj_set_style_bg_opa(status_bar, LV_OPA_TRANSP, 0);
     std::string text;
     if (activity != MmuActivity::Idle) {
       text = activity == MmuActivity::Error ? activity_text(activity)
@@ -992,7 +882,7 @@ void MmuPanel::handle_card(lv_event_t *e) {
 }
 
 void MmuPanel::pick_spool_for(int idx) {
-  if (backend == NULL || idx < 0 || (size_t)idx >= backend->slots.size()) {
+  if (backend == NULL || idx < 0 || (size_t)idx >= backend->slots.size() || !mmu_has_filament(backend->slots[idx])) {
     return;
   }
   if (!backend->can_assign_spool()) {
@@ -1078,52 +968,47 @@ void MmuPanel::update_edit_preview() {
     return;
   }
   const MmuSlot &slot = slots[edit_slot_idx];
-
-  lv_label_set_text(edit_name_lbl, slot.name.c_str());
+  edit_back_btn->set_label(slot.name.c_str());
 
   lv_color_t colour;
   const bool colour_valid = parse_colour(slot.colour, &colour);
-
-  bool has_filament = mmu_has_filament(slot);
-  paint_spool_icon(edit_preview_spool, edit_preview_hole, colour, colour_valid, has_filament);
+  const bool has_filament = mmu_has_filament(slot);
+  paint_spool(edit_spool, colour, colour_valid);
   const int pct = remaining_pct(slot);
-  paint_used_arc(edit_preview_used, pct);
-
-  const std::string not_set = I18n::tr(has_filament ? "Not set" : "Empty");
-  const std::string colour_name = mmu_colour_name(slot.colour);
-  std::string info = fmt::format(I18n::tr("Material: {}"), slot.material.empty() ? not_set : slot.material);
-  // a slot whose metadata something else owns says so, so a greyed-out button
-  // does not look like a bug
-  if (!slot.can_configure) {
-    info += I18n::tr(" (locked)");
+  lv_arc_set_value(edit_ring, std::max(0, pct));
+  lv_obj_set_style_arc_color(edit_ring, left_colour(pct), LV_PART_INDICATOR);
+  for (const lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+    lv_obj_set_style_arc_opa(edit_ring, pct < 0 ? LV_OPA_TRANSP : LV_OPA_COVER, part);
   }
-  info += "\n" + fmt::format(I18n::tr("Colour: {}"),
-                             colour_name.empty() ? "-" : I18n::tr(colour_name.c_str()));
-  // only means something when spoolman or the backend tracks it. Shown on an
-  // empty slot too: a spool may be set up before it goes in
-  if ((spoolman_active || weight_active) && slot.weight > 0) {
-    std::string left = fmt::format("{}{}g", spoolman_active ? "" : "~", slot.weight);
-    if (pct >= 0 && slot.weight <= slot.full_weight) {
-      left += fmt::format(" ({}%)", pct);
+
+  // a line with nothing to say takes no room
+  const auto say = [](lv_obj_t *label, const std::string &text) {
+    if (text.empty()) {
+      lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
+      lv_label_set_text(label, text.c_str());
     }
-    info += "\n" + fmt::format(I18n::tr("Left: {}"), left);
+  };
+  say(edit_material_lbl, material_text(slot));
+  say(edit_colour_lbl, I18n::tr(mmu_colour_name(slot.colour).c_str()));
+  // only means something when spoolman or the backend tracks it
+  std::string left;
+  if ((spoolman_active || weight_active) && slot.weight > 0) {
+    left = fmt::format("{}{} g", spoolman_active ? "" : "~", slot.weight);
+    if (pct >= 0 && slot.weight <= slot.full_weight) {
+      left += fmt::format("  •  {}%", pct);
+    }
   }
-  (lv_label_set_text)(edit_info_lbl, info.c_str());
-
-  set_btn_label(edit_set_btn, slot.material.empty() ? "Set filament" : "Change filament");
-  set_action_btn(edit_set_btn, backend != NULL && slot.can_configure, theme_primary());
-  set_btn_label(edit_map_btn, fmt::format(I18n::tr("Print tool: {}"),
-                                          slot.map.empty() ? "-" : slot.map).c_str());
-  set_action_btn(edit_map_btn, backend != NULL && !mappable_tools().empty(), col(RAISED));
+  say(edit_left_lbl, left);
 
   // The infinite-spool wiring, named both ways: the slot that takes over when this
   // one runs out, and the slots this one stands in for
-  // labelled as its card is, "S1 (T0)"; the title above keeps the vendor's
-  // own name for the slot
-  std::string tool_str = slot_label(slot, edit_slot_idx);
+  std::string wiring;
   const bool backed_up = slot.backup >= 0 && (size_t)slot.backup < slots.size();
   if (backed_up) {
-    tool_str += fmt::format(I18n::tr(" backed up by {}"), slot_label(slots[slot.backup], slot.backup));
+    wiring = slot_label(slot, edit_slot_idx) +
+             fmt::format(I18n::tr(" backed up by {}"), slot_label(slots[slot.backup], slot.backup));
   }
   std::string covers;
   for (size_t i = 0; i < slots.size(); i++) {
@@ -1133,47 +1018,51 @@ void MmuPanel::update_edit_preview() {
   }
   // "S12 (T2) backs up S16 (T11)"; a comma when it is backed up as well
   if (!covers.empty()) {
-    tool_str += fmt::format(I18n::tr("{} backs up {}"), backed_up ? "," : "", covers);
+    wiring += fmt::format(I18n::tr("{} backs up {}"), backed_up ? "," : slot_label(slot, edit_slot_idx), covers);
   }
-  lv_label_set_text(edit_tool_lbl, tool_str.c_str());
+  say(edit_backup_lbl, wiring);
 
   // Whether a verb is allowed right now is the backend's call -- it knows its
   // own rules about printing, faults and how far a slot is fed. The panel adds
   // only two gates of its own, both to keep the nozzle safe rather than to
   // model a vendor: unload is offered on the loaded slot only, and a slot must
   // be unloaded before it can be ejected.
+  const auto allow = [](ButtonContainer &button, bool allowed) {
+    if (allowed) {
+      button.enable();
+    } else {
+      button.disable();
+    }
+  };
   const bool swapping = !slot.tool_loaded &&
       std::any_of(slots.begin(), slots.end(), [&slot](const MmuSlot &s) {
         return s.tool_loaded && s.head == slot.head;
       });
-  set_btn_label(edit_load_btn, slot.tool_loaded ? "Unload" : swapping ? "Swap" : "Load");
-  set_action_btn(edit_load_btn,
-                 slot.tool_loaded ? backend != NULL && backend->can_unload(edit_slot_idx)
-                                  : backend != NULL && backend->can_load(edit_slot_idx),
-                 slot.tool_loaded ? col(DANGER) : col(RAISED));
-  set_action_btn(edit_eject_btn,
-                 !slot.tool_loaded && backend != NULL && backend->can_eject(edit_slot_idx),
-                 col(RAISED));
+  const bool can_move = backend != NULL && (slot.tool_loaded ? backend->can_unload(edit_slot_idx)
+                                                             : backend->can_load(edit_slot_idx));
+  edit_load_btn->set_label(slot.tool_loaded ? "Unload" : swapping ? "Swap" : "Load");
+  edit_load_btn->set_image(slot.tool_loaded ? Icons::UNLOAD_FILAMENT_IMG : Icons::LOAD_FILAMENT_IMG);
+  edit_load_btn->tint(!can_move ? col(RAISED) : slot.tool_loaded ? col(DANGER) : theme_primary());
+  allow(*edit_load_btn, can_move);
+  allow(*edit_eject_btn, !slot.tool_loaded && backend != NULL && backend->can_eject(edit_slot_idx));
+  // an empty slot has nothing to describe; putting filament in asks what it is
+  allow(*edit_set_btn, backend != NULL && has_filament && slot.can_configure);
+  allow(*edit_spool_btn, has_filament);
+  // Spoolman's button only where a spool of its can go in this slot
+  if (spoolman_available && pick_spool && backend != NULL && backend->can_assign_spool()) {
+    edit_spool_btn->show();
+  } else {
+    edit_spool_btn->hide();
+  }
+  edit_map_btn->set_label(slot.map.empty() ? "-" : slot.map.c_str());
+  allow(*edit_map_btn, backend != NULL && !mappable_tools().empty());
 
   // Backup toggle: off is always allowed so a stale assignment can be cleared,
-  // whatever the backend says about setting a new one
-  bool backup = is_backup_slot(edit_slot_idx);
-  bool can_toggle = backup || (backend != NULL && backend->can_set_backup(edit_slot_idx));
-  // An icon tile has no "on" fill, so an assigned backup says so the way an
-  // active icon does anywhere else: the glyph wears the accent.
-  if (backend != NULL) {
-    edit_backup_btn->set_label(backend->backup_label());
-  }
-  if (can_toggle) {
-    edit_backup_btn->enable();
-  } else {
-    edit_backup_btn->disable();
-  }
-  // A local recolour outranks the shared icon style, so the resting colour has
-  // to be asked for here rather than left to it.
-  lv_obj_set_style_img_recolor(edit_backup_btn->get_button(),
-                               backup ? theme_primary() : col(ICON), 0);
-  lv_obj_set_style_img_recolor_opa(edit_backup_btn->get_button(), LV_OPA_COVER, 0);
+  // whatever the backend says about setting a new one. The tile wears the
+  // accent while this slot backs another up.
+  const bool backup = is_backup_slot(edit_slot_idx);
+  edit_backup_btn->tint(backup ? theme_primary() : col(RAISED));
+  allow(*edit_backup_btn, backup || (backend != NULL && backend->can_set_backup(edit_slot_idx)));
 }
 
 void MmuPanel::handle_edit_action(lv_event_t *e) {
@@ -1183,31 +1072,12 @@ void MmuPanel::handle_edit_action(lv_event_t *e) {
     close_edit();
     return;
   }
-  // the colour picker serves the filament setup, which can open without this
-  // screen
-  if (target == colour_picker || target == colour_pick_cancel) {
-    close_colour_picker();
-    return;
-  }
-  if (target == colour_wheel || target == colour_sat_slider || target == colour_val_slider) {
-    lv_obj_set_style_bg_color(colour_pick_preview, picker_colour(), 0);
-    return;
-  }
-  if (target == colour_pick_ok) {
-    lv_color32_t c32;
-    c32.full = lv_color_to32(picker_colour());
-    close_colour_picker();
-    if (colour_picked) {
-      colour_picked(fmt::format("{:02X}{:02X}{:02X}", c32.ch.red, c32.ch.green, c32.ch.blue));
-    }
-    return;
-  }
   if (backend == NULL || edit_slot_idx < 0 || (size_t)edit_slot_idx >= slots.size()) {
     return;
   }
   const MmuSlot &slot = slots[edit_slot_idx];
 
-  if (target == edit_load_btn) {
+  if (target == edit_load_btn->get_container()) {
     // one verb: "end with this slot in the tool". Whether that means a plain
     // load or swapping out what is loaded now is the backend's decision.
     if (slot.tool_loaded) {
@@ -1219,11 +1089,15 @@ void MmuPanel::handle_edit_action(lv_event_t *e) {
     close_edit();
     return;
   }
-  if (target == edit_set_btn) {
+  if (target == edit_set_btn->get_container()) {
     open_setup(edit_slot_idx, false);
     return;
   }
-  if (target == edit_map_btn) {
+  if (target == edit_spool_btn->get_container()) {
+    pick_spool_for(edit_slot_idx);
+    return;
+  }
+  if (target == edit_map_btn->get_container()) {
     open_map_picker();
     return;
   }
@@ -1231,12 +1105,12 @@ void MmuPanel::handle_edit_action(lv_event_t *e) {
     close_map_picker();
     return;
   }
-  if (target == edit_eject_btn) {
+  if (target == edit_eject_btn->get_container()) {
     backend->eject(edit_slot_idx);
     close_edit();
     return;
   }
-  if (edit_backup_btn != nullptr && target == edit_backup_btn->get_container()) {
+  if (target == edit_backup_btn->get_container()) {
     if (is_backup_slot(edit_slot_idx)) {
       // turning it off clears every slot pointing here -- the button is a
       // single toggle, so there is nothing finer for the user to aim at
@@ -1348,7 +1222,7 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int w
     name += " *";
   }
   lv_obj_t *lbl = lv_label_create(b);
-  lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
+  Theme::fit_text(lbl);
   lv_obj_set_width(lbl, LV_PCT(100));
   lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_text(lbl, name.c_str());
@@ -1356,7 +1230,7 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int w
   lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
 
   lv_obj_t *mat = lv_label_create(b);
-  lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
+  Theme::fit_text(mat);
   lv_obj_set_width(mat, LV_PCT(100));
   lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_text(mat, !l.material.empty() ? l.material.c_str() : has_filament ? "Not set" : "Empty");
@@ -1409,7 +1283,7 @@ void MmuPanel::open_backup_picker() {
   lv_obj_t *cancel = create_text_btn(backup_picker_list, "Cancel",
                                      &MmuPanel::_handle_edit_action, this);
   lv_obj_set_size(cancel, LV_PCT(100), scale_r(40));
-  lv_obj_set_style_bg_color(cancel, theme_primary(), LV_STATE_PRESSED);
+  paint(cancel, theme_primary(), LV_STATE_PRESSED);
   lv_obj_set_style_color_filter_opa(cancel, LV_OPA_TRANSP, LV_STATE_PRESSED);
   backup_pick_btns.push_back(cancel); // no name: falls through as "cancel"
 
@@ -1451,7 +1325,7 @@ void MmuPanel::open_map_picker() {
   lv_obj_t *title = lv_label_create(map_picker_list);
   lv_label_set_text(title, fmt::format(I18n::tr("Print from {} when the file asks for:"),
                                        slots[edit_slot_idx].name).c_str());
-  lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+  Theme::fit_text(title);
   lv_obj_set_width(title, LV_PCT(100));
   lv_obj_set_style_text_font(title, scale_font(14), 0);
 
@@ -1466,7 +1340,7 @@ void MmuPanel::open_map_picker() {
     lv_obj_set_size(b, tile_w, scale_r(44));
     lv_obj_set_style_text_align(lv_obj_get_child(b, 0), LV_TEXT_ALIGN_CENTER, 0);
     if (now == edit_slot_idx) {
-      lv_obj_set_style_bg_color(b, theme_primary(), 0);
+      paint(b, theme_primary(), 0);
       lv_obj_set_style_text_color(b, col(ON_PRIMARY), 0);
     }
   }
@@ -1506,102 +1380,3 @@ void MmuPanel::handle_map_pick(lv_event_t *e) {
 // =========================================================================
 // CUSTOM COLOUR PICKER (colour wheel popout)
 // =========================================================================
-void MmuPanel::open_colour_picker(const std::string &start) {
-  if (colour_picker == NULL) {
-    // the wheel needs the full height, so this one box is not content-sized
-    lv_obj_t *box = create_popout(&colour_picker);
-    lv_obj_set_height(box, popout_max_h());
-    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(box, 4 * gap(), 0);  // clear air between the wheel and the controls
-
-    // big hue wheel on the left; less fiddly to grab
-    colour_wheel = lv_colorwheel_create(box, true);
-    lv_obj_set_size(colour_wheel, scale_r(180), scale_r(180));
-    // ring thickness keeps the designed 20px-per-180px-wheel proportion at
-    // any resolution (the theme's DPI-derived default barely grows)
-    lv_obj_set_style_arc_width(colour_wheel, scale_r(20), LV_PART_MAIN);
-    lv_obj_add_event_cb(colour_wheel, &MmuPanel::_handle_edit_action, LV_EVENT_VALUE_CHANGED, this);
-
-    // right side takes the rest: preview, saturation, brightness, save/cancel
-    lv_obj_t *right = create_row(box);
-    lv_obj_set_height(right, LV_PCT(100));
-    lv_obj_set_flex_grow(right, 1);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-
-    colour_pick_preview = lv_obj_create(right);
-    lv_obj_set_size(colour_pick_preview, LV_PCT(100), scale_h(40));
-    lv_obj_add_style(colour_pick_preview, &styles().swatch, 0);
-    lv_obj_clear_flag(colour_pick_preview, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(colour_pick_preview, LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t *sat_lbl = lv_label_create(right);
-    lv_label_set_text(sat_lbl, "SATURATION:");
-    lv_obj_add_style(sat_lbl, &styles().dim_label, 0);
-
-    colour_sat_slider = lv_slider_create(right);
-
-    lv_obj_t *val_lbl = lv_label_create(right);
-    lv_label_set_text(val_lbl, "BRIGHTNESS:");
-    lv_obj_add_style(val_lbl, &styles().dim_label, 0);
-
-    colour_val_slider = lv_slider_create(right);
-
-    // A finger-sized knob on a track that stays a track. No local inset here:
-    // the theme insets every track by the knob's overhang, which is exactly
-    // what keeps the knob inside the column at both ends, so it stops clear of
-    // the box's padding instead of hanging over the edge of the screen.
-    for (lv_obj_t *s : {colour_sat_slider, colour_val_slider}) {
-      lv_obj_set_size(s, LV_PCT(100), slider_h());
-      lv_slider_set_range(s, 0, 100);
-      lv_slider_set_value(s, 100, LV_ANIM_OFF);
-      lv_obj_add_event_cb(s, &MmuPanel::_handle_edit_action, LV_EVENT_VALUE_CHANGED, this);
-    }
-
-    // spacer pushes the buttons to the bottom, away from the sliders
-    lv_obj_t *btn_spacer = create_row(right);
-    lv_obj_set_width(btn_spacer, LV_PCT(100));
-    lv_obj_set_flex_grow(btn_spacer, 1);
-    lv_obj_clear_flag(btn_spacer, LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t *btn_row = create_row(right);
-    lv_obj_set_size(btn_row, LV_PCT(100), scale_r(40));
-    lv_obj_set_flex_flow(btn_row, LV_FLEX_FLOW_ROW);
-
-    colour_pick_ok = create_text_btn(btn_row, "Save", &MmuPanel::_handle_edit_action, this);
-    lv_obj_set_height(colour_pick_ok, LV_PCT(100));
-    lv_obj_set_flex_grow(colour_pick_ok, 1);
-    lv_obj_set_style_bg_color(colour_pick_ok, theme_primary(), 0);
-
-    colour_pick_cancel = create_text_btn(btn_row, "Cancel", &MmuPanel::_handle_edit_action, this);
-    lv_obj_set_height(colour_pick_cancel, LV_PCT(100));
-    lv_obj_set_flex_grow(colour_pick_cancel, 1);
-  }
-
-  lv_color_t seed;
-  if (!parse_colour(start, &seed)) {
-    seed = theme_primary();
-  }  // no colour yet: start on the accent
-  lv_color32_t s32;
-  s32.full = lv_color_to32(seed);
-  lv_color_hsv_t hsv = lv_color_rgb_to_hsv(s32.ch.red, s32.ch.green, s32.ch.blue);
-  lv_colorwheel_set_hsv(colour_wheel, {hsv.h, 100, 100});
-  lv_slider_set_value(colour_sat_slider, hsv.s, LV_ANIM_OFF);
-  lv_slider_set_value(colour_val_slider, hsv.v, LV_ANIM_OFF);
-  lv_obj_set_style_bg_color(colour_pick_preview, seed, 0);
-
-  show_popout(colour_picker);
-}
-
-// hue from the wheel, saturation/brightness from the sliders
-lv_color_t MmuPanel::picker_colour() {
-  lv_color_hsv_t hsv = lv_colorwheel_get_hsv(colour_wheel);
-  return lv_color_hsv_to_rgb(hsv.h,
-                             (uint8_t)lv_slider_get_value(colour_sat_slider),
-                             (uint8_t)lv_slider_get_value(colour_val_slider));
-}
-
-void MmuPanel::close_colour_picker() {
-  hide_popout(colour_picker);
-}

@@ -24,8 +24,7 @@ ImageLabel::ImageLabel(lv_obj_t *parent, const void *img, const char *value)
 
   lv_label_set_text(label, value);
   lv_obj_set_flex_grow(label, 1);
-  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+  Theme::fit_text(label);
 }
 
 ImageLabel::~ImageLabel() {
@@ -37,6 +36,17 @@ ImageLabel::~ImageLabel() {
 
 lv_obj_t *ImageLabel::get_container() {
   return cont;
+}
+
+void ImageLabel::set_hot(bool hot) {
+  lv_obj_set_style_img_recolor(image, hot ? heat_colour() : col(ICON), 0);
+}
+
+void ImageLabel::use_inline(int px) {
+  lv_obj_set_style_bg_opa(cont, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(cont, 0, 0);
+  lv_obj_set_style_pad_all(cont, 0, 0);
+  lv_obj_set_style_text_font(label, scale_font(px), 0);
 }
 
 void ImageLabel::update_label(const char *v) {

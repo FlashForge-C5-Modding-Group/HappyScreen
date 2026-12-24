@@ -9,7 +9,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-// Edits only the two UI settings which grumpyscreen exposes.  This deliberately
+// Edits only the settings which grumpyscreen exposes.  This deliberately
 // works on the INI text instead of serialising Config, so comments, ordering,
 // unknown settings and the user's choice of ':' or '=' are retained.
 class ConfigOverride {
@@ -29,6 +29,14 @@ public:
         return patch_ui_value("language", code);
     }
 #endif
+
+    bool set_ui(const std::string& key, const std::string& value) const {
+        return patch_value("ui", key, value);
+    }
+
+    bool set_theme(const std::string& key, const std::string& value) const {
+        return patch_value("theme", key, value);
+    }
 
 private:
     static std::string trimmed(const std::string& value) {
@@ -86,6 +94,10 @@ private:
     }
 
     bool patch_ui_value(const std::string& key, const std::string& value) const {
+        return patch_value("ui", key, value);
+    }
+
+    bool patch_value(const std::string& section, const std::string& key, const std::string& value) const {
         if (path_.empty()) {
             return false;
         }
@@ -117,25 +129,25 @@ private:
             start = end + 1;
         }
 
-        size_t last_ui_end = lines.size();
+        size_t section_end = lines.size();
         size_t assignment = lines.size();
-        bool in_ui = false;
-        bool saw_ui = false;
+        bool in_section = false;
+        bool saw_section = false;
         for (size_t i = 0; i < lines.size(); ++i) {
-            if (is_section(lines[i], "ui")) {
-                in_ui = true;
-                saw_ui = true;
-                last_ui_end = lines.size();
+            if (is_section(lines[i], section)) {
+                in_section = true;
+                saw_section = true;
+                section_end = lines.size();
                 continue;
             }
             if (is_any_section(lines[i])) {
-                if (in_ui) {
-                    last_ui_end = i;
+                if (in_section) {
+                    section_end = i;
                 }
-                in_ui = false;
+                in_section = false;
                 continue;
             }
-            if (in_ui) {
+            if (in_section) {
                 std::string candidate = lines[i];
                 if (patch_assignment(candidate, key, value)) {
                     assignment = i;
@@ -145,13 +157,13 @@ private:
 
         if (assignment != lines.size()) {
             patch_assignment(lines[assignment], key, value);
-        } else if (saw_ui) {
-            lines.insert(lines.begin() + last_ui_end, key + ": " + value);
+        } else if (saw_section) {
+            lines.insert(lines.begin() + section_end, key + ": " + value);
         } else {
             if (!lines.empty() && !lines.back().empty()) {
                 lines.push_back({});
             }
-            lines.push_back("[ui]");
+            lines.push_back("[" + section + "]");
             lines.push_back(key + ": " + value);
         }
 

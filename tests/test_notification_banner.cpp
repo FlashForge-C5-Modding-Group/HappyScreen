@@ -16,6 +16,7 @@ const lv_font_t *scale_font(int) {
 #endif
 }
 lv_color_t col(Colour colour) { return lv_color_hex(0x101010 * (int(colour) + 1)); }
+lv_color_t text_on(lv_color_t) { return lv_color_white(); }
 }
 
 int main() {

@@ -12,6 +12,7 @@
 
 #include <mutex>
 #include <ctime>
+#include <functional>
 #include <map>
 
 class PrintStatusPanel : public NotifyConsumer {
@@ -26,6 +27,8 @@ class PrintStatusPanel : public NotifyConsumer {
   void background();
   lv_obj_t *get_container() { return status_cont; }
   bool is_foreground() const;
+  // it went away by itself: Back, or the print stopped
+  std::function<void()> closed;
 
   void handle_metadata(const std::string &gcode_file, json &j);
   void handle_callback(lv_event_t *event);
@@ -45,42 +48,55 @@ class PrintStatusPanel : public NotifyConsumer {
   FineTunePanel &get_finetune_panel();
   // the small printing chip shown on the main tab
   lv_obj_t *get_mini_status() { return mini_print_status.get_container(); }
+  // what the home screen shows in the chip's place when nothing is printing
+  void set_idle_card(lv_obj_t *card) { mini_print_status.set_idle_card(card); }
 
  private:
+  void close();
   KWebSocketClient &ws;
   FineTunePanel finetune_panel;
   ExcludeObjectPanel exclude_object_panel;
   MiniPrintStatus mini_print_status;
   lv_obj_t *status_cont;
+  ButtonContainer back_btn;
+  lv_obj_t *body;
   lv_obj_t *buttons_cont;
   ButtonContainer finetune_btn;
   ButtonContainer objects_btn;
   ButtonContainer pause_btn;
   ButtonContainer resume_btn;
   ButtonContainer cancel_btn;
-  ButtonContainer back_btn;
+  ButtonContainer again_btn;
   lv_obj_t *thumbnail_cont;
   lv_obj_t *thumbnail;
-  lv_obj_t *pbar_cont;
-  lv_obj_t *progress_bar;
+  // how far it is, over the readings
+  lv_obj_t *progress_card;
+  lv_obj_t *file_label;
+  lv_obj_t *progress_row;
   lv_obj_t *progress_label;
-  lv_obj_t *detail_cont;
+  lv_obj_t *progress_bar;
+  lv_obj_t *time_row;
+  lv_obj_t *readings;
+  lv_obj_t *heat_row;
+  lv_obj_t *motion_row;
 
   ImageLabel extruder_temp;
   ImageLabel bed_temp;
   ImageLabel chamber_temp;
   ImageLabel print_speed;
-  ImageLabel z_offset;
   ImageLabel flow_rate;
   ImageLabel layers;
   ImageLabel fans;
   ImageLabel elapsed;
   /* ImageLabel fan1; */
   ImageLabel time_left;
+  lv_obj_t *finish_label;  // when it will be done, while there is a clock
   /* ImageLabel fan2; */
 
   /* json &metadata; */
   uint32_t estimated_time_s;
+  int32_t remaining_s = -1;  // -1 unknown
+  int64_t finish_at = 0;     // as shown; heating and pauses move it
 
   // flow rate
   std::time_t flow_ts;
@@ -91,7 +107,14 @@ class PrintStatusPanel : public NotifyConsumer {
   std::string active_extruder_;
   int heater_bed_target;
   void update_active_extruder(const json &update);
+  void show_filename();
+  void show_fans();
+  void show_progress(int percent);
+  void show_finish();
+  // the state above the file name, and the buttons that go with it
+  void show_print_state(const std::string &state);
   json current_file;
+  std::string filename;
 
   std::map<std::string, int> fan_speeds;
   std::string chamber_sensor_key_;

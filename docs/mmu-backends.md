@@ -17,7 +17,6 @@ Eleven methods are pure virtual.
 | Method | Called | Must do |
 |---|---|---|
 | `const char *vendor() const` | on selection, for the log line | return a display name |
-| `const char *backup_label() const` | when the edit screen opens | optional; the vendor's own name for a runout takeover, worn by the edit screen's tile. Default `Backup`; AFC says `Infinite Spool`, Happy Hare `Endless Spool`. Two short words at most |
 | `bool detect()` | when klipper starts, and again on **every** reconnect | true if this vendor's objects are in `/printer_objs/objects`. No status data exists yet |
 | `bool owns_update(json &j)` | on **every** websocket notification | true if `j` contains this vendor's objects. Keep cheap — returning false skips the redraw |
 | `void refresh()` | before every redraw, UI lock held | rebuild **Fill** (below) from `State` |
@@ -105,6 +104,7 @@ without a tool map keeps the defaults and Print starts the job directly.
 | `void map_tool(int tool, int slot)` | does nothing | send that command; the new map arrives through the subscription |
 | `bool can_reset_tool_map() const`, `void reset_tool_map()` | false, does nothing | undo all mapping (AFC: `AFC_RESET_MAPPING`) |
 | `bool can_share_slot() const` | false | true if several tools may draw from one slot (Happy Hare; AFC with `enable_multiple_mapping`). Otherwise the screen keeps one tool per slot |
+| `bool can_allow_sharing() const`, `void allow_sharing()` | false, does nothing | where sharing a slot is a setting that is off: turns it on, sent before the map when two tools were given one slot |
 
 ---
 

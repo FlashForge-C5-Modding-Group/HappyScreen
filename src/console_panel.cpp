@@ -6,7 +6,6 @@
 #include "klipper_temp_filter.h"
 #include "icons.h"
 #include "theme.h"
-#include "platform.h"
 
 using namespace Theme;
 
@@ -19,8 +18,7 @@ LV_FONT_DECLARE(dejavusans_mono_14);
 ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock, lv_obj_t *parent)
   : ws(websocket_client)
   , lv_lock(lock)
-  , tabview(lv_tabview_create(parent, LV_DIR_TOP, scale_r(36)))
-  , console_cont(create_screen(lv_tabview_add_tab(tabview, "Console")))
+  , console_cont(create_screen(parent))
   , top_cont(create_row(console_cont))
   , output(lv_textarea_create(top_cont))
   , lower_cont(create_row(console_cont))
@@ -39,12 +37,7 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   // entry. The mono face is the one fixed-width font compiled in and has no
   // scaled sizes, so it is the one unscaled font in the UI, worn by the log only.
   lv_obj_add_style(output, &styles().panel, 0);
-#ifdef OS_ANDROID
-  // a phone is far denser than 800x480: the app has the mono face in sizes
-  lv_obj_set_style_text_font(output, android_console_font(), 0);
-#else
   lv_obj_set_style_text_font(output, &dejavusans_mono_14, 0);
-#endif
   lv_obj_set_size(output, LV_PCT(100), LV_PCT(100));
   lv_obj_set_style_border_width(output, 0, LV_STATE_FOCUSED | LV_PART_CURSOR);
   // each line coloured by what it is (see colourize); the log's label reads the
@@ -94,16 +87,7 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   delete_btn.hide_label();
   lv_obj_set_size(delete_btn.get_container(), scale_r(34), scale_r(34));
 
-  macro_tab = lv_tabview_add_tab(tabview, "Macros");
-  lv_obj_set_size(tabview, LV_PCT(100), LV_PCT(100));
-  lv_obj_set_style_pad_all(lv_obj_get_parent(console_cont), 0, 0);
-  lv_obj_set_style_pad_all(macro_tab, 0, 0);
-  style_embedded_tabview(tabview);
-  macro_panel = std::make_unique<MacroPanel>(macro_tab,
-      [this](const std::string &gcode) {
-        lv_tabview_set_act(tabview, lv_obj_get_index(console_cont), LV_ANIM_OFF);
-        ws.gcode_script(gcode);
-      });
+  lv_obj_set_size(console_cont, LV_PCT(100), LV_PCT(100));
 
   ws.set_gcode_sent_callback([this](const std::string &gcode) { append_gcode(gcode); });
   ws.register_method_callback("notify_gcode_response",
@@ -113,34 +97,21 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
 
 ConsolePanel::~ConsolePanel() {
   ws.set_gcode_sent_callback({});
-  lv_obj_del(tabview);
+  lv_obj_del(console_cont);
 }
 
 lv_obj_t *ConsolePanel::get_container() {
-  return tabview;
-}
-
-void ConsolePanel::select_first_tab() {
-  const uint16_t console_tab_index = lv_obj_get_index(console_cont);
-  lv_tabview_set_act(tabview, console_tab_index, LV_ANIM_OFF);
+  return console_cont;
 }
 
 void ConsolePanel::set_gcode_input_enabled(bool enabled) {
   gcode_input_enabled = enabled;
-  const uint16_t macro_tab_index = lv_obj_get_index(macro_tab);
-  lv_obj_t *tab_btns = lv_tabview_get_tab_btns(tabview);
   if (enabled) {
     lv_obj_clear_state(input, LV_STATE_DISABLED);
-    lv_btnmatrix_clear_btn_ctrl(tab_btns, macro_tab_index, LV_BTNMATRIX_CTRL_DISABLED);
     return;
   }
 
   lv_obj_add_state(input, LV_STATE_DISABLED);
-  if (lv_tabview_get_tab_act(tabview) == macro_tab_index) {
-    lv_tabview_set_act(tabview, lv_obj_get_index(console_cont), LV_ANIM_OFF);
-  }
-  lv_btnmatrix_set_btn_ctrl(tab_btns, macro_tab_index,
-                            LV_BTNMATRIX_CTRL_DISABLED);
   lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_height(lower_cont, LV_SIZE_CONTENT);
   lv_obj_clear_state(input, LV_STATE_FOCUSED);

@@ -6,7 +6,6 @@ scripts, so the settings panel's buttons act on the simulation and never on
 the machine running it:
 
     restart-gui       the UI exits and sim.sh starts it again
-    switch-to-stock   nothing to switch to: logs it and reboots the sim host
     factory-reset     session files, history, spools, wifi and UI settings
                       back to their starting state, then the UI restarts
     support-zip       a zip of the session logs, in the session directory
@@ -58,12 +57,7 @@ def main():
     a = ap.parse_args()
     session = "/tmp/grumpy-sim-%d" % a.port
     print("[sim_hook] %s" % a.action, flush=True)
-    if a.action == "switch-to-stock":
-        print("[sim_hook] the sim has no stock firmware; rebooting the sim host instead")
-        r = asyncio.run(rpc(a.port, "machine.reboot"))
-        # the screen goes down with the host and boots again with it
-        restart_gui(session)
-    elif a.action == "factory-reset":
+    if a.action == "factory-reset":
         r = asyncio.run(rpc(a.port, "sim.reset"))
         wpa("SIM_RESET")
         override = os.environ.get("CONFIG_OVERRIDE_FILE")

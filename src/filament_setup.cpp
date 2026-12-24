@@ -45,7 +45,7 @@ void FilamentSetup::create() {
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
 
   title = lv_label_create(cont);
-  lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+  Theme::fit_text(title);
   lv_obj_set_width(title, LV_PCT(100));
   lv_obj_set_style_text_font(title, scale_font(16), 0);
 
@@ -138,11 +138,11 @@ lv_obj_t *FilamentSetup::add_tile(const char *text, int value, int cols, bool ch
   lv_obj_set_user_data(b, (void*)(intptr_t)value);
   lv_obj_set_size(b, width, scale_r(40));
   lv_obj_t *label = lv_obj_get_child(b, 0);
-  lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+  Theme::fit_text(label);
   lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_width(label, LV_PCT(100));
   if (chosen) {
-    lv_obj_set_style_bg_color(b, theme_primary(), 0);
+    paint(b, theme_primary(), 0);
     lv_obj_set_style_text_color(b, col(ON_PRIMARY), 0);
   }
   return b;
@@ -177,7 +177,7 @@ void FilamentSetup::add_footer(const char *text, Footer action, bool primary) {
   lv_obj_set_height(b, LV_PCT(100));
   lv_obj_set_flex_grow(b, 1);
   if (primary) {
-    lv_obj_set_style_bg_color(b, theme_primary(), 0);
+    paint(b, theme_primary(), 0);
     lv_obj_set_style_text_color(b, col(ON_PRIMARY), 0);
   }
 }
@@ -247,6 +247,16 @@ void FilamentSetup::show(Step next) {
         const bool big = draft.weight == BIG_SPOOL_GRAMS;
         add_tile("3 kg", BIG_SPOOL, 4, big);
         add_tile("Custom...", CUSTOM_AMOUNT, 4, !matched && !big);
+      } else {
+        // nothing left to ask: the spool as it will be saved
+        lv_obj_update_layout(cont);
+        lv_obj_t *middle = create_row(body);
+        lv_obj_set_size(middle, LV_PCT(100), LV_PCT(100));
+        lv_color_t colour;
+        const bool known = parse_colour(draft.colour, &colour);
+        lv_obj_t *spool = create_spool(middle, lv_obj_get_content_height(body) * 3 / 4);
+        paint_spool(spool, colour, known);
+        lv_obj_center(spool);
       }
       add_footer("Back", BACK, false);
       add_footer("Save", SAVE, true);

@@ -17,6 +17,8 @@ class HomingPanel : public NotifyConsumer {
 
   void consume(json &data);
   lv_obj_t * get_container();
+  // off while a print runs or Klipper is away
+  void set_allowed(bool allowed);
   void foreground();
   void background();
   void handle_callback(lv_event_t *event);
@@ -34,9 +36,15 @@ class HomingPanel : public NotifyConsumer {
 
  private:
   void update_homing_controls(const std::string &homed_axes);
+  void layout_wheel();
+  void draw_wheel(lv_event_t *event);
 
   KWebSocketClient &ws;
+  bool allowed = true;
   lv_obj_t *homing_cont;
+  lv_obj_t *wheel_box;
+  // the round XY pad: it draws four arc keys and the buttons lie on top
+  lv_obj_t *wheel;
   ButtonContainer home_all_btn;
   ButtonContainer home_xy_btn;
   ButtonContainer y_up_btn;
@@ -46,7 +54,6 @@ class HomingPanel : public NotifyConsumer {
   ButtonContainer z_up_btn;
   ButtonContainer z_down_btn;
   ButtonContainer motoroff_btn;
-  ButtonContainer back_btn;
   Selector distance_selector;
 };
 

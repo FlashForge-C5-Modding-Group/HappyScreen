@@ -2,68 +2,54 @@
 #define __TOOL_MAP_PANEL_H__
 
 #include "mmu_backend.h"
-#include "button_container.h"
 #include "lvgl/lvgl.h"
 
 #include <functional>
-#include <memory>
 #include <string>
 #include <vector>
 
-// Print-start tool mapping: one table row per tool the file uses and the slot
-// feeding it. Tapping a row picks another slot. Picks are held until Print,
-// which sends them through MmuBackend::map_tool(); Back sends nothing.
+// Print-start tool mapping: a popout with a row per tool the file uses and a
+// column per spool with filament in; a tap where they cross picks that spool.
+// Picks are held until Print, which sends them through MmuBackend::map_tool();
+// Cancel sends nothing. It exists only while it is open.
 class ToolMapPanel {
  public:
-  ~ToolMapPanel();
+  ~ToolMapPanel() { close(); }
 
-  // caller holds lv_lock; print() starts the job after the screen closes
+  // caller holds lv_lock; print() starts the job after the popout closes
   void open(MmuBackend *backend, const std::vector<MmuFileTool> &tools,
             const std::string &filename, std::function<void()> print);
   void close();
-  bool is_open() const;
+  bool is_open() const { return overlay != NULL; }
   void update();  // backend state changed; caller holds lv_lock
 
-  static void _handle_table(lv_event_t *e) { ((ToolMapPanel*)e->user_data)->handle_table(e); }
-  static void _handle_pick(lv_event_t *e) { ((ToolMapPanel*)e->user_data)->pick(e); }
-  static void _handle_close_picker(lv_event_t *e) { ((ToolMapPanel*)e->user_data)->close_picker(); }
-  static void _handle_action(lv_event_t *e) { ((ToolMapPanel*)e->user_data)->handle_action(e); }
-
  private:
-  enum class Status { Ok, Warn, Blocked };
-  struct RowPaint {
-    Status status = Status::Ok;
-    std::string file_colour, slot_colour;
-    bool slot_filled = false;
-    bool unconfigured = false;    // no slot, or no material on it
-    bool other_material = false;
-    bool low = false;             // less filament left than the file needs
+  struct Row {
+    lv_obj_t *note;                // what is wrong with the pick, or the weight it takes
+    std::vector<lv_obj_t *> cells;  // per column
   };
 
-  void create();
-  void handle_table(lv_event_t *e);
-  void show_picker(size_t t);
-  void pick(lv_event_t *e);
-  void close_picker();
-  void handle_action(lv_event_t *e);
+  static void on_action(lv_event_t *e);
+  static void on_cell(lv_event_t *e);
+  void build();
+  std::string slots_shown() const;  // changes when the columns have to be redrawn
   void assign(size_t t, int slot);
   void suggest();
+  bool can_share() const { return backend->can_share_slot() || backend->can_allow_sharing(); }
 
   MmuBackend *backend = NULL;
   std::vector<MmuFileTool> tools;
-  std::vector<int> want;         // picked slot per tool, -1 none
-  std::vector<RowPaint> paint;   // per tool, for the draw callback
+  std::vector<int> want;     // picked slot per tool, -1 none
+  std::vector<int> columns;  // the slot in each column
+  std::string drawn;         // slots_shown() at the last build
+  std::vector<Row> rows;     // per tool
+  std::string title;
   std::function<void()> print;
-  int picking = -1;              // tool index whose picker is open
 
-  lv_obj_t *cont = NULL;
-  lv_obj_t *table = NULL;
-  lv_obj_t *title = NULL;
+  lv_obj_t *overlay = NULL;
+  lv_obj_t *box = NULL;
   lv_obj_t *auto_btn = NULL;
-  std::unique_ptr<ButtonContainer> back_btn;
-  std::unique_ptr<ButtonContainer> print_btn;
-  lv_obj_t *picker = NULL;
-  lv_obj_t *picker_box = NULL;
+  lv_obj_t *print_btn = NULL;
 };
 
 #endif // __TOOL_MAP_PANEL_H__

@@ -17,6 +17,10 @@
 #include "print_status_panel.h"
 #include "spoolman_panel.h"
 #include "mmu_panel.h"
+#include "filament_card.h"
+#include "preheat_popout.h"
+#include "home_pages.h"
+#include "macro_panel.h"
 #include "lvgl/lvgl.h"
 
 #include <ctime>
@@ -41,12 +45,20 @@ class MainPanel : public NotifyConsumer {
   void disable_mmu();
   void set_firmware_restart_available(bool available);
   void set_klipper_ready(bool ready);
+  void follow_web_language();
   void append_console_output(const std::string &text);
+  // what the printer is called in Fluidd or Mainsail, or on the network
+  void follow_printer_name();
+  void open_console_page() { open_console(); }
+  // the sidebar's buttons as [ui] sidebar has them
+  void order_tabs();
+  void show_home_page() {
+    if (!home_active()) {
+      show_home();
+    }
+  }
   MmuPanel *mmu() { return mmu_panel; }
   bool home_active() const;
-#ifdef OS_ANDROID
-  bool printer_menu_visible();
-#endif
   void add_tab_change_cb(lv_event_cb_t cb, void *user_data);
   void remove_tab_change_cb(lv_event_cb_t cb, void *user_data);
   
@@ -59,6 +71,7 @@ class MainPanel : public NotifyConsumer {
   void handle_extrude_cb(lv_event_t *event);
   void handle_fanpanel_cb(lv_event_t *event);
   void handle_ledpanel_cb(lv_event_t *event);
+  void open_filament_tab();
   void handle_emergency_cb(lv_event_t *event);
 
   lv_obj_t *create_button(lv_obj_t *parent,
@@ -97,9 +110,47 @@ class MainPanel : public NotifyConsumer {
     };
 
  private:
+  // the button for the files to print, or for the print while there is one
   void update_print_tab();
+  void draw_print_ring(lv_draw_ctx_t *ctx, const lv_area_t &slot, bool selected) const;
+  int print_percent = -1;  // on that button; -1 while nothing prints
+  // moving, extruding and preheating are off while a print runs
+  void update_actions(const std::string &print_state);
+  void create_home_widgets();
+  void new_greeting();
+  void next_greeting();
+  // here, where a zone was chosen; false while the clock is not set
+  static bool local_date(std::tm *date);
+  void poke_greeting();
+  void create_temperatures();
+  void create_control();
+  void update_status_bar();
+  void update_clock();
+  void edit_home();
+  void reset_home();
+  void open_move();
+  // the home page's graph on a page of its own, with a line per heater to
+  // read and hide, and a choice of how far back it shows
+  void open_graph();
+  void close_graph();
+  void update_graph();
+  void set_graph_span(uint16_t points);
+  void cool_down();
+  void open_preheat();
+  void enable_home_tile(const char *id, bool enabled);
+  // the overview's nozzle and bed, and the control page's live values
+  void update_overview();
+  void open_console();
+  void open_macros();
+  void update_led();
+  std::string led_value;  // what the light's tiles show
+  bool open_led_page();
   void update_filament_tab();
   void ensure_filament_tab();
+  // the sidebar's buttons in the user's order; each is the tab of a page
+  std::vector<std::pair<std::string, lv_obj_t *>> tabs() const;
+  void open_sidebar_editor();
+  void build_sidebar_editor();
   void layout_navigation();
   void show_home();
   void create_main(lv_obj_t *parent);
@@ -120,8 +171,31 @@ class MainPanel : public NotifyConsumer {
   bool spoolman_available = false;
   lv_area_t tab_icon_area{};
   lv_obj_t *print_tab;
-  lv_obj_t *console_tab;
+  lv_obj_t *control_tab;
+  // opened from the control page
+  lv_obj_t *move_page;
+  ButtonContainer move_back_btn;
+  lv_obj_t *move_body;
+  // An empty page whose button is hidden and has Stop over it: only there
+  // while Stop is not the last button.
+  lv_obj_t *stop_tab = nullptr;
+  lv_obj_t *sidebar_editor = nullptr;
+  lv_obj_t *sidebar_list = nullptr;
+  std::string printer_name;
+  lv_obj_t *graph_page;
+  ButtonContainer graph_back_btn;
+  lv_obj_t *graph_body;
+  lv_obj_t *graph_legend;
+  lv_obj_t *graph_spans;
+  std::map<std::string, lv_obj_t *> graph_values;
+  lv_obj_t *console_page;
+  ButtonContainer console_back_btn;
+  lv_obj_t *console_body;
   ConsolePanel console_panel;
+  lv_obj_t *macros_page;
+  ButtonContainer macros_back_btn;
+  lv_obj_t *macros_body;
+  MacroPanel macro_panel;
   lv_obj_t *setting_tab;
   SettingPanel setting_panel;
   lv_obj_t *main_cont;
@@ -133,8 +207,33 @@ class MainPanel : public NotifyConsumer {
   SpoolmanPanel *spoolman_panel;
   MmuPanel *mmu_panel;
 
+  // Home: a status bar over pages swiped sideways -- overview, temperatures
+  // and moving the head
+  lv_obj_t *status_bar;
+  lv_obj_t *state_label;
+  lv_obj_t *dots;
+  lv_obj_t *network_label;
+  lv_obj_t *delete_page_btn;
+  lv_obj_t *done_btn;
+  lv_timer_t *clock_timer = nullptr;
+  HomePages home;
+  lv_obj_t *temperatures;
+  std::string print_state;
+
+  lv_obj_t *hero;
+  lv_obj_t *greeting = nullptr;  // on the card shown while nothing prints
+  size_t greeting_line = 0;
+  int greeting_pokes = 0;
+  uint32_t greeting_poked = 0;
+  std::unique_ptr<SensorContainer> nozzle_card;
+  std::unique_ptr<SensorContainer> bed_card;
+  std::string nozzle;  // the extruder nozzle_card follows
+  FilamentCard filament_card;
+  PreheatPopout preheat;
+
   lv_obj_t *temp_cont;
-  lv_obj_t *actions_cont;
+  lv_obj_t *lower_row;
+  lv_obj_t *heat_actions;
   // lv_chart draws primary-Y tick labels outside its own left edge, so the
   // chart lives inside this box and the labels land in the box's padding
   lv_obj_t *temp_chart_box;
@@ -143,12 +242,23 @@ class MainPanel : public NotifyConsumer {
   std::time_t chart_range_ts = 0;
 
   std::map<std::string, std::shared_ptr<SensorContainer>> sensors;
-  // rows pairing the readings when there are more than two
+  // rows of heater cards
   std::vector<lv_obj_t *> sensor_rows;
   
+  // the tiles that can be put on a home page, by widget id; they do what the
+  // control page's do
+  std::map<std::string, std::unique_ptr<ButtonContainer>> home_tiles;
+  std::vector<HomeWidget> tile_widgets();
+  ButtonContainer temp_preheat_btn;
+  ButtonContainer cooldown_btn;
+  // the control page's tiles
   ButtonContainer homing_btn;
   ButtonContainer extrude_btn;
+  ButtonContainer preheat_btn;
   ButtonContainer action_btn;
+  ButtonContainer finetune_btn;
+  ButtonContainer macros_btn;
+  ButtonContainer console_btn;
   ButtonContainer led_btn;
   ButtonContainer emergency_btn;
   bool klipper_ready = false;

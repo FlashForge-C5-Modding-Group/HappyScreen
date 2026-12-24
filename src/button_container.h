@@ -37,6 +37,18 @@ class ButtonContainer {
   void hide();
   // an icon-only tile: the label takes no room
   void hide_label();
+  // a coloured tile: name top left, live value bottom left, icon bottom right
+  void use_widget(lv_color_t colour);
+  void set_value(const char *text);
+  // the bar across the top of a page opened from another: a back arrow and the
+  // page's title, all of it one touch target
+  void use_header(const char *title);
+  // a line of a list: the icon, then the name
+  void use_line();
+  // icon over label with no tile behind it, for a control the panel draws
+  void use_bare();
+  // a tile filled with a colour that says what it does (pause, cancel)
+  void tint(lv_color_t colour);
   void show();
   // Keep the pressed visual visible and ignore input until the delay expires.
   bool start_pressed_transition(uint32_t duration_ms);
@@ -68,6 +80,7 @@ class ButtonContainer {
 
   void stack();
   void fit_icon();
+  lv_obj_t *value = nullptr;  // use_widget()'s live value
   static void _handle_pressed_transition_timer(lv_timer_t *timer);
 };
 

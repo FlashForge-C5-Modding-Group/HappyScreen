@@ -1,9 +1,12 @@
 #include "theme.h"
+#include "background.h"
+
+#include <unistd.h>
+#include <vector>
 #include <fmt/core.h>
 #include "config.h"
 #include "logger.h"
 #include "icons.h"
-#include "platform.h"
 
 #include <algorithm>
 #include <iterator>
@@ -23,9 +26,26 @@ LV_FONT_DECLARE(lang_accents_28);
 #endif
 #endif
 
+LV_FONT_DECLARE(montserrat_extended_12);
+LV_FONT_DECLARE(montserrat_extended_14);
+LV_FONT_DECLARE(montserrat_extended_16);
+LV_FONT_DECLARE(montserrat_extended_18);
+LV_FONT_DECLARE(montserrat_extended_20);
+LV_FONT_DECLARE(montserrat_extended_22);
+LV_FONT_DECLARE(montserrat_extended_24);
+LV_FONT_DECLARE(montserrat_extended_26);
+LV_FONT_DECLARE(montserrat_extended_28);
+
+#ifndef GUPPY_SMALL_SCREEN
+LV_FONT_DECLARE(digits_40);
+#endif
+
 namespace Theme {
 
 namespace {
+
+// a heater that is on: warm, whatever accent the user picked
+constexpr uint32_t HEAT_RGB = 0xB4683C;
 
 int knob_pad() { return scale_r(4); }  // the knob is the track's height plus this each side
 
@@ -66,16 +86,10 @@ void set_palette(const lv_color_t (&palette)[COLOUR_COUNT]) {
 
 lv_color_t col(Colour c) {
   if (!ready) {
-    // The greys are LVGL's own dark theme, which is what grumpyscreen has
-    // always worn: the page is its card colour (every full-screen panel showed
-    // that before it said so explicitly), a button is its DARK_COLOR_GREY, and
-    // a hairline is that same grey -- subtle against the page, the way the
-    // stock button matrices and text entries have always been outlined.
     // Every role is a [theme] key in grumpyscreen.cfg: <name>_colour.
     cache[BG]         = cfg_col("bg_colour");
     cache[SURFACE]    = cfg_col("surface_colour");
     cache[RAISED]     = cfg_col("raised_colour");
-    cache[SELECTED]   = cfg_col("selected_colour");
     cache[BORDER]     = cfg_col("border_colour");
     cache[BORDER_DIM] = cfg_col("border_dim_colour");
     cache[TEXT]       = cfg_col("text_colour");
@@ -87,6 +101,16 @@ lv_color_t col(Colour c) {
     cache[WARNING]    = cfg_col("warning_colour");
     cache[SUCCESS]    = cfg_col("success_colour");
     cache[INFO]       = cfg_col("info_colour");
+    // [theme] is the dark look; this is the light one
+    const auto mode = Config::get_instance()->get<std::string>("/theme/mode", "dark");
+    if (mode == "light") {
+      static const uint32_t LIGHT[COLOUR_COUNT] = {
+        0xE9EDF1, 0xFFFFFF, 0xD5DCE3, 0xCBD3DB, 0xB4BEC8,  // page, surface, raised, borders
+        0x1E2429, 0x5B6670, 0x2C343B, 0xA0AAB3, 0x1E2429,  // text, dim, icon, disabled, on primary
+        0xC62828, 0xC98A0B, 0x3F9A2C, 0x1565C0,            // danger, warning, success, info
+      };
+      std::transform(std::begin(LIGHT), std::end(LIGHT), cache, [](uint32_t rgb) { return lv_color_hex(rgb); });
+    }
     ready = true;
   }
   return cache[c];
@@ -94,62 +118,325 @@ lv_color_t col(Colour c) {
 
 lv_color_t theme_primary() { return lv_theme_get_color_primary(lv_scr_act()); }
 lv_color_t theme_secondary() { return lv_theme_get_color_secondary(lv_scr_act()); }
+bool is_light() { return lv_color_brightness(col(BG)) > 128; }
+lv_color_t heat_colour() { return lv_color_hex(HEAT_RGB); }
+
+namespace {
+lv_color_t lit(lv_color_t c) { return lv_color_lighten(c, 28); }
+lv_color_t shaded(lv_color_t c) { return lv_color_darken(c, is_light() ? 16 : 56); }
+// the fill that TEXT and ICON read on
+lv_color_t toned(lv_color_t c) {
+  const int level = lv_color_brightness(c);
+  if (is_light()) {
+    return level < 170 ? lv_color_mix(c, lv_color_white(), 140) : c;
+  }
+  return level > 170 ? lv_color_mix(c, lv_color_black(), 170) : c;
+}
+}  // namespace
+
+void paint(lv_style_t *style, lv_color_t c) {
+  c = toned(c);
+  lv_style_set_bg_color(style, lit(c));
+  lv_style_set_bg_grad_color(style, shaded(c));
+  lv_style_set_bg_grad_dir(style, LV_GRAD_DIR_VER);
+}
+
+void paint(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
+  // nothing is written on the filled part of a bar
+  paint_exact(obj, lv_obj_style_get_selector_part(selector) == LV_PART_INDICATOR ? c : toned(c), selector);
+}
+
+void paint_exact(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
+  lv_obj_set_style_bg_color(obj, lit(c), selector);
+  lv_obj_set_style_bg_grad_color(obj, shaded(c), selector);
+  lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_VER, selector);
+}
+
+const lv_font_t *figure_font() {
+#ifndef GUPPY_SMALL_SCREEN
+  if (scale_r(24) >= 40) {
+    return &digits_40;
+  }
+#endif
+  return scale_font(24);
+}
 
 int scale_w(int px) { return px * lv_disp_get_physical_hor_res(NULL) / 480; }
 int scale_h(int px) { return px * lv_disp_get_physical_ver_res(NULL) / 272; }
 int scale_r(int px) { return std::min(scale_w(px), scale_h(px)); }
 
-const lv_font_t *scale_font(int px) {
-#ifdef OS_ANDROID
-  // phones and tablets need far more than the built-in sizes' 28px
-  return android_text_font(scale_r(px));
-#endif
-  struct F { int size; lv_font_t font; };
+struct SizedFont {
+  int size;
+  lv_font_t font;
+  lv_font_t cyrillic;
+  lv_font_t language{};  // between the two before and the accents, when loaded
+};
+
+// Every built-in size, smallest first. LVGL's fonts stop at ASCII: each falls
+// back to its Cyrillic letters, and those to the accented Latin ones.
+static std::vector<SizedFont> &text_fonts() {
 #ifdef COSMOS
-#define LANG_FONT(size) lv_font_montserrat_##size  // English only: no accents
+#define LANG_FONT(size) lv_font_montserrat_##size, montserrat_extended_##size  // English only: no accents
 #else
-  // LVGL's fonts stop at ASCII; each copy falls back to the accented letters
-  auto with_accents = [](const lv_font_t &base, const lv_font_t &accents) {
-    lv_font_t font = base;
-    font.fallback = &accents;
-    return font;
+  const auto with_accents = [](lv_font_t cyrillic, const lv_font_t &accents) {
+    cyrillic.fallback = &accents;
+    return cyrillic;
   };
-#define LANG_FONT(size) with_accents(lv_font_montserrat_##size, lang_accents_##size)
+#define LANG_FONT(size) lv_font_montserrat_##size, with_accents(montserrat_extended_##size, lang_accents_##size)
 #endif
-  static const F fonts[] = {
+  static std::vector<SizedFont> fonts = [&] {
+    std::vector<SizedFont> built = {
 #if LV_FONT_MONTSERRAT_12
-    {12, LANG_FONT(12)},
+        {12, LANG_FONT(12)},
 #endif
 #if LV_FONT_MONTSERRAT_14
-    {14, LANG_FONT(14)},
+        {14, LANG_FONT(14)},
 #endif
-    {16, LANG_FONT(16)},
+        {16, LANG_FONT(16)},
 #if LV_FONT_MONTSERRAT_18
-    {18, LANG_FONT(18)},
+        {18, LANG_FONT(18)},
 #endif
 #if LV_FONT_MONTSERRAT_20
-    {20, LANG_FONT(20)},
+        {20, LANG_FONT(20)},
 #endif
 #if LV_FONT_MONTSERRAT_22
-    {22, LANG_FONT(22)},
+        {22, LANG_FONT(22)},
 #endif
 #if LV_FONT_MONTSERRAT_24
-    {24, LANG_FONT(24)},
+        {24, LANG_FONT(24)},
 #endif
 #if LV_FONT_MONTSERRAT_26
-    {26, LANG_FONT(26)},
+        {26, LANG_FONT(26)},
 #endif
 #if LV_FONT_MONTSERRAT_28
-    {28, LANG_FONT(28)},
+        {28, LANG_FONT(28)},
 #endif
-  };
+    };
+    for (SizedFont &f : built) {
+      f.font.fallback = &f.cyrillic;
+    }
+    return built;  // moved: the fonts stay where they are
+  }();
+  return fonts;
+}
+
+#ifndef COSMOS
+void load_language_font(const std::string &dir, const std::string &code) {
+  const std::string path = dir + "/" + code + "-";
+  // each file stands behind its own size and the ones up to the next
+  int loaded_size = 0;
+  const lv_font_t *loaded = nullptr;
+  for (SizedFont &f : text_fonts()) {
+    const int size = f.size < 18 ? 14 : f.size < 22 ? 18 : f.size < 26 ? 22 : 26;
+    if (size != loaded_size) {
+      const std::string file = path + std::to_string(size) + ".bin";
+      if (access(file.c_str(), R_OK) != 0) {
+        return;
+      }
+      loaded = lv_font_load(("A:" + file).c_str());  // for as long as this runs
+      loaded_size = size;
+    }
+    if (loaded == nullptr) {
+      return;
+    }
+    f.language = *loaded;
+    f.language.fallback = f.cyrillic.fallback;
+    f.cyrillic.fallback = &f.language;
+  }
+}
+#endif
+
+const lv_font_t *scale_font(int px) {
   const int target = scale_r(px);
-  for (const F &f : fonts) {
+  for (const auto &f : text_fonts()) {
     if (f.size >= target) {
       return &f.font;
     }
   }
-  return &fonts[sizeof(fonts) / sizeof(fonts[0]) - 1].font;
+  return &text_fonts().back().font;
+}
+
+// the next size down, nullptr below the smallest and for fonts of another kind
+static const lv_font_t *smaller_font(const lv_font_t *font) {
+  const lv_font_t *smaller = nullptr;
+  for (const auto &f : text_fonts()) {
+    if (&f.font == font) {
+      return smaller;
+    }
+    smaller = &f.font;
+  }
+  if (font == figure_font()) {
+    return smaller;  // the figures are a size of their own, above all these
+  }
+  return nullptr;
+}
+
+namespace {
+struct FitText {
+  const lv_font_t *base = nullptr;     // what the label asked for
+  const lv_font_t *applied = nullptr;  // what fit_text gave it instead
+  lv_coord_t room = 0;                 // the width that was for
+  bool busy = false;
+};
+
+lv_coord_t text_width(const char *text, const lv_font_t *font, lv_coord_t letter_space) {
+  lv_point_t size;
+  lv_txt_get_size(&size, text, font, letter_space, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  return size.x;
+}
+
+// Runs for every new text, width and font. It must change nothing when nothing
+// did: every change asks LVGL for another layout pass, which sends these again.
+void fit_text_event(lv_event_t *e) {
+  auto *fit = static_cast<FitText *>(lv_event_get_user_data(e));
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_DELETE) {
+    delete fit;
+    return;
+  }
+  auto *label = lv_event_get_target(e);
+  if (fit->busy || (code != LV_EVENT_REFRESH && code != LV_EVENT_SIZE_CHANGED && code != LV_EVENT_STYLE_CHANGED) ||
+      lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) {
+    return;
+  }
+  auto *parent = lv_obj_get_parent(label);
+  // its own width or a share of its row, rather than that of the text
+  const bool own_width = lv_obj_get_style_width(label, LV_PART_MAIN) != LV_SIZE_CONTENT ||
+                         lv_obj_get_style_flex_grow(label, LV_PART_MAIN) != 0;
+  lv_coord_t room = LV_COORD_MAX;
+  if (own_width) {
+    room = lv_obj_get_content_width(label);
+  } else if (parent->w_layout || lv_obj_get_style_width(parent, LV_PART_MAIN) != LV_SIZE_CONTENT) {  // or its grid's
+    room = lv_obj_get_content_width(parent);
+  }
+  const lv_font_t *now = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+  if (room <= 0 || (code != LV_EVENT_REFRESH && room == fit->room && now == fit->applied)) {
+    return;  // not laid out yet, or seen already
+  }
+  fit->busy = true;
+  if (now != fit->applied) {
+    fit->base = now;
+  }
+  fit->room = room;
+  const bool was_cut = lv_label_get_long_mode(label) == LV_LABEL_LONG_DOT;
+  if (was_cut) {
+    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);  // puts the text behind the dots back
+  }
+  const char *text = lv_label_get_text(label);
+  const lv_coord_t space = lv_obj_get_style_text_letter_space(label, LV_PART_MAIN);
+  const lv_font_t *font = fit_font(text, fit->base, room, space);
+  const bool cut = text_width(text, font, space) > room;
+  fit->applied = font;
+  if (font != now) {
+    lv_obj_set_style_text_font(label, font, 0);
+  }
+  if (own_width) {
+    // the line keeps its height, the smaller text in the middle of it
+    const lv_coord_t height = lv_font_get_line_height(fit->base);
+    const lv_coord_t pad = (height - lv_font_get_line_height(font)) / 2;
+    if (lv_obj_get_style_height(label, LV_PART_MAIN) != height) {
+      lv_obj_set_height(label, height);
+    }
+    if (lv_obj_get_style_pad_top(label, LV_PART_MAIN) != pad) {
+      lv_obj_set_style_pad_top(label, pad, 0);
+    }
+  }
+  if (own_width && cut) {
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+  } else if (!was_cut && lv_label_get_long_mode(label) != LV_LABEL_LONG_CLIP) {
+    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+  }
+  fit->busy = false;
+}
+}  // namespace
+
+const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space) {
+  while (text_width(text, font, letter_space) > width) {
+    const lv_font_t *next = smaller_font(font);
+    if (next == nullptr) {
+      break;
+    }
+    font = next;
+  }
+  return font;
+}
+
+void draw_text(lv_draw_ctx_t *ctx, const lv_area_t &area, const std::string &text, const lv_font_t *font,
+                      lv_color_t colour, lv_text_align_t align) {
+  lv_area_t clip;
+  if (text.empty() || !_lv_area_intersect(&clip, ctx->clip_area, &area)) {
+    return;
+  }
+  lv_draw_label_dsc_t dsc;
+  lv_draw_label_dsc_init(&dsc);
+  dsc.font = fit_font(text.c_str(), font, lv_area_get_width(&area));
+  dsc.color = colour;
+  dsc.align = align;
+  dsc.flag = LV_TEXT_FLAG_EXPAND;  // cut at the edge rather than wrapped
+  lv_area_t line = area;
+  line.y1 += (lv_font_get_line_height(font) - lv_font_get_line_height(dsc.font)) / 2;
+  const lv_area_t *before = ctx->clip_area;
+  ctx->clip_area = &clip;
+  lv_draw_label(ctx, &dsc, &line, text.c_str(), NULL);
+  ctx->clip_area = before;
+}
+
+void draw_marker(lv_draw_ctx_t *ctx, lv_coord_t x, lv_coord_t y, int size, const std::string &text,
+                 const lv_font_t *font, lv_color_t colour, bool hollow) {
+  lv_draw_rect_dsc_t dsc;
+  lv_draw_rect_dsc_init(&dsc);
+  dsc.radius = LV_RADIUS_CIRCLE;
+  dsc.bg_color = hollow ? col(SURFACE) : colour;
+  dsc.border_color = colour;
+  dsc.border_width = scale_r(1);
+  const lv_area_t disc = {x, y, (lv_coord_t)(x + size - 1), (lv_coord_t)(y + size - 1)};
+  lv_draw_rect(ctx, &dsc, &disc);
+  const lv_coord_t top = y + (size - lv_font_get_line_height(font)) / 2;
+  draw_text(ctx, {x, top, disc.x2, disc.y2}, text, font, hollow ? colour : text_on(colour), LV_TEXT_ALIGN_CENTER);
+}
+
+void set_drawn_rows(lv_obj_t *table, uint16_t count) {
+  const uint16_t before = lv_table_get_row_cnt(table);
+  lv_table_set_row_cnt(table, count);
+  for (uint16_t row = before; row < count; row++) {
+    lv_table_set_cell_value(table, row, 0, "");
+  }
+}
+
+static std::vector<lv_obj_t *> open_pages;  // the topmost last
+
+static void forget_page(lv_obj_t *page) {
+  open_pages.erase(std::remove(open_pages.begin(), open_pages.end(), page), open_pages.end());
+}
+
+static void page_deleted(lv_event_t *e) {
+  forget_page(lv_event_get_target(e));
+}
+
+void open_page(lv_obj_t *page) {
+  forget_page(page);
+  if (!open_pages.empty()) {
+    lv_obj_add_flag(open_pages.back(), LV_OBJ_FLAG_HIDDEN);
+  }
+  open_pages.push_back(page);
+  lv_obj_remove_event_cb(page, &page_deleted);
+  lv_obj_add_event_cb(page, &page_deleted, LV_EVENT_DELETE, nullptr);
+  lv_obj_clear_flag(page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(page);
+}
+
+void close_page(lv_obj_t *page) {
+  forget_page(page);
+  lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_background(page);
+  if (!open_pages.empty()) {
+    lv_obj_clear_flag(open_pages.back(), LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void fit_text(lv_obj_t *label) {
+  lv_obj_add_event_cb(label, fit_text_event, LV_EVENT_ALL, new FitText);
+  lv_event_send(label, LV_EVENT_REFRESH, nullptr);
 }
 
 int gap() {
@@ -162,7 +449,7 @@ int gap() {
 int border_w() { return 1; }  // a hairline stays a hairline at any size
 
 int radius_sm() { return scale_r(7); }  // buttons, keys, tiles, swatches
-int radius_md() { return scale_r(5); }  // cards, entries, key trays
+int radius_md() { return scale_r(7); }  // cards, entries, key trays
 int radius_lg() { return radius_md(); }  // panels, popout boxes
 
 // a popout sits one gap in from every screen edge and pads its content by a
@@ -180,7 +467,6 @@ Styles &styles() {
     return s;
   }
 
-  // The stock button: the grey LVGL has always used, rounded the same amount.
   // Nothing here says what a press looks like -- LVGL's own theme is this
   // one's parent, so its pressed darkening and disabled greying already reach
   // every button, key and image button, and that is the feedback the UI has
@@ -189,7 +475,7 @@ Styles &styles() {
   lv_style_set_pad_all(&s.btn, 0);
   lv_style_set_shadow_width(&s.btn, 0);
   lv_style_set_radius(&s.btn, radius_sm());
-  lv_style_set_bg_color(&s.btn, col(RAISED));
+  paint(&s.btn, col(RAISED));
   lv_style_set_text_color(&s.btn, col(TEXT));  // LVGL's button style sets its own
   lv_style_set_bg_opa(&s.btn, LV_OPA_COVER);
   // The fill says where the button is; it has no outline.
@@ -198,7 +484,7 @@ Styles &styles() {
 
   lv_style_init(&s.card);
   lv_style_set_radius(&s.card, radius_md());
-  lv_style_set_bg_color(&s.card, col(SURFACE));
+  paint(&s.card, col(SURFACE));
   lv_style_set_bg_opa(&s.card, LV_OPA_COVER);
   lv_style_set_border_width(&s.card, border_w());
   lv_style_set_border_color(&s.card, col(BORDER));
@@ -210,13 +496,20 @@ Styles &styles() {
   // follow the gap, so a roomier theme lifts the label off the edge (the icon
   // gives the room up, see ButtonContainer::fit_icon)
   lv_style_init(&s.tile);
-  // No vertical padding, which is what grumpyscreen's tiles have always had:
-  // the icon is fitted to the room the cell leaves, so a pad here is taken
-  // straight off the icon and the tiles read noticeably smaller than they used
-  // to. The sides stay tight so a seven-tile row fits one-word labels.
+  // The icon is fitted to the room the cell leaves, so the vertical pad only
+  // keeps it off the tile's edge.
   lv_style_set_pad_hor(&s.tile, scale_r(4));
-  lv_style_set_pad_ver(&s.tile, 0);
+  lv_style_set_pad_ver(&s.tile, scale_r(4));
   lv_style_set_pad_row(&s.tile, scale_r(2));
+  lv_style_set_radius(&s.tile, radius_md());
+  lv_style_set_bg_opa(&s.tile, LV_OPA_COVER);
+  paint(&s.tile, col(RAISED));
+
+  lv_style_init(&s.tile_disabled);
+  lv_style_set_bg_opa(&s.tile_disabled, LV_OPA_40);
+
+  lv_style_init(&s.heat);
+  paint(&s.heat, heat_colour());
 
   // A tapped card darkens, like every button: the accent is reserved for what
   // is active, and an active card says so with its border.
@@ -226,21 +519,18 @@ Styles &styles() {
   lv_style_set_color_filter_dsc(&s.card_pressed, &darken);
   lv_style_set_color_filter_opa(&s.card_pressed, 35);
 
-  // A list row (a fan slider, a temperature readout): no box, just a hairline
-  // rule under it, which is what has always separated one row from the next.
+  // A list row (a fan slider, a temperature readout): a card without the
+  // hairline; the page showing between two rows separates them.
   lv_style_init(&s.row_card);
-  lv_style_set_radius(&s.row_card, 0);
-  lv_style_set_bg_color(&s.row_card, col(SURFACE));
+  lv_style_set_radius(&s.row_card, radius_md());
+  paint(&s.row_card, col(SURFACE));
   lv_style_set_bg_opa(&s.row_card, LV_OPA_COVER);
-  lv_style_set_border_width(&s.row_card, border_w());
-  lv_style_set_border_color(&s.row_card, col(BORDER));
-  lv_style_set_border_side(&s.row_card, LV_BORDER_SIDE_BOTTOM);
+  lv_style_set_border_width(&s.row_card, 0);
   lv_style_set_pad_all(&s.row_card, gap());
   lv_style_set_pad_row(&s.row_card, 0);
 
-  // A panel is a group, not a box: the page colour and no outline of its own,
-  // so a screen full of them reads as one surface. What gets outlined is the
-  // set of controls inside it (a key tray, an entry), never the grouping.
+  // A panel is a group of controls on one card. Flat, so the gradients on the
+  // controls inside it are what stands out.
   lv_style_init(&s.panel);
   lv_style_set_radius(&s.panel, radius_lg());
   lv_style_set_bg_color(&s.panel, col(SURFACE));
@@ -297,6 +587,7 @@ Styles &styles() {
   lv_style_set_pad_all(&s.swatch, 0);
   lv_style_set_border_width(&s.swatch, border_w());
   lv_style_set_border_color(&s.swatch, col(BORDER_DIM));
+  lv_style_set_bg_grad_dir(&s.swatch, LV_GRAD_DIR_NONE);  // a swatch shows its colour as it is
 
   lv_style_init(&s.list_scrollbar);
   lv_style_set_width(&s.list_scrollbar, scale_w(6));
@@ -322,7 +613,7 @@ Styles &styles() {
   lv_style_init(&s.icon_cooldown);
   lv_style_set_img_recolor_opa(&s.icon_cooldown, LV_OPA_COVER);
   // A pale ice blue keeps cooldown distinct from the stronger pressed accent.
-  lv_style_set_img_recolor(&s.icon_cooldown, lv_color_hex(0xB3E5FC));
+  lv_style_set_img_recolor(&s.icon_cooldown, lv_color_hex(is_light() ? 0x1B6E99 : 0xB3E5FC));
 
   lv_style_init(&s.icon_pressed);
   lv_style_set_img_recolor_opa(&s.icon_pressed, LV_OPA_COVER);
@@ -339,7 +630,7 @@ Styles &styles() {
   lv_style_set_text_color(&s.text_btn, col(TEXT));
 
   lv_style_init(&s.text_btn_pressed);
-  lv_style_set_bg_color(&s.text_btn_pressed, theme_primary());
+  paint(&s.text_btn_pressed, theme_primary());
   lv_style_set_bg_opa(&s.text_btn_pressed, LV_OPA_COVER);
   lv_style_set_text_color(&s.text_btn_pressed, col(ON_PRIMARY));
 
@@ -354,21 +645,20 @@ Styles &styles() {
   lv_style_set_pad_all(&s.key_body, 0);
   lv_style_set_pad_gap(&s.key_body, scale_r(4));
 
-  // A set of choices gets exactly one box: the tray is it, a hairline round the
-  // set, never round each key. The tray also holds the keys off the edge of the
-  // group, so it is what decides how big a key is.
+  // A set of choices gets exactly one box: the tray is it, sunk to the page's
+  // colour. It also holds the keys off the edge of the group, so it is what
+  // decides how big a key is.
   lv_style_init(&s.key_tray);
   lv_style_set_bg_opa(&s.key_tray, LV_OPA_COVER);
-  lv_style_set_bg_color(&s.key_tray, col(SURFACE));
+  lv_style_set_bg_color(&s.key_tray, col(BG));
   lv_style_set_radius(&s.key_tray, radius_md());
-  lv_style_set_border_width(&s.key_tray, border_w());
-  lv_style_set_border_color(&s.key_tray, col(BORDER));
+  lv_style_set_border_width(&s.key_tray, 0);
   lv_style_set_pad_all(&s.key_tray, scale_r(4));
   lv_style_set_pad_gap(&s.key_tray, scale_r(4));
 
   lv_style_init(&s.key);
   lv_style_set_radius(&s.key, radius_sm());
-  lv_style_set_bg_color(&s.key, col(RAISED));
+  paint(&s.key, col(RAISED));
   lv_style_set_bg_opa(&s.key, LV_OPA_COVER);
   lv_style_set_border_width(&s.key, 0);
   lv_style_set_text_color(&s.key, col(TEXT));
@@ -376,7 +666,7 @@ Styles &styles() {
   // Keyboards and button matrices use the same immediate feedback as text
   // buttons: the key under a finger becomes the accent rather than dark grey.
   lv_style_init(&s.key_pressed);
-  lv_style_set_bg_color(&s.key_pressed, theme_primary());
+  paint(&s.key_pressed, theme_primary());
   lv_style_set_bg_opa(&s.key_pressed, LV_OPA_COVER);
   lv_style_set_text_color(&s.key_pressed, col(ON_PRIMARY));
 
@@ -389,13 +679,13 @@ Styles &styles() {
   // A keyboard's checked keys are its control keys (backspace, OK, mode, shift):
   // the same key as the rest, not LVGL's checked grey.
   lv_style_init(&s.key_ctrl);
-  lv_style_set_bg_color(&s.key_ctrl, col(RAISED));
+  paint(&s.key_ctrl, col(RAISED));
   lv_style_set_bg_opa(&s.key_ctrl, LV_OPA_COVER);
   lv_style_set_text_color(&s.key_ctrl, col(TEXT));
 
   // the chosen key, and only it, wears the accent
   lv_style_init(&s.key_checked);
-  lv_style_set_bg_color(&s.key_checked, theme_primary());
+  paint(&s.key_checked, theme_primary());
   lv_style_set_text_color(&s.key_checked, col(ON_PRIMARY));
 
   // an entry is a card-shaped box with the same hairline round it as always
@@ -416,13 +706,11 @@ Styles &styles() {
   lv_style_init(&s.input_placeholder);
   lv_style_set_text_color(&s.input_placeholder, col(TEXT_DIM));
 
-  // a list is square-cornered and outlined, so its cells meet the edge
+  // a list is a stack of rows with the page showing between them
   lv_style_init(&s.table);
   lv_style_set_radius(&s.table, 0);
-  lv_style_set_bg_color(&s.table, col(SURFACE));
-  lv_style_set_bg_opa(&s.table, LV_OPA_COVER);
-  lv_style_set_border_width(&s.table, border_w());
-  lv_style_set_border_color(&s.table, col(BORDER));
+  lv_style_set_bg_opa(&s.table, LV_OPA_TRANSP);
+  lv_style_set_border_width(&s.table, 0);
   lv_style_set_pad_all(&s.table, 0);
 
   lv_style_init(&s.track);
@@ -472,7 +760,9 @@ Styles &styles() {
   lv_style_set_pad_hor(&s.table_cell, gap());
   lv_style_set_bg_color(&s.table_cell, col(SURFACE));
   lv_style_set_bg_opa(&s.table_cell, LV_OPA_COVER);
-  lv_style_set_border_color(&s.table_cell, col(BORDER));
+  lv_style_set_border_color(&s.table_cell, col(BG));
+  lv_style_set_border_side(&s.table_cell, LV_BORDER_SIDE_BOTTOM);
+  lv_style_set_border_width(&s.table_cell, scale_r(3));
   lv_style_set_text_color(&s.table_cell, col(TEXT));
 
   ready = true;
@@ -557,6 +847,7 @@ void manage_scroll(lv_obj_t *scrollee) {
 }
 
 void refresh_scroll(lv_obj_t *scrollee) {
+  lv_obj_update_layout(scrollee);  // rows just added are not in their places yet
   const bool overflows = lv_obj_get_scroll_top(scrollee) > 0 || lv_obj_get_scroll_bottom(scrollee) > 0;
   if (overflows) {
     lv_obj_add_flag(scrollee, LV_OBJ_FLAG_SCROLLABLE);
@@ -569,6 +860,7 @@ void refresh_scroll(lv_obj_t *scrollee) {
 lv_obj_t *create_screen(lv_obj_t *parent) {
   lv_obj_t *scr = lv_obj_create(parent != NULL ? parent : lv_scr_act());
   lv_obj_add_style(scr, &styles().screen, 0);
+  Background::add_page(scr);
   lv_obj_set_size(scr, LV_PCT(100), LV_PCT(100));
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   return scr;
@@ -576,11 +868,45 @@ lv_obj_t *create_screen(lv_obj_t *parent) {
 
 void style_embedded_tabview(lv_obj_t *tabview) {
   lv_obj_t *tab_btns = lv_tabview_get_tab_btns(tabview);
-  lv_obj_set_style_radius(tab_btns, 0, LV_PART_ITEMS);
-  lv_obj_set_style_pad_all(tab_btns, 0, 0);
+  lv_obj_set_style_bg_opa(tabview, LV_OPA_TRANSP, 0);  // the page's own colour shows
+  // plain names on the bar, the open one on an accent tile like the sidebar's
+  lv_obj_set_style_radius(tab_btns, radius_md(), LV_PART_ITEMS);
+  lv_obj_set_style_pad_all(tab_btns, scale_r(3), 0);
+  lv_obj_set_style_pad_column(tab_btns, scale_r(3), 0);
   lv_obj_set_style_bg_opa(tab_btns, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(tab_btns, col(SURFACE), 0);
   lv_obj_set_style_border_width(tab_btns, 0, 0);
+  lv_obj_set_style_bg_opa(tab_btns, LV_OPA_TRANSP, LV_PART_ITEMS);
+  for (const lv_state_t state : {LV_STATE_CHECKED, LV_STATE_PRESSED}) {
+    lv_obj_set_style_bg_opa(tab_btns, LV_OPA_COVER, LV_PART_ITEMS | state);
+    paint(tab_btns, theme_primary(), LV_PART_ITEMS | state);
+    lv_obj_set_style_text_color(tab_btns, col(ON_PRIMARY), LV_PART_ITEMS | state);
+    lv_obj_set_style_border_width(tab_btns, 0, LV_PART_ITEMS | state);
+  }
+}
+
+void style_subpage(lv_obj_t *page, lv_obj_t *body) {
+  lv_obj_set_style_pad_all(page, 0, 0);
+  lv_obj_set_style_pad_row(page, 0, 0);
+  lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_width(body, LV_PCT(100));
+  lv_obj_set_flex_grow(body, 1);
+  lv_obj_set_style_pad_all(body, gap(), 0);
+}
+
+void leave_grid(lv_obj_t *obj) {
+  obj->w_layout = 0;
+  obj->h_layout = 0;
+}
+
+lv_color_t text_on(lv_color_t colour) {
+  return lv_color_brightness(colour) > 140 ? lv_color_black() : lv_color_white();
+}
+
+void style_progress(lv_obj_t *bar) {
+  lv_obj_set_style_bg_color(bar, col(RAISED), 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+  paint(bar, col(SUCCESS), LV_PART_INDICATOR);
 }
 
 void set_loading_spinner(lv_obj_t *parent, lv_obj_t *&spinner, bool loading) {
@@ -607,6 +933,12 @@ lv_obj_t *create_text_btn(lv_obj_t *parent, const char *text, lv_event_cb_t cb, 
   lv_obj_t *lbl = lv_label_create(btn);
   lv_label_set_text(lbl, text);
   lv_obj_center(lbl);
+  fit_text(lbl);
+  lv_obj_add_event_cb(btn, [](lv_event_t *e) {
+    if (lv_obj_get_child_cnt(lv_event_get_target(e)) > 0) {
+      lv_event_send(lv_obj_get_child(lv_event_get_target(e), 0), LV_EVENT_REFRESH, nullptr);
+    }
+  }, LV_EVENT_SIZE_CHANGED, nullptr);
   if (cb != NULL) {
     lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, user_data);
   }
@@ -626,7 +958,7 @@ void set_action_btn(lv_obj_t *btn, bool enabled, lv_color_t enabled_colour) {
   lv_obj_t *label = lv_obj_get_child_cnt(btn) > 0 ? lv_obj_get_child(btn, 0) : NULL;
   if (enabled) {
     lv_obj_clear_state(btn, LV_STATE_DISABLED);
-    lv_obj_set_style_bg_color(btn, enabled_colour, 0);
+    paint(btn, enabled_colour);
     if (label) {
       lv_obj_set_style_text_color(label, col(TEXT), 0);
     }
@@ -634,7 +966,7 @@ void set_action_btn(lv_obj_t *btn, bool enabled, lv_color_t enabled_colour) {
     // grey text on the plain button grey: reads as off, unlike TEXT which
     // would make it identical to a live flat button
     lv_obj_add_state(btn, LV_STATE_DISABLED);
-    lv_obj_set_style_bg_color(btn, col(RAISED), 0);
+    paint(btn, col(RAISED));
     if (label) {
       lv_obj_set_style_text_color(label, col(DISABLED), 0);
     }

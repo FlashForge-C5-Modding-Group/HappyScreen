@@ -52,6 +52,7 @@ ButtonContainer::ButtonContainer(lv_obj_t *parent,
 
   lv_label_set_text(label, text);
   lv_obj_set_width(label, LV_PCT(100));
+  fit_text(label);
   lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_text_color(label, col(DISABLED), LV_STATE_DISABLED);
 
@@ -68,18 +69,89 @@ lv_obj_t *ButtonContainer::get_container() {
   return btn_cont;
 }
 
-// An icon-and-label action: no box of its own, the icon turning the accent
-// colour under a finger is the whole feedback, which is how every tile in
-// grumpyscreen has always looked.
+// An icon-and-label action on its own raised tile. Under a finger the tile
+// darkens and the icon takes the accent colour.
 void ButtonContainer::use_plain() {
   lv_obj_add_style(btn_cont, &styles().tile, 0);
+  lv_obj_add_style(btn_cont, &styles().card_pressed, LV_STATE_PRESSED);
+  lv_obj_add_style(btn_cont, &styles().tile_disabled, LV_STATE_DISABLED);
+  use_bare();
+}
 
+void ButtonContainer::use_widget(lv_color_t colour) {
+  lv_obj_add_style(btn_cont, &styles().tile, 0);
+  lv_obj_add_style(btn_cont, &styles().card_pressed, LV_STATE_PRESSED);
+  lv_obj_add_style(btn_cont, &styles().tile_disabled, LV_STATE_DISABLED);
+  lv_obj_set_style_pad_all(btn_cont, gap() + gap() / 2, 0);
+  tint(colour);
+  lv_obj_set_style_text_font(label, scale_font(14), 0);
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, 0);
+  value = lv_label_create(btn_cont);
+  lv_label_set_text(value, "");
+  lv_obj_set_style_text_font(value, scale_font(18), 0);
+  lv_obj_set_style_text_color(value, col(ON_PRIMARY), 0);
+  lv_obj_set_width(value, LV_PCT(56));  // clear of the icon
+  fit_text(value);
+  lv_obj_align(value, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  fit_img(btn, scale_r(40), scale_r(40));
+  lv_obj_align(btn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+void ButtonContainer::set_value(const char *text) {
+  set_label_if_changed(value, text);
+}
+
+void ButtonContainer::use_header(const char *title) {
+  lv_obj_add_style(btn_cont, &styles().card_pressed, LV_STATE_PRESSED);
+  lv_obj_set_size(btn_cont, LV_PCT(100), scale_r(34));
+  lv_obj_set_style_bg_color(btn_cont, col(SURFACE), 0);
+  lv_obj_set_style_bg_opa(btn_cont, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(btn_cont, 0, 0);
+  lv_obj_set_style_pad_hor(btn_cont, 2 * gap(), 0);
+  lv_obj_set_style_pad_column(btn_cont, 2 * gap(), 0);
+  lv_obj_set_flex_flow(btn_cont, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(btn_cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_align(btn, LV_ALIGN_DEFAULT);
+  lv_obj_set_align(label, LV_ALIGN_DEFAULT);
+  lv_img_set_src(btn, LV_SYMBOL_LEFT);
+  lv_obj_set_style_text_font(btn, scale_font(16), 0);
+  lv_label_set_text(label, title);
+  lv_obj_set_flex_grow(label, 1);
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_style_text_font(label, scale_font(16), 0);
+}
+
+void ButtonContainer::use_line() {
+  lv_obj_add_style(btn_cont, &styles().tile, 0);
+  lv_obj_add_style(btn_cont, &styles().card_pressed, LV_STATE_PRESSED);
+  lv_obj_add_style(btn_cont, &styles().tile_disabled, LV_STATE_DISABLED);
+  lv_obj_set_style_pad_hor(btn_cont, 2 * gap(), 0);
+  lv_obj_set_style_pad_column(btn_cont, 2 * gap(), 0);
+  lv_obj_set_flex_flow(btn_cont, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(btn_cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_align(btn, LV_ALIGN_DEFAULT);
+  lv_obj_set_align(label, LV_ALIGN_DEFAULT);
+  fit_img(btn, scale_r(26), scale_r(26));
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_flex_grow(label, 1);
+}
+
+void ButtonContainer::use_bare() {
   // No size is set: a grid cell with LV_GRID_ALIGN_STRETCH sizes the tile, a
   // floating tile keeps its natural size, and fit_icon() adapts the icon.
   stack();
   lv_obj_add_event_cb(btn_cont, [](lv_event_t *e) {
     static_cast<ButtonContainer *>(lv_event_get_user_data(e))->fit_icon();
   }, LV_EVENT_SIZE_CHANGED, this);
+}
+
+void ButtonContainer::tint(lv_color_t colour) {
+  paint(btn_cont, colour);
+  for (const lv_state_t state : {LV_STATE_DEFAULT, LV_STATE_PRESSED}) {
+    lv_obj_set_style_img_recolor(btn, col(ON_PRIMARY), state);
+  }
+  lv_obj_set_style_text_color(label, col(ON_PRIMARY), 0);
 }
 
 void ButtonContainer::stack() {

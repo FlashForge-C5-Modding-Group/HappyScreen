@@ -29,7 +29,8 @@ static void hal_init(lv_color_t p, lv_color_t s);
 
 using namespace hv;
 
-#define DISP_BUF_SIZE (128 * 1024)
+// an eighth of an 800x480 screen: more only takes memory
+#define DISP_BUF_SIZE (48 * 1024)
 
 #ifdef GUPPY_SDL
 static int sdl_window_event_watch(void *userdata, SDL_Event *event) {
@@ -81,7 +82,11 @@ int main(void) {
     }
 
 #ifndef COSMOS
-    const std::string language = conf->get<std::string>("/ui/language", "en");
+    std::string language = conf->get<std::string>("/ui/language", "auto");
+    if (language == "auto") {
+        // the web interface's, as it was last time; asked again once connected
+        language = conf->get<std::string>("/ui/web_language", "en");
+    }
     if (!I18n::load(I18n::default_dir(), language)) {
         LOG_ERROR("Failed to load language {}, using English", language);
     }

@@ -3,7 +3,6 @@
 #include "config.h"
 #include "state.h"
 #include "logger.h"
-#include "platform.h"
 
 #include <cmath>
 #include <time.h>
@@ -149,6 +148,41 @@ namespace KUtils {
     os << p.tm_sec << "s";
     
     return os.str();
+  }
+
+  std::string clock_text(int64_t local, bool hours_24) {
+    const int minutes = static_cast<int>((local / 60) % (24 * 60));
+    const int hour = minutes / 60;
+    if (hours_24) {
+      return fmt::format("{}:{:02}", hour, minutes % 60);
+    }
+    return fmt::format("{}:{:02} {}", hour % 12 == 0 ? 12 : hour % 12, minutes % 60, hour < 12 ? "am" : "pm");
+  }
+
+  std::string finish_text(int64_t local_now, int64_t local_end, bool hours_24) {
+    const int64_t days = local_end / 86400 - local_now / 86400;
+    return clock_text(local_end, hours_24) + (days > 0 ? fmt::format(" +{}d", days) : "");
+  }
+
+  const char *holiday_greeting(int month, int day) {
+    if (month == 12 && day >= 24 && day <= 26) {
+      return "Merry Christmas!";
+    }
+    if ((month == 12 && day == 31) || (month == 1 && day == 1)) {
+      return "Happy New Year!";
+    }
+    static constexpr struct {
+      int month;
+      int day;
+      const char *text;
+    } DAYS[] = {{2, 14, "Happy Valentine's Day!"}, {3, 14, "Happy Pi Day!"}, {4, 1, "Out of filament. Just kidding!"},
+                {5, 4, "May the 4th be with you!"}, {10, 31, "Happy Halloween!"}};
+    for (const auto &special : DAYS) {
+      if (month == special.month && day == special.day) {
+        return special.text;
+      }
+    }
+    return nullptr;
   }
 
   size_t bytes_to_mb(size_t s) {

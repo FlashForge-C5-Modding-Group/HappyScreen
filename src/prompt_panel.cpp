@@ -49,7 +49,7 @@ static void colour_prompt_btn(lv_obj_t *btn, const std::string &type) {
   else {
     return;
   }
-  lv_obj_set_style_bg_color(btn, c, 0);
+  paint(btn, c, 0);
   lv_obj_set_style_text_color(btn, col(ON_PRIMARY), 0);
 }
 
@@ -271,7 +271,7 @@ void PromptPanel::update_manual_probe(json &mp) {
       lv_obj_t *btn = add_button(steps, step, "", "none");
       lv_obj_remove_event_cb(btn, _handle_callback);
       lv_obj_add_event_cb(btn, _handle_step, LV_EVENT_CLICKED, this);
-      lv_obj_set_style_bg_color(btn, theme_primary(), LV_STATE_CHECKED);
+      paint(btn, theme_primary(), LV_STATE_CHECKED);
       lv_obj_set_style_text_color(btn, col(ON_PRIMARY), LV_STATE_CHECKED);
       if (probe_step == step) {
         lv_obj_add_state(btn, LV_STATE_CHECKED);
@@ -303,8 +303,7 @@ void PromptPanel::fit_manual_probe(lv_obj_t *table) {
   if (overflow <= 0) {
     return;
   }
-  // Android's fonts keep scaling beyond the printer fonts' 28px limit. Fit
-  // the control rows below the Z readout before resorting to scrolling.
+  // Fit the control rows below the Z readout before resorting to scrolling.
   const int rows = lv_obj_get_child_cnt(table) - 1;
   const int height = std::max(scale_r(32), touch_h() - (overflow + rows - 1) / rows);
   for (uint32_t i = 1; i < lv_obj_get_child_cnt(table); ++i) {
