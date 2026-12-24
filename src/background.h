@@ -32,6 +32,8 @@ const char *shown();  // the name of the one drawn, never that of the first
 void set_printing(bool printing);
 void set_pause_in_print(bool pause);
 void set_asleep(bool asleep);
+// another style for as long as the screensaver is up, nullptr for the usual one
+void set_screensaver(const char *name);
 bool moving();
 // draws it on this page's own background
 void add_page(lv_obj_t *page);

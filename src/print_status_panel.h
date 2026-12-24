@@ -27,6 +27,8 @@ class PrintStatusPanel : public NotifyConsumer {
   void background();
   lv_obj_t *get_container() { return status_cont; }
   bool is_foreground() const;
+  // "Done at 14:35", what is left without a clock, or "" when that is unknown
+  std::string finish_text(bool or_left);
   // it went away by itself: Back, or the print stopped
   std::function<void()> closed;
 

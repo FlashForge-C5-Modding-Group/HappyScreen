@@ -14,6 +14,7 @@ It starts joined to "HomeNet". Every secured network's password is
 wpa_supplicant, a passphrase outside 8-63 characters is refused at
 SET_NETWORK, and the open "Cafe Free WiFi" only matches a network configured
 with key_mgmt NONE. "Neighbour" connects, then drops after a few seconds.
+"Basement" hides its name.
 
     --fail wrong-key|assoc-reject|not-found   every connect attempt fails that way
     --scan-mode no-results  SCAN returns OK but never emits results or errors
@@ -41,6 +42,7 @@ FAIL_EVENTS = {
 }
 OPEN_SSID = "Cafe Free WiFi"
 FLAKY_SSID = "Neighbour"
+HIDDEN_SSID = "Basement"  # scanned without its name; joined only with scan_ssid
 
 # ssid, signal (dBm); the first one is the network we start connected to
 ACCESS_POINTS = [("HomeNet", -42), ("Workshop_5G", -55), ("PrinterFarm", -63),
@@ -109,7 +111,8 @@ def connect(nid):
             send_event("<3>" + text % {"id": nid, "ssid": ssid_text(ssid), "bssid": bssid(ssid)})
         return
     is_open = ssid == OPEN_SSID
-    if is_open != (net.get("key_mgmt") == "NONE") or ssid not in [a for a, _s in ACCESS_POINTS]:
+    there = [a for a, _s in ACCESS_POINTS] + [HIDDEN_SSID] * (net.get("scan_ssid") == "1")
+    if is_open != (net.get("key_mgmt") == "NONE") or ssid not in there:
         # no scanned BSS matches this network's ssid + key management
         net["current"] = False
         send_event("<3>CTRL-EVENT-NETWORK-NOT-FOUND")
@@ -136,6 +139,7 @@ def scan_results():
         flags = "[ESS]" if ssid == OPEN_SSID else "[WPA2-PSK-CCMP][ESS]"
         freq = 5180 if "5G" in ssid else 2412
         rows.append("%s\t%d\t%d\t%s\t%s" % (bssid(ssid), freq, signal + drift, flags, ssid_text(ssid)))
+    rows.append("00:11:22:33:44:ff\t2412\t-50\t[WPA2-PSK-CCMP][ESS]\t" + r"\x00" * len(HIDDEN_SSID))
     return "\n".join(rows) + "\n"
 
 
@@ -195,8 +199,8 @@ def handle(cmd, addr):
             if not 1 <= len(ssid.encode("utf-8", errors="surrogateescape")) <= 32:
                 return "FAIL"
             networks[nid]["ssid"] = ssid
-        elif field == "key_mgmt":
-            networks[nid]["key_mgmt"] = raw
+        elif field in ("key_mgmt", "scan_ssid"):
+            networks[nid][field] = raw
         return "OK"
     if words[0] in ("SELECT_NETWORK", "ENABLE_NETWORK", "DISABLE_NETWORK", "REMOVE_NETWORK") and len(words) == 2:
         nid = int(words[1]) if words[1].isdigit() else -1

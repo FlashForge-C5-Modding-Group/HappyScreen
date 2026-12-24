@@ -23,6 +23,7 @@
 #include "macro_panel.h"
 #include "macro_editor.h"
 #include "dryer_panel.h"
+#include "screensaver.h"
 #include "lvgl/lvgl.h"
 
 #include <ctime>
@@ -52,6 +53,8 @@ class MainPanel : public NotifyConsumer {
   void append_console_output(const std::string &text);
   // what the printer is called in Fluidd or Mainsail, or on the network
   void follow_printer_name();
+  bool printing() const { return print_percent >= 0; }  // or paused
+  Screensaver::Info screensaver_info();
   void open_console_page() { open_console(); }
   // the sidebar's buttons as [ui] sidebar has them
   void order_tabs();
@@ -128,7 +131,10 @@ class MainPanel : public NotifyConsumer {
   void create_temperatures();
   void create_control();
   void update_status_bar();
+  void update_dots();
   void update_clock();
+  static std::string wifi_ip();     // "" for none
+  static std::string clock_text();  // "" for no clock
   void edit_home();
   void reset_home();
   void open_move();

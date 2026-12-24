@@ -69,6 +69,18 @@ std::string ssid_label(const std::string &encoded) {
   return text;
 }
 
+// typed text the way WPA escapes a name
+std::string ssid_encode(const std::string &text) {
+  std::string encoded;
+  for (const unsigned char c : text) {
+    if (c == '"' || c == '\\') {
+      encoded += '\\';
+    }
+    encoded += c >= 0x20 && c <= 0x7E ? std::string(1, static_cast<char>(c)) : fmt::format("\\x{:02x}", c);
+  }
+  return encoded;
+}
+
 std::string ssid_hex(const std::string &encoded) {
   std::string hex;
   for (unsigned char byte : ssid_bytes(encoded)) {
@@ -78,6 +90,16 @@ std::string ssid_hex(const std::string &encoded) {
 }
 
 }  // namespace
+
+// A hidden network has no name, or as many zero bytes as its name is long.
+static bool is_hidden(const std::string &encoded) {
+  static const std::string ZERO = "\\x00";
+  size_t at = 0;
+  while (encoded.compare(at, ZERO.size(), ZERO) == 0) {
+    at += ZERO.size();
+  }
+  return at == encoded.size();
+}
 
 // a name in its own size, smaller when it is long; a name beyond ASCII keeps
 // the one size that has the letters
@@ -193,6 +215,10 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_label_set_text(title, "Networks");
   lv_obj_set_flex_grow(title, 1);
   lv_obj_add_style(title, &Theme::styles().dim_label, 0);
+  auto *add = Theme::create_text_btn(heading, LV_SYMBOL_PLUS, [](lv_event_t *e) {
+    static_cast<WifiPanel *>(lv_event_get_user_data(e))->add_network();
+  }, this);
+  lv_obj_set_size(add, Theme::scale_r(44), LV_PCT(100));
   auto *rescan = Theme::create_text_btn(heading, LV_SYMBOL_REFRESH, [](lv_event_t *e) {
     static_cast<WifiPanel *>(lv_event_get_user_data(e))->foreground();
   }, this);
@@ -498,6 +524,10 @@ void WifiPanel::fail_attempt(const char *message) {
   restart_wifi_after_connect = false;
   restart_wifi_from_network.clear();
   failures[selected_network] = message;
+  if (std::none_of(networks.begin(), networks.end(), [this](const Network &n) { return n.ssid == selected_network; })) {
+    // no row of its own to say it on
+    create_simple_dialog(lv_layer_top(), ssid_label(selected_network).c_str(), message, true, true);
+  }
   // selecting a network turned the others off, the one in use before included
   wpa_event.send_command("ENABLE_NETWORK all");
   refresh();
@@ -617,7 +647,7 @@ void WifiPanel::handle_wpa_event(const std::string &event) {
     std::string line;
     while (std::getline(lines, line)) {
       const auto parts = KUtils::split(line, '\t');
-      if (line.rfind("bss", 0) == 0 || parts.size() != 5) {
+      if (line.rfind("bss", 0) == 0 || parts.size() != 5 || is_hidden(parts[4])) {
         continue;
       }
       const int signal = std::atoi(parts[2].c_str());
@@ -766,10 +796,16 @@ void WifiPanel::handle_kb_input(lv_event_t *e) {
 void WifiPanel::update_password_submit_state() {
   const char *password = lv_textarea_get_text(password_input);
   const size_t password_length = password == nullptr ? 0 : std::strlen(password);
+  if (entering_name) {
+    set_submit_enabled(password_length > 0);
+    return;
+  }
   // An empty field means the user is dismissing the dialog. Once they begin
   // entering a password, require a valid WPA passphrase before allowing submit.
-  const bool enabled = password_length == 0 || password_length >= 8;
+  set_submit_enabled(password_length == 0 || password_length >= 8);
+}
 
+void WifiPanel::set_submit_enabled(bool enabled) {
   const char **map = lv_btnmatrix_get_map(kb);
   uint16_t btn_id = 0;
   for (uint16_t map_id = 0; map[map_id][0] != '\0'; ++map_id) {
@@ -832,6 +868,8 @@ bool WifiPanel::connect(const char *password) {
     // Hex preserves the SSID's exact bytes; quoted strings do not decode WPA's
     // escapes and fmt's debug quoting would double literal backslashes.
     return command_ok(fmt::format("SET_NETWORK {} ssid {}", pending_network_id, ssid_hex(selected_network))) &&
+           (typed_network != selected_network ||
+            command_ok(fmt::format("SET_NETWORK {} scan_ssid 1", pending_network_id))) &&
            command_ok(password == nullptr
                           ? fmt::format("SET_NETWORK {} key_mgmt NONE", pending_network_id)
                           : fmt::format("SET_NETWORK {} psk {:?}", pending_network_id, password)) &&
@@ -844,11 +882,38 @@ bool WifiPanel::connect(const char *password) {
   }
 }
 
+void WifiPanel::add_network() {
+  selected_network.clear();
+  show_password_dialog();
+  entering_password = false;
+  entering_name = true;
+  lv_label_set_text(credential_title, "Add a network");
+  lv_label_set_text(credential_status, "Enter the network name");
+  lv_textarea_set_password_mode(password_input, false);
+  lv_textarea_set_placeholder_text(password_input, "Network name");
+  lv_textarea_set_max_length(password_input, 32);  // as long as a name can be
+  lv_obj_add_flag(password_visibility_btn, LV_OBJ_FLAG_HIDDEN);
+  update_password_submit_state();
+}
+
+void WifiPanel::submit_name(const std::string &name) {
+  const std::string ssid = ssid_encode(name);
+  hide_password_dialog();
+  typed_network = ssid;
+  choose(ssid);
+}
+
 void WifiPanel::show_password_dialog() {
   entering_password = true;
+  entering_name = false;
+  lv_textarea_set_placeholder_text(password_input, "Password");
+  lv_textarea_set_max_length(password_input, 0);
+  lv_obj_clear_flag(password_visibility_btn, LV_OBJ_FLAG_HIDDEN);
   credential_connecting = false;
   lv_label_set_text(credential_title, fmt::format(I18n::tr("Connect to {}"), ssid_label(selected_network)).c_str());
-  lv_label_set_text(credential_status, "Enter the network password");
+  lv_label_set_text(credential_status, typed_network == selected_network && !typed_network.empty()
+                                           ? "Enter the password, or leave it empty if there is none"
+                                           : "Enter the network password");
   lv_obj_set_style_text_color(credential_status, Theme::col(Theme::TEXT_DIM), 0);
   lv_textarea_set_text(password_input, "");
   lv_textarea_set_password_mode(password_input, true);
@@ -862,6 +927,7 @@ void WifiPanel::show_password_dialog() {
 
 void WifiPanel::hide_password_dialog() {
   entering_password = false;
+  entering_name = false;
   credential_connecting = false;
   lv_textarea_set_text(password_input, "");
   lv_obj_add_flag(credential_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -874,8 +940,22 @@ void WifiPanel::submit_password() {
   }
   const char *password = lv_textarea_get_text(password_input);
   const size_t password_length = password == nullptr ? 0 : std::strlen(password);
+  if (entering_name) {
+    if (password_length > 0) {
+      submit_name(password);
+    }
+    return;
+  }
   if (password_length == 0) {
-    cancel_password_dialog();
+    if (selected_network != typed_network) {
+      cancel_password_dialog();
+      return;
+    }
+    hide_password_dialog();
+    start_attempt();
+    if (!connect(nullptr)) {
+      fail_attempt("Could not connect");
+    }
     return;
   }
   if (password_length < 8) {

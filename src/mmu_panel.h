@@ -122,6 +122,7 @@ class MmuPanel : public NotifyConsumer {
     lv_obj_t *title;
     lv_obj_t *spool;
     lv_obj_t *material;
+    lv_obj_t *vendor;    // NULL while no slot has one
     lv_obj_t *left;      // a bar of what remains
     lv_obj_t *left_text;
   };
@@ -163,6 +164,7 @@ class MmuPanel : public NotifyConsumer {
   lv_obj_t *nav_label;
   std::vector<Card> visible_cards;
   size_t current_page;
+  bool built_vendors = false;
   size_t built_page_count; // card count the current grid was built for
 
   // Full-Screen Native Spool Edit Panel (attached to lv_scr_act())
@@ -182,6 +184,7 @@ class MmuPanel : public NotifyConsumer {
   std::unique_ptr<ButtonContainer> edit_backup_btn;  // infinite spool assignment
   std::unique_ptr<ButtonContainer> edit_back_btn;
   std::vector<std::string> materials;  // /mmu/materials
+  std::vector<std::string> vendors;    // /mmu/vendors
   void open_setup(int idx, bool inserted);
 
   // Tool picker popout: which T(n) prints from the edited slot

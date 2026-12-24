@@ -45,6 +45,7 @@ def make_lane(name, index, tool, material, color, prep, load, weight):
             "buffer": "", "buffer_status": "", "lane": index, "map": [tool] if tool else [],
             "current_map": tool or "", "load": load, "prep": prep, "tool_loaded": False,
             "loaded_to_hub": False, "material": material, "spool_id": None, "color": color,
+            "spool_vendor": "", "filament_id": "", "filament_name": "",
             "weight": weight, "initial_weight": 1000, "extruder_temp": None, "bed_temp": None,
             "runout_lane": None,
             "filament_status": "Ready" if (prep and load) else "Not Ready",
@@ -80,6 +81,9 @@ def build_creator5(afc, ace):
         lane.update(unit=unit, extruder=extruder, tool_loaded=filled and unit == "Tools",
                     hub="direct" if unit == "Tools" else "ACE_1_hub" + name[-1])
         STATE[lane_key(name)] = lane
+    for name, vendor in (("extruder1", "Polymaker"), ("lane3", "Bambu Lab")):
+        if lane_key(name) in STATE:
+            STATE[lane_key(name)]["spool_vendor"] = vendor
 
 
 def afc_insert(name, filled):
@@ -374,6 +378,10 @@ async def handle_afc(cmd):
     elif cmd.name == "SET_MATERIAL":
         lane = STATE[lane_key(cmd.get("LANE"))]
         lane["material"] = p.get("MATERIAL", "")
+        mark(lane_key(lane["name"]))
+    elif cmd.name == "SET_FILAMENT_INFO":
+        lane = STATE[lane_key(cmd.get("LANE"))]
+        lane["spool_vendor"] = p.get("VENDOR", lane["spool_vendor"])
         mark(lane_key(lane["name"]))
     elif cmd.name == "SET_COLOR":
         lane = STATE[lane_key(cmd.get("LANE"))]

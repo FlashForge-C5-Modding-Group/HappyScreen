@@ -16,6 +16,7 @@ static const int SAME_AS_BEFORE = -3;
 static const int SET_UP = -4;
 static const int BIG_SPOOL = -5;
 static const int CUSTOM_AMOUNT = -6;
+static const int NO_VENDOR = -7;
 
 static const int AMOUNTS[] = {100, 75, 50, 25};
 static const int BIG_SPOOL_GRAMS = 3000;
@@ -23,7 +24,7 @@ static const int MAX_GRAMS = 10000;
 
 static std::string describe(const FilamentSetup::Filament &f) {
   const std::string colour = mmu_colour_name(f.colour);
-  return colour.empty() ? f.material : fmt::format("{} {}", I18n::tr(colour.c_str()), f.material);
+  return (f.vendor.empty() ? "" : f.vendor + " ") + (colour.empty() ? "" : I18n::tr(colour.c_str()) + std::string(" ")) + f.material;
 }
 
 static int full_weight(const MmuSlot &slot) {
@@ -68,6 +69,7 @@ void FilamentSetup::create() {
 }
 
 void FilamentSetup::open(MmuBackend *b, int slot, const std::vector<std::string> &m,
+                         const std::vector<std::string> &brands,
                          bool is_new, const Filament &last) {
   if (b == NULL || slot < 0 || (size_t)slot >= b->slots.size()) {
     return;
@@ -76,9 +78,35 @@ void FilamentSetup::open(MmuBackend *b, int slot, const std::vector<std::string>
   const MmuSlot &s = b->slots[slot];
   backend = b;
   slot_name = s.name;
-  materials = m;
   before = last;
-  draft = {s.material, mmu_normalise_hex(s.colour), s.weight};
+  draft = {s.material, mmu_normalise_hex(s.colour), s.weight, s.vendor};
+  // what the slots hold and the list does not have, a typed one say, goes first
+  materials.clear();
+  const auto offer_material = [this, &m](const std::string &material) {
+    const auto same = [&material](const std::string &other) { return mmu_same_material(material, other); };
+    if (!material.empty() && std::none_of(m.begin(), m.end(), same) &&
+        std::none_of(materials.begin(), materials.end(), same)) {
+      materials.push_back(material);
+    }
+  };
+  offer_material(s.material);
+  offer_material(last.material);
+  for (const MmuSlot &other : b->slots) {
+    offer_material(other.material);
+  }
+  materials.insert(materials.end(), m.begin(), m.end());
+  vendors.clear();
+  const auto offer = [this](const std::string &vendor) {
+    if (!vendor.empty() && std::find(vendors.begin(), vendors.end(), vendor) == vendors.end()) {
+      vendors.push_back(vendor);
+    }
+  };
+  offer(s.vendor);
+  offer(last.vendor);
+  for (const MmuSlot &other : b->slots) {
+    offer(other.vendor);
+  }
+  std::for_each(brands.begin(), brands.end(), offer);
   inserted = is_new;
   had_filament = mmu_has_filament(s);
   // a spool nobody described yet is most likely a new one
@@ -96,6 +124,7 @@ void FilamentSetup::close(bool saved) {
     return;
   }
   backend = NULL;
+  close_typing();
   numpad->background();
   lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_background(cont);
@@ -184,6 +213,7 @@ void FilamentSetup::add_footer(const char *text, Footer action, bool primary) {
 
 void FilamentSetup::show(Step next) {
   step = next;
+  close_typing();
   numpad->background();
   lv_obj_clean(body);
   lv_obj_clean(footer);
@@ -205,6 +235,18 @@ void FilamentSetup::show(Step next) {
         add_tile(materials[i].c_str(), (int)i, 4, mmu_same_material(materials[i], draft.material));
       }
       add_footer(inserted ? "Back" : "Cancel", BACK, false);
+      add_footer("Other...", OTHER, false);
+      break;
+
+    case Step::Vendor:
+      lv_label_set_text(title, fmt::format(I18n::tr("{}: which brand?"), slot_name).c_str());
+      add_tile("No brand", NO_VENDOR, 4, draft.vendor.empty());
+      for (size_t i = 0; i < vendors.size(); i++) {
+        auto *label = lv_obj_get_child(add_tile("", (int)i, 4, vendors[i] == draft.vendor), 0);
+        (lv_label_set_text)(label, vendors[i].c_str());  // a name, never a word to translate
+      }
+      add_footer("Back", BACK, false);
+      add_footer("Other...", OTHER, false);
       break;
 
     case Step::Colour: {
@@ -293,8 +335,13 @@ void FilamentSetup::handle_tile(lv_event_t *e) {
     case Step::Material:
       if (value >= 0 && (size_t)value < materials.size()) {
         draft.material = materials[value];
-        show(Step::Colour);
+        show(backend->can_set_vendor() ? Step::Vendor : Step::Colour);
       }
+      break;
+
+    case Step::Vendor:
+      draft.vendor = value >= 0 && (size_t)value < vendors.size() ? vendors[value] : "";
+      show(Step::Colour);
       break;
 
     case Step::Colour:
@@ -330,6 +377,69 @@ void FilamentSetup::handle_tile(lv_event_t *e) {
   }
 }
 
+void FilamentSetup::type_other() {
+  close_typing();
+  auto *box = create_popout(&typing, [](lv_event_t *e) {
+    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+      static_cast<FilamentSetup *>(lv_event_get_user_data(e))->close_typing();
+    }
+  }, this);
+  lv_obj_set_height(box, std::min(popout_max_h(), scale_r(266)));
+  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  const bool material = step == Step::Material;
+  auto *heading = lv_label_create(box);
+  lv_label_set_text(heading, material ? "Type the material" : "Type the brand");
+  lv_obj_set_style_text_font(heading, scale_font(16), 0);
+  typed = lv_textarea_create(box);
+  lv_textarea_set_one_line(typed, true);
+  lv_textarea_set_max_length(typed, 32);
+  lv_obj_set_width(typed, LV_PCT(100));
+  lv_textarea_set_placeholder_text(typed, "");
+  auto *keys = lv_keyboard_create(box);
+  lv_obj_set_width(keys, LV_PCT(100));
+  lv_obj_set_flex_grow(keys, 1);
+  lv_keyboard_set_mode(keys, material ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER);
+  lv_keyboard_set_textarea(keys, typed);
+  // the keyboard is still in its own event
+  lv_obj_add_event_cb(typed, [](lv_event_t *e) {
+    lv_async_call([](void *p) { static_cast<FilamentSetup *>(p)->take_typed(); }, lv_event_get_user_data(e));
+  }, LV_EVENT_READY, this);
+  lv_obj_add_event_cb(typed, [](lv_event_t *e) {
+    lv_async_call([](void *p) { static_cast<FilamentSetup *>(p)->close_typing(); }, lv_event_get_user_data(e));
+  }, LV_EVENT_CANCEL, this);
+  show_popout(typing);
+}
+
+void FilamentSetup::take_typed() {
+  if (typing == NULL || backend == NULL) {
+    return;
+  }
+  std::string text = lv_textarea_get_text(typed);
+  text.erase(std::remove(text.begin(), text.end(), '"'), text.end());  // it is sent in quotes
+  const size_t first = text.find_first_not_of(' ');
+  if (first == std::string::npos) {
+    close_typing();
+    return;
+  }
+  text = text.substr(first, text.find_last_not_of(' ') - first + 1);
+  if (step == Step::Material) {
+    draft.material = text;
+    show(backend->can_set_vendor() ? Step::Vendor : Step::Colour);
+  } else if (step == Step::Vendor) {
+    draft.vendor = text;
+    show(Step::Colour);
+  }
+}
+
+void FilamentSetup::close_typing() {
+  if (typing != NULL) {
+    lv_obj_del_async(typing);
+    typing = NULL;
+    typed = NULL;
+  }
+}
+
 void FilamentSetup::set_weight(int grams) {
   draft.weight = grams;
   weight_chosen = true;
@@ -343,9 +453,13 @@ void FilamentSetup::handle_footer(lv_event_t *e) {
   }
   if (action == SAVE || action == SAVE_LOAD) {
     save(action == SAVE_LOAD);
+  } else if (action == OTHER) {
+    type_other();
   } else if (action == BACK && step == Step::Amount) {
     show(Step::Colour);
   } else if (action == BACK && step == Step::Colour) {
+    show(backend->can_set_vendor() ? Step::Vendor : Step::Material);
+  } else if (action == BACK && step == Step::Vendor) {
     show(Step::Material);
   } else if (action == BACK && inserted) {
     show(Step::Ask);
@@ -364,6 +478,9 @@ void FilamentSetup::save(bool load) {
   const MmuSlot current = backend->slots[slot];
   if (!mmu_same_material(draft.material, current.material)) {
     backend->set_material(slot, draft.material);
+  }
+  if (backend->can_set_vendor() && draft.vendor != current.vendor) {
+    backend->set_vendor(slot, draft.vendor);
   }
   if (draft.colour != mmu_normalise_hex(current.colour)) {
     backend->set_colour(slot, draft.colour);

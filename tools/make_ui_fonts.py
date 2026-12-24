@@ -27,8 +27,8 @@ JAPANESE_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/mplus1p/
 JAPANESE_SIZES = [14, 18, 22, 26]
 # the language's own name, readable in the list whatever is loaded
 JAPANESE_NAME = "0x65E5,0x672C,0x8A9E"
-# digits, "%", "-", ".", "/", "C" and the degree sign
-FIGURES = ("digits_40", 40, "0x25,0x2D-0x39,0x43,0xB0", "The figures on the home and print screens' cards.",
+# digits, "%", "-", ".", "/", ":", "C" and the degree sign
+FIGURES = ("digits_40", 40, "0x25,0x2D-0x3A,0x43,0xB0", "The figures on the home and print screens' cards.",
            "!defined(GUPPY_SMALL_SCREEN)")
 
 

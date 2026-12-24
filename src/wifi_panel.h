@@ -27,6 +27,9 @@ class WifiPanel {
   // a network in the list was tapped, or its bin
   void choose(const std::string &ssid);
   void ask_forget(const std::string &ssid);
+  // one that is not in the list, or hides its name: asks for that first
+  void add_network();
+  void submit_name(const std::string &name);
   void remove_network(uint32_t btn_idx);
   void handle_wpa_event(const std::string &events);
   void handle_kb_input(lv_event_t *e);
@@ -42,6 +45,7 @@ class WifiPanel {
   void handle_scan_timeout();
   void restart_wifi();
   void update_password_submit_state();
+  void set_submit_enabled(bool enabled);
   void start_network();
   void show_password_dialog();
   void hide_password_dialog();
@@ -147,6 +151,8 @@ class WifiPanel {
   std::string forgetting;
   bool current_known = false;  // supplicant has answered at least once
   bool entering_password = false;
+  bool entering_name = false;    // the same sheet, a step before the password
+  std::string typed_network;     // looked for by its name, as it may hide it
   bool credential_connecting = false;
   bool connection_in_progress = false;
   bool restart_wifi_after_connect = false;

@@ -25,13 +25,15 @@
 #endif
 
 #include "websocket_client.h"
+#include "screensaver.h"
 
 class GuppyScreen {
  private:
   static GuppyScreen *instance;
   static lv_style_t style_container;
   static lv_theme_t th_new;
-  static lv_obj_t *screen_saver;
+  static lv_obj_t *sleep_cover;  // catches the waking touch
+  static std::unique_ptr<Screensaver> screensaver;
   static std::mutex lv_lock;
   static KWebSocketClient ws;
   std::unique_ptr<SpoolmanPanel> spoolman_panel;

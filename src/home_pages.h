@@ -47,6 +47,7 @@ class HomePages {
   bool editing() const { return editing_; }
   int page_count() const;
   int current() const { return current_; }
+  float position() const;  // the same, and on the way between two of them
   void show(int page);
   void show(const std::string &id);
   bool has(const std::string &id) const { return layout->contains(id); }
@@ -55,6 +56,7 @@ class HomePages {
 
   // holding a widget: true when it has a use for that itself, else it is edited
   std::function<bool(const std::string &id)> held;
+  std::function<void()> moved;                           // position
   std::function<void()> page_changed;                    // page, count or editing
   std::function<void(const std::string &layout)> edited;  // leaving the editor with changes
 

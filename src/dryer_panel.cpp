@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 
 using namespace Theme;
 
@@ -76,16 +77,17 @@ void DryerPanel::read() {
       box.temperature = std::lround(number(ace, "ace_temp"));
       box.humidity = std::lround(number(ace, "ace_humidity", -1));
       box.target = box.drying ? std::lround(number(ace, "ace_dryer_target")) : 0;
-      // It is not said whether the time left is minutes or seconds, but more of
-      // it than the whole cycle, which is in minutes, can only be seconds.
+      // The ACE 2 counts in seconds. It is not said what the first one does, but
+      // more left than the whole cycle, which is in minutes, can only be seconds.
+      const bool ace2 = it.key().rfind("AFC_ACE2", 0) == 0;
       const double left = number(ace, "ace_dryer_remain");
       if (!box.drying) {
         ace_seconds.erase(unit);
-      } else if (left > number(ace, "ace_dryer_duration")) {
+      } else if (ace2 || left > number(ace, "ace_dryer_duration")) {
         ace_seconds.insert(unit);
       }
-      box.minutes_left = box.drying ? static_cast<int>(ace_seconds.count(unit) ? left / 60 : left) : 0;
-      box.hottest = it.key().rfind("AFC_ACE2", 0) == 0 ? 70 : 55;
+      box.minutes_left = box.drying ? static_cast<int>(std::ceil(ace_seconds.count(unit) ? left / 60 : left)) : 0;
+      box.hottest = ace2 ? 70 : 55;
       if (settings.is_object()) {
         std::string section = it.key();
         std::transform(section.begin(), section.end(), section.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -97,7 +99,7 @@ void DryerPanel::read() {
       // what is in its slots, as AFC has it
       for (auto lane = printer.begin(); lane != printer.end(); ++lane) {
         if (lane.key().rfind("AFC_lane ", 0) == 0 && lane->is_object() && text(*lane, "unit") == unit) {
-          box.spools.push_back({text(*lane, "material"), text(*lane, "color"), yes(*lane, "prep") || yes(*lane, "load")});
+          box.spools.push_back({text(*lane, "material"), text(*lane, "spool_vendor"), text(*lane, "color"), yes(*lane, "prep") || yes(*lane, "load")});
         }
       }
       units.push_back(box);
@@ -153,16 +155,21 @@ void DryerPanel::consume(const json &update) {
   if (!ours) {
     return;
   }
-  const size_t aces_before = aces.size();
+  const std::vector<Box> before = aces;
   const size_t chambers_before = chambers.size();
   read();
-  if (aces.size() != aces_before || chambers.size() != chambers_before) {
+  if (aces.size() != before.size() || chambers.size() != chambers_before) {
     if (found) {
       found();
     }
     return;
   }
   if (page == Page::Filament || body == nullptr) {
+    return;
+  }
+  if (page == Page::Ace && !std::equal(aces.begin(), aces.end(), before.begin(),
+                                       [](const Box &a, const Box &b) { return a.spools == b.spools; })) {
+    open(page);  // other spools: the cards are built with them
     return;
   }
   refresh();
@@ -370,20 +377,20 @@ void DryerPanel::add_card(size_t index) {
       paint_spool(create_spool(slot, scale_r(38)), colour, known);
       auto *label = lv_label_create(slot);
       (lv_label_set_text)(label, !spool.filled ? I18n::tr("Empty") : spool.material.empty() ? I18n::tr("Not set") : spool.material.c_str());
-      lv_obj_set_width(label, LV_PCT(100));
-      lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-      lv_obj_add_style(label, &styles().dim_label, 0);
-      fit_text(label);
+      auto *vendor = lv_label_create(slot);
+      (lv_label_set_text)(vendor, spool.filled ? spool.vendor.c_str() : "");
+      for (auto *line : {label, vendor}) {
+        lv_obj_set_width(line, LV_PCT(100));
+        lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_add_style(line, &styles().dim_label, 0);
+        fit_text(line);
+      }
+      if (spool.filled) {
+        lv_obj_set_style_text_color(label, col(TEXT), 0);
+      }
     }
   }
   cards.push_back(card);
-}
-
-static bool same_spools(const DryerPanel::Box &a, const DryerPanel::Box &b) {
-  return a.spools.size() == b.spools.size() &&
-         std::equal(a.spools.begin(), a.spools.end(), b.spools.begin(), [](const auto &x, const auto &y) {
-           return x.material == y.material && x.colour == y.colour && x.filled == y.filled;
-         });
 }
 
 void DryerPanel::refresh() {
@@ -468,6 +475,95 @@ void DryerPanel::start(const Box &box, int degrees, int time, bool keep_dry) {
   refresh();
 }
 
+int DryerPanel::limit_of(const std::string &material) {
+  std::string name;
+  std::transform(material.begin(), material.end(), std::back_inserter(name), [](unsigned char c) { return std::toupper(c); });
+  // "PLA Silk", "PLA+" and "PLA-CF" are PLA; PA is last, as other names start with it
+  static const struct {
+    const char *start;
+    const char *as;
+  } KINDS[] = {{"PLA", "PLA"}, {"PET", "PETG"}, {"PCTG", "PETG"}, {"TPU", "TPU"}, {"TPE", "TPU"}, {"ABS", "ABS / ASA"},
+               {"ASA", "ABS / ASA"}, {"PVA", "PVA"}, {"PA", "PA"}};
+  for (const auto &kind : KINDS) {
+    if (name.rfind(kind.start, 0) != 0) {
+      continue;
+    }
+    for (const auto &known : MATERIALS) {
+      if (std::string(known.name) == kind.as) {
+        return known.temperature;
+      }
+    }
+  }
+  return 0;
+}
+
+void DryerPanel::ask(const Box &box, int degrees, int time, bool keep) {
+  // what can take the least of all that is in it now
+  int limit = 0;
+  std::string material;
+  for (const Box &unit : shown()) {
+    if (unit.name != box.name) {
+      continue;
+    }
+    for (const Box::Spool &spool : unit.spools) {
+      const int most = spool.filled ? limit_of(spool.material) : 0;
+      if (most > 0 && (limit == 0 || most < limit)) {
+        limit = most;
+        material = spool.material;
+      }
+    }
+  }
+  close_sheet();
+  if (limit == 0 || degrees <= limit) {
+    start(box, degrees, time, keep);
+    return;
+  }
+  chosen = box;
+  temperature = degrees;
+  hours = time;
+  keep_dry = keep;
+  warn(material, limit);
+}
+
+void DryerPanel::warn(const std::string &material, int limit) {
+  auto *box = create_popout(&sheet, [](lv_event_t *e) {
+    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+      static_cast<DryerPanel *>(lv_event_get_user_data(e))->close_sheet();
+    }
+  }, this);
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  auto *title = lv_label_create(box);
+  (lv_label_set_text)(title, fmt::format(I18n::tr("{}° is too hot for {}"), temperature, material).c_str());
+  lv_obj_set_width(title, LV_PCT(100));
+  lv_obj_set_style_text_font(title, scale_font(16), 0);
+  lv_obj_set_style_text_color(title, col(WARNING), 0);
+  fit_text(title);
+  auto *why = lv_label_create(box);
+  (lv_label_set_text)(why, fmt::format(I18n::tr("There is {} inside. Above {}° it can go soft and stick together."),
+                                       material, limit).c_str());
+  lv_obj_set_width(why, LV_PCT(100));
+  lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
+
+  const auto add = [&](const std::string &text, int degrees, bool primary) {
+    auto *button = create_text_btn(box, "", [](lv_event_t *e) {
+      auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+      const int at = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      self->close_sheet();
+      if (at > 0) {
+        self->start(self->chosen, at, self->hours, self->keep_dry);
+      }
+    }, this);
+    lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(degrees)));
+    lv_obj_set_size(button, LV_PCT(100), touch_h());
+    (lv_label_set_text)(lv_obj_get_child(button, 0), text.c_str());
+    set_action_btn(button, true, primary ? theme_primary() : col(RAISED));
+  };
+  add(fmt::format(I18n::tr("Dry at {}°"), limit), limit, true);
+  add(fmt::format(I18n::tr("Dry at {}° anyway"), temperature), temperature, false);
+  add(I18n::tr("Cancel"), 0, false);
+  show_popout(sheet);
+}
+
 // A material starts it; anything else has its numbers set below.
 void DryerPanel::open_sheet(const Box &box) {
   close_sheet();
@@ -493,9 +589,8 @@ void DryerPanel::open_sheet(const Box &box) {
     auto *button = create_text_btn(sheet_box, "", [](lv_event_t *e) {
       auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
       const auto &material = MATERIALS[reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)))];
-      self->start(self->chosen, material.temperature, material.hours, self->keep_switch != nullptr &&
-                  lv_obj_has_state(self->keep_switch, LV_STATE_CHECKED));
-      self->close_sheet();
+      self->ask(self->chosen, material.temperature, material.hours, self->keep_switch != nullptr &&
+                lv_obj_has_state(self->keep_switch, LV_STATE_CHECKED));
     }, this);
     lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
     lv_obj_set_size(button, third, scale_r(44));
@@ -540,9 +635,8 @@ void DryerPanel::open_sheet(const Box &box) {
   show_numbers();
   auto *go = create_text_btn(sheet_box, "Start drying", [](lv_event_t *e) {
     auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
-    self->start(self->chosen, self->temperature, self->hours, self->keep_switch != nullptr &&
-                lv_obj_has_state(self->keep_switch, LV_STATE_CHECKED));
-    self->close_sheet();
+    self->ask(self->chosen, self->temperature, self->hours, self->keep_switch != nullptr &&
+              lv_obj_has_state(self->keep_switch, LV_STATE_CHECKED));
   }, this);
   lv_obj_set_size(go, third, touch_h());
   set_action_btn(go, true, theme_primary());

@@ -39,6 +39,7 @@ static int day = 0;
 static bool printing = false;
 static bool pause_in_print = true;
 static bool asleep = false;
+static int saver = -1;  // the screensaver's style while it is up
 static lv_timer_t *timer = nullptr;
 
 // drifting up, and burst by a finger
@@ -51,7 +52,7 @@ static float between(float low, float high) {
 }
 
 // right of the sidebar
-static float any_x() { return between(0.12f, 1); }
+static float any_x() { return between(saver < 0 ? 0.12f : 0, 1); }
 
 static Particle create(int index) {
   Particle p = {any_x(), (index + between(0, 1)) / STYLES[current].count, 0, 0, between(0, 6.28f), 0};
@@ -214,7 +215,7 @@ static void step(lv_timer_t *) {
 }
 
 static void update() {
-  const bool move = current != NONE && !(printing && pause_in_print) && !asleep;
+  const bool move = current != NONE && (saver >= 0 || !(printing && pause_in_print)) && !asleep;
   if (move && timer == nullptr) {
     timer = lv_timer_create(&step, STYLES[current].step_ms, nullptr);
   } else if (!move && timer != nullptr) {
@@ -225,8 +226,8 @@ static void update() {
 
 // what is drawn, from what was chosen and the day
 static void show() {
-  int now = chosen;
-  if (chosen == AUTO) {
+  int now = saver >= 0 ? saver : chosen;
+  if (now == AUTO) {
     // a few days of their own, snow in the winter and rain in the spring
     now = month == 2 && day == 14 ? HEARTS
           : month == 10 && day == 31 ? PUMPKINS
@@ -235,6 +236,7 @@ static void show() {
           : month >= 3 && month <= 5 ? RAIN : NONE;
   }
   if (now == current) {
+    update();
     return;
   }
   current = now;
@@ -246,10 +248,12 @@ static void show() {
       particles.back().phase = static_cast<float>(i) / STYLES[current].count;  // not all at once
     }
   }
-  // the cards let a little of it through
-  lv_style_t *card = &Theme::styles().row_card;
-  lv_style_set_bg_opa(card, current == NONE ? LV_OPA_COVER : current == FIREWORKS ? LV_OPA_50 : LV_OPA_80);
-  lv_obj_report_style_change(card);
+  if (saver < 0) {
+    // the cards let a little of it through
+    lv_style_t *card = &Theme::styles().row_card;
+    lv_style_set_bg_opa(card, current == NONE ? LV_OPA_COVER : current == FIREWORKS ? LV_OPA_50 : LV_OPA_80);
+    lv_obj_report_style_change(card);
+  }
   lv_obj_invalidate(lv_scr_act());
   if (timer != nullptr && current != NONE) {
     lv_timer_set_period(timer, STYLES[current].step_ms);
@@ -257,9 +261,18 @@ static void show() {
   update();
 }
 
-void set_style(const std::string &name) {
+static int style_named(const std::string &name) {
   const auto found = std::find_if(std::begin(STYLES), std::end(STYLES), [&](const Style &s) { return name == s.name; });
-  chosen = found == std::end(STYLES) ? NONE : static_cast<int>(found - STYLES);
+  return found == std::end(STYLES) ? NONE : static_cast<int>(found - STYLES);
+}
+
+void set_style(const std::string &name) {
+  chosen = style_named(name);
+  show();
+}
+
+void set_screensaver(const char *name) {
+  saver = name == nullptr ? -1 : style_named(name);
   show();
 }
 

@@ -262,12 +262,15 @@ void PrintStatusPanel::show_progress(int percent) {
   mini_print_status.update_progress(percent);
 }
 
-void PrintStatusPanel::show_finish() {
+std::string PrintStatusPanel::finish_text(bool or_left) {
   Config *conf = Config::get_instance();
   // printers run on UTC, so there is no time of day until its zone is chosen
   const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  if (print_state_ != "printing" || remaining_s < 0) {
+    return "";
+  }
   std::string text;
-  if (offset != KUtils::CLOCK_OFF && print_state_ == "printing" && remaining_s >= 0) {
+  if (offset != KUtils::CLOCK_OFF) {
     const int64_t now = std::time(nullptr);
     // both only move in whole seconds: without this it would flip between two minutes
     if (std::abs(now + remaining_s - finish_at) >= 60) {
@@ -275,7 +278,14 @@ void PrintStatusPanel::show_finish() {
     }
     text = fmt::format(I18n::tr("Done at {}"), KUtils::finish_text(now + offset * 60, finish_at + offset * 60,
                                                                    conf->get<bool>("/ui/clock_24h", true)));
+  } else if (or_left) {
+    text = KUtils::eta_string(remaining_s);
   }
+  return text;
+}
+
+void PrintStatusPanel::show_finish() {
+  const std::string text = finish_text(false);
   const bool shown = !text.empty();
   if (shown == lv_obj_has_flag(finish_label, LV_OBJ_FLAG_HIDDEN)) {
     if (shown) {

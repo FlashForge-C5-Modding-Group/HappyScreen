@@ -14,6 +14,7 @@ struct MmuSlot {
   std::string name;      // backend's display name, unique within the unit
   std::string map;       // tool label(s), e.g. "T0" or "T0,T1" ("" = unmapped)
   std::string material;
+  std::string vendor;    // the filament's brand, "" when unknown
   std::string colour;    // "RRGGBB", "" when unset
   int backup = -1;       // slot index that takes over when this one runs out
   int weight = 0;        // grams remaining (spoolman), 0 = unknown
@@ -89,6 +90,9 @@ class MmuBackend {
   // that keeps count itself. Not asked about a slot that cannot be configured.
   virtual bool can_set_weight() const { return false; }
   virtual void set_weight(int slot, int grams) { (void)slot; (void)grams; }
+  // The filament's brand, likewise typed in rather than looked up; "" clears it.
+  virtual bool can_set_vendor() const { return false; }
+  virtual void set_vendor(int slot, const std::string &vendor) { (void)slot; (void)vendor; }
 
   // May the panel offer a verb right now? It greys the control when the answer
   // is false and never second-guesses a true, so this is where a vendor's own

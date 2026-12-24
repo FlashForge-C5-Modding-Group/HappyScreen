@@ -11,6 +11,7 @@ using namespace Theme;
 #include "icons.h"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <string>
 
@@ -353,15 +354,73 @@ void MainPanel::update_status_bar() {
     lv_obj_del(lv_obj_get_child(dots, -1));
   }
   while (static_cast<int>(lv_obj_get_child_cnt(dots)) < pages) {
-    auto *dot = lv_obj_create(dots);
+    // a finger's worth of room round each, which takes one to its page
+    auto *room = create_row(dots);
+    lv_obj_add_flag(room, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(room, LV_OBJ_FLAG_EVENT_BUBBLE);  // held, it is the bar that is
+    lv_obj_set_height(room, LV_PCT(100));
+    lv_obj_set_ext_click_area(room, gap());
+    lv_obj_add_event_cb(room, [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->home.show(lv_obj_get_index(lv_event_get_current_target(e)));
+    }, LV_EVENT_SHORT_CLICKED, this);
+    auto *dot = lv_obj_create(room);
+    lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(dot);
     lv_obj_add_style(dot, &styles().row, 0);
-    lv_obj_set_size(dot, scale_r(7), scale_r(7));
     lv_obj_set_style_radius(dot, scale_r(2), 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
   }
   for (int i = 0; i < pages; i++) {
-    lv_obj_set_style_bg_color(lv_obj_get_child(dots, i), col(i == home.current() ? TEXT : RAISED), 0);
+    auto *room = lv_obj_get_child(dots, i);
+    lv_obj_set_width(room, std::min(scale_r(24), scale_r(72) / pages));
   }
+  update_dots();
+}
+
+// The nearer a page is, the larger and brighter its dot: they grow and fade
+// with the swipe itself.
+void MainPanel::update_dots() {
+  const float position = home.position();
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(dots); i++) {
+    auto *dot = lv_obj_get_child(lv_obj_get_child(dots, i), 0);
+    const float near = std::max(0.0f, 1.0f - std::fabs(position - static_cast<float>(i)));
+    const lv_coord_t size = std::lround(scale_r(7) + near * static_cast<float>(scale_r(9) - scale_r(7)));
+    const lv_color_t colour = lv_color_mix(col(TEXT), col(RAISED), static_cast<uint8_t>(std::lround(near * 255)));
+    if (lv_obj_get_style_width(dot, LV_PART_MAIN) != size) {
+      lv_obj_set_size(dot, size, size);
+    }
+    if (lv_obj_get_style_bg_color(dot, LV_PART_MAIN).full != colour.full) {
+      lv_obj_set_style_bg_color(dot, colour, 0);
+    }
+  }
+}
+
+std::string MainPanel::wifi_ip() {
+  const std::string interface = KUtils::get_wifi_interface();
+  const std::string ip = interface.empty() ? "" : KUtils::interface_ip(interface);
+  return ip == "0.0.0.0" ? "" : ip;
+}
+
+std::string MainPanel::clock_text() {
+  const Config *conf = Config::get_instance();
+  // printers run on UTC, so there is no clock until its zone is chosen
+  const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  return offset == KUtils::CLOCK_OFF
+      ? "" : KUtils::clock_text(std::time(nullptr) + offset * 60, conf->get<bool>("/ui/clock_24h", true));
+}
+
+Screensaver::Info MainPanel::screensaver_info() {
+  Screensaver::Info info;
+  info.name = printer_name;
+  info.time = clock_text();
+  if (Config::get_instance()->get<bool>("/ui/show_ip", true)) {
+    info.ip = wifi_ip();
+  }
+  info.percent = print_percent;
+  if (printing()) {
+    info.print = print_state == "paused" ? I18n::tr("Paused") : print_status_panel.finish_text(true);
+  }
+  return info;
 }
 
 void MainPanel::update_clock() {
@@ -374,17 +433,14 @@ void MainPanel::update_clock() {
   Config *conf = Config::get_instance();
   std::string text;
   if (!tall() && conf->get<bool>("/ui/show_ip", true)) {
-    const std::string interface = KUtils::get_wifi_interface();
-    const std::string ip = interface.empty() ? "" : KUtils::interface_ip(interface);
-    if (!ip.empty() && ip != "0.0.0.0") {
+    const std::string ip = wifi_ip();
+    if (!ip.empty()) {
       text = fmt::format("{}  " LV_SYMBOL_WIFI, ip);  // also what to type into a browser
     }
   }
-  // printers run on UTC, so there is no clock until its zone is chosen
-  const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
-  if (offset != KUtils::CLOCK_OFF) {
-    text += (text.empty() ? "" : "   ") +
-            KUtils::clock_text(std::time(nullptr) + offset * 60, conf->get<bool>("/ui/clock_24h", true));
+  const std::string clock = clock_text();
+  if (!clock.empty()) {
+    text += (text.empty() ? "" : "   ") + clock;
   }
   set_label_if_changed(network_label, text.c_str());
 }
@@ -986,12 +1042,18 @@ void MainPanel::create_main(lv_obj_t * parent) {
   clock_timer = lv_timer_create([](lv_timer_t *t) {
     static_cast<MainPanel *>(t->user_data)->update_clock();
   }, 5000, this);
-  lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_PCT(100));
   lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(dots, 0, 0);
+  lv_obj_add_flag(dots, LV_OBJ_FLAG_EVENT_BUBBLE);
+  for (auto *part : {status_bar, dots}) {
+    lv_obj_set_ext_click_area(part, gap());  // or the dots' own would end at theirs
+  }
   lv_obj_align(dots, LV_ALIGN_CENTER, 0, 0);
 
   lv_obj_set_parent(homing_panel.get_container(), home.shelf());
   home.page_changed = [this] { update_status_bar(); };
+  home.moved = [this] { update_dots(); };
   home.edited = [this](const std::string &layout) {
     if (layout != Config::get_instance()->get<std::string>(HomePages::config_path())) {
       Config::get_instance()->set_ui(HomePages::config_key(), layout);
@@ -1282,7 +1344,7 @@ void MainPanel::create_temperatures() {
     lv_obj_set_flex_flow(graph_legend, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_grid_cell(graph_legend, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 2, 1);
   } else {
-    lv_obj_set_width(graph_legend, scale_w(118));
+    lv_obj_set_width(graph_legend, scale_w(134));
     lv_obj_set_flex_flow(graph_legend, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_grid_cell(graph_legend, LV_GRID_ALIGN_START, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
   }
@@ -1313,26 +1375,45 @@ void MainPanel::open_graph() {
   for (const auto &entry : sensors) {
     lv_chart_series_t *series = entry.second->get_series();
     auto *item = lv_btn_create(graph_legend);
-    lv_obj_set_size(item, tall() ? LV_PCT(48) : LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(item, gap(), 0);
-    lv_obj_set_style_pad_row(item, 0, 0);
-    lv_obj_set_flex_flow(item, LV_FLEX_FLOW_COLUMN);
+    if (tall()) {
+      lv_obj_set_size(item, LV_PCT(48), scale_r(38));
+    } else {
+      // together as tall as the graph, or scrolled when there are too many
+      lv_obj_set_size(item, LV_PCT(100), 0);
+      lv_obj_set_flex_grow(item, 1);
+      lv_obj_set_style_min_height(item, scale_r(28), 0);
+      lv_obj_set_style_max_height(item, scale_r(48), 0);
+    }
+    lv_obj_set_style_pad_hor(item, gap() + gap() / 2, 0);
+    lv_obj_set_style_pad_column(item, gap(), 0);
+    lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_border_width(item, scale_r(3), 0);
     lv_obj_set_style_border_side(item, LV_BORDER_SIDE_LEFT, 0);
     lv_obj_set_style_border_color(item, series->color, 0);
-    lv_obj_set_style_pad_ver(item, scale_r(1), 0);
+    lv_obj_set_style_pad_ver(item, 0, 0);
     paint(item, col(RAISED), LV_STATE_CHECKED);
     lv_obj_set_style_opa(item, LV_OPA_40, LV_STATE_CHECKED);  // its line is hidden
     lv_obj_add_flag(item, LV_OBJ_FLAG_CHECKABLE);
     auto *name = lv_label_create(item);
     lv_label_set_text(name, entry.second->get_name());
-    lv_obj_set_width(name, LV_PCT(100));
-    lv_obj_set_height(name, lv_font_get_line_height(lv_obj_get_style_text_font(name, 0)));
-    Theme::fit_text(name);
-    lv_obj_add_style(name, &styles().dim_label, 0);
-    auto *value = lv_label_create(item);
+    lv_obj_set_width(name, 0);
+    lv_obj_set_flex_grow(name, 1);
+    lv_obj_add_style(name, &styles().dim_label, 0);  // a long one takes two lines, all are one size
+    // the reading, and what it is heating to under it
+    auto *numbers = create_row(item);
+    lv_obj_clear_flag(numbers, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(numbers, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(numbers, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(numbers, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_row(numbers, 0, 0);
+    auto *value = lv_label_create(numbers);
     lv_label_set_text(value, "");
     lv_obj_set_style_text_font(value, scale_font(14), 0);
+    auto *target = lv_label_create(numbers);
+    lv_label_set_text(target, "");
+    lv_obj_add_style(target, &styles().dim_label, 0);
+    lv_obj_set_style_text_font(target, scale_font(10), 0);
     graph_values[entry.first] = value;
     lv_obj_set_user_data(item, series);
     lv_obj_add_event_cb(item, [](lv_event_t *e) {
@@ -1371,9 +1452,14 @@ void MainPanel::update_graph() {
   }
   for (const auto &entry : graph_values) {
     const auto &sensor = sensors.at(entry.first);
-    set_label_if_changed(entry.second, (sensor->get_target() > 0
-        ? fmt::format("{}° / {}°", sensor->get_value(), sensor->get_target())
-        : fmt::format("{}°", sensor->get_value())).c_str());
+    set_label_if_changed(entry.second, fmt::format("{}°", sensor->get_value()).c_str());
+    auto *target = lv_obj_get_child(lv_obj_get_parent(entry.second), 1);
+    if (sensor->get_target() > 0) {
+      set_label_if_changed(target, fmt::format("/ {}°", sensor->get_target()).c_str());
+      lv_obj_clear_flag(target, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(target, LV_OBJ_FLAG_HIDDEN);
+    }
   }
 }
 

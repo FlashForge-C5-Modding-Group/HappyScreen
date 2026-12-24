@@ -507,6 +507,15 @@ static void size_card(lv_obj_t *card) {
   lv_obj_set_flex_grow(card, 1);
 }
 
+// The brand of what is in a slot; the backend may keep that of the last spool.
+static std::string vendor_text(const MmuSlot &slot) {
+  return mmu_has_filament(slot) ? slot.vendor : "";
+}
+
+static bool has_vendors(const std::vector<MmuSlot> &slots) {
+  return std::any_of(slots.begin(), slots.end(), [](const MmuSlot &s) { return !vendor_text(s).empty(); });
+}
+
 // Builds the cards for a page *shape*: how many, and whether they share the
 // height with a second row. Nothing slot-specific is set here -- populate()
 // fills that on every redraw, so flipping to a page of the same shape reuses
@@ -519,7 +528,9 @@ void MmuPanel::rebuild_grid(size_t page_count) {
 
   bool single_row_mode = page_count <= CARDS_PER_ROW;
 
-  const int spool_size = scale_r(single_row_mode ? 72 : 42);
+  // a line more on every card makes room by a smaller spool, so they line up
+  built_vendors = has_vendors(slots);
+  const int spool_size = scale_r(single_row_mode ? 72 : built_vendors ? 33 : 42);
 
   // rows flex-grow, so hiding row 2 hands its share of the height to row 1
   if (single_row_mode) {
@@ -570,6 +581,17 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     lv_obj_set_style_text_align(card.material, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(card.material, scale_font(12), 0);
     lv_label_set_text(card.material, "");
+
+    card.vendor = NULL;
+    if (built_vendors) {
+      card.vendor = lv_label_create(card.cont);
+      Theme::fit_text(card.vendor);
+      lv_obj_set_width(card.vendor, LV_PCT(100));
+      lv_obj_set_style_text_align(card.vendor, LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_add_style(card.vendor, &styles().dim_label, 0);
+      lv_obj_set_style_text_font(card.vendor, scale_font(10), 0);
+      (lv_label_set_text)(card.vendor, "");
+    }
 
     lv_obj_t *foot = create_row(card.cont);
     lv_obj_set_size(foot, LV_PCT(100), lv_font_get_line_height(scale_font(10)));
@@ -674,7 +696,7 @@ void MmuPanel::populate() {
   size_t end_idx = std::min(start_idx + CARDS_PER_PAGE, slots.size());
   size_t page_count = end_idx > start_idx ? (end_idx - start_idx) : 0;
 
-  if (page_count != built_page_count || visible_cards.size() != page_count) {
+  if (page_count != built_page_count || visible_cards.size() != page_count || has_vendors(slots) != built_vendors) {
     rebuild_grid(page_count);
   }
   update_nav(total_pages);
@@ -715,6 +737,9 @@ void MmuPanel::populate() {
     lv_label_set_text(card.title, tool_str.c_str());
 
     set_label_if_changed(card.material, material_text(slot));
+    if (card.vendor != NULL && vendor_text(slot) != lv_label_get_text(card.vendor)) {
+      (lv_label_set_text)(card.vendor, vendor_text(slot).c_str());  // a name, never a word to translate
+    }
 
     // the loaded lane outlines itself in the accent, a step heavier than the
     // hairline the others wear
@@ -801,7 +826,7 @@ void MmuPanel::watch_inserts() {
     }
     s.filament = has_filament;
     if (!slot.material.empty()) {
-      s.last = {slot.material, mmu_normalise_hex(slot.colour), slot.weight};
+      s.last = {slot.material, mmu_normalise_hex(slot.colour), slot.weight, slot.vendor};
     }
   }
   // Several at once is a unit coming back, not a hand. A lane also comes and
@@ -838,7 +863,13 @@ void MmuPanel::open_setup(int idx, bool inserted) {
       return m.find_first_of(" \t") != std::string::npos;
     }), materials.end());
   }
-  setup.open(backend, idx, materials, inserted,
+  if (vendors.empty()) {
+    vendors = split_csv(Config::get_instance()->get<std::string>("/mmu/vendors",
+        "Generic, Anycubic, Bambu Lab, Creality, Elegoo, eSUN, FlashForge, Hatchbox, Inland, Jayo, Kingroon, "
+        "Overture, Polymaker, Prusament, Sovol, SUNLU, TINMORRY, Amolen, AzureFilm, ColorFabb, Eryone, "
+        "Extrudr, Fiberlogy, FormFutura, Geeetech, MatterHackers, Push Plastic, Siraya Tech, Spectrum, Ziro"));
+  }
+  setup.open(backend, idx, materials, vendors, inserted,
              inserted ? seen[slots[idx].name].last : FilamentSetup::Filament());
 }
 
@@ -1008,7 +1039,7 @@ void MmuPanel::update_edit_preview() {
       lv_label_set_text(label, text.c_str());
     }
   };
-  say(edit_material_lbl, material_text(slot));
+  say(edit_material_lbl, vendor_text(slot).empty() ? material_text(slot) : vendor_text(slot) + " " + material_text(slot));
   say(edit_colour_lbl, I18n::tr(mmu_colour_name(slot.colour).c_str()));
   // only means something when spoolman or the backend tracks it
   std::string left;

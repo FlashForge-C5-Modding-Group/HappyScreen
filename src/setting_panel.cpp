@@ -34,6 +34,12 @@ static constexpr uint32_t FACTORY_RESET_DELAY_MS = 5000;
 static constexpr int32_t DISPLAY_SLEEP_VALUES[] = {-1, 60, 300, 600, 1800};
 static const char *DISPLAY_SLEEP_MAP[] = {"Never", "1 min", "5 min", "10 min", "30 min", ""};
 
+static constexpr struct {
+  int32_t seconds;
+  const char *text;
+} SCREENSAVER_TIMES[] = {{-1, "Never"}, {30, "30 s"}, {60, "1 min"}, {120, "2 min"}, {300, "5 min"},
+                         {600, "10 min"}, {900, "15 min"}, {1800, "30 min"}, {3600, "1 h"}};
+
 static int display_sleep_index(int32_t seconds) {
   for (size_t i = 0; i < sizeof(DISPLAY_SLEEP_VALUES) / sizeof(DISPLAY_SLEEP_VALUES[0]); ++i) {
     if (DISPLAY_SLEEP_VALUES[i] == seconds) {
@@ -350,10 +356,11 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_dropdown_set_selected(clock_selector, zone);
   lv_obj_add_event_cb(clock_selector, &SettingPanel::_setting_changed_cb, LV_EVENT_VALUE_CHANGED, this);
 
-  const auto add_switch = [&](lv_obj_t *page, const char *name, const char *key) {
-    lv_obj_t *control = lv_switch_create(add_setting(page, name));
+  const auto add_switch = [&](lv_obj_t *page, const char *name, const char *key, bool usual = true,
+                              const char *about = nullptr) {
+    lv_obj_t *control = lv_switch_create(add_setting(page, name, about));
     lv_obj_set_size(control, scale_r(44), scale_r(24));
-    if (conf->get<bool>(std::string("/ui/") + key, true)) {
+    if (conf->get<bool>(std::string("/ui/") + key, usual)) {
       lv_obj_add_state(control, LV_STATE_CHECKED);
     }
     lv_obj_set_user_data(control, const_cast<char *>(key));
@@ -410,18 +417,24 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   }, LV_EVENT_VALUE_CHANGED, nullptr);
   show_background_options();
 
-  lv_obj_t *sleep_row = add_setting(display_cont, "Screen timeout");
-  lv_obj_set_flex_flow(sleep_row, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(sleep_row, Theme::gap(), 0);
-  lv_obj_t *sleep_name = lv_obj_get_child(sleep_row, 0);
-  lv_obj_set_flex_grow(sleep_name, 0);
-  lv_obj_set_width(sleep_name, LV_PCT(100));
-  sleep_timeout_selector = lv_btnmatrix_create(sleep_row);
-  lv_obj_set_size(sleep_timeout_selector, LV_PCT(100), Theme::touch_h());
-  lv_obj_add_style(sleep_timeout_selector, &Theme::styles().key_tray, 0);
-  lv_btnmatrix_set_map(sleep_timeout_selector, DISPLAY_SLEEP_MAP);
-  lv_btnmatrix_set_btn_ctrl_all(sleep_timeout_selector, LV_BTNMATRIX_CTRL_CHECKABLE);
-  lv_btnmatrix_set_one_checked(sleep_timeout_selector, true);
+  // a name over a row of times to choose from
+  const auto add_times = [&](const char *name, const char **times) {
+    lv_obj_t *row = add_setting(display_cont, name);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(row, Theme::gap(), 0);
+    lv_obj_t *label = lv_obj_get_child(row, 0);
+    lv_obj_set_flex_grow(label, 0);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_obj_t *selector = lv_btnmatrix_create(row);
+    lv_obj_set_size(selector, LV_PCT(100), Theme::touch_h());
+    lv_obj_add_style(selector, &Theme::styles().key_tray, 0);
+    lv_btnmatrix_set_map(selector, times);
+    lv_btnmatrix_set_btn_ctrl_all(selector, LV_BTNMATRIX_CTRL_CHECKABLE);
+    lv_btnmatrix_set_one_checked(selector, true);
+    return selector;
+  };
+  sleep_timeout_selector = add_times("Screen timeout", DISPLAY_SLEEP_MAP);
+  lv_obj_t *sleep_row = lv_obj_get_parent(sleep_timeout_selector);
   const int sleep_idx = display_sleep_index(conf->get<int32_t>("/ui/display_sleep_sec"));
   if (sleep_idx >= 0) {
     lv_btnmatrix_set_btn_ctrl(sleep_timeout_selector, sleep_idx, LV_BTNMATRIX_CTRL_CHECKED);
@@ -436,6 +449,45 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_obj_set_width(sleep_timeout_warning, LV_PCT(100));
   lv_label_set_long_mode(sleep_timeout_warning, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_color(sleep_timeout_warning, Theme::col(Theme::WARNING), 0);
+
+  // when it comes on, and once it does, what it is like
+  lv_obj_t *saver_row = add_setting(display_cont, "Screensaver");
+  lv_obj_t *saver_times = lv_dropdown_create(saver_row);
+  lv_obj_set_width(saver_times, Theme::scale_w(110));
+  std::string times;
+  for (const auto &time : SCREENSAVER_TIMES) {
+    times += (times.empty() ? "" : "\n") + std::string(I18n::tr(time.text));
+  }
+  lv_dropdown_set_options(saver_times, times.c_str());
+  for (size_t i = 0; i < std::size(SCREENSAVER_TIMES); i++) {
+    if (SCREENSAVER_TIMES[i].seconds == conf->get<int32_t>("/ui/screensaver_sec", -1)) {
+      lv_dropdown_set_selected(saver_times, i);
+    }
+  }
+  lv_obj_add_event_cb(saver_times, [](lv_event_t *e) {
+    const int32_t seconds = SCREENSAVER_TIMES[lv_dropdown_get_selected(lv_event_get_target(e))].seconds;
+    Config::get_instance()->set_ui("screensaver_sec", std::to_string(seconds));
+    static_cast<SettingPanel *>(lv_event_get_user_data(e))->refresh_sleep_timeout_warning();
+  }, LV_EVENT_VALUE_CHANGED, this);
+
+  lv_obj_t *style_row = add_setting(display_cont, "Screensaver style");
+  lv_obj_t *saver_styles = lv_dropdown_create(style_row);
+  lv_obj_set_width(saver_styles, Theme::scale_w(110));
+  lv_dropdown_set_options(saver_styles, backgrounds.c_str());
+  const std::string saver_style = conf->get<std::string>("/ui/screensaver_style", "none");
+  for (int i = 0; i < Background::OFFERED; i++) {
+    if (saver_style == Background::STYLES[i].name) {
+      lv_dropdown_set_selected(saver_styles, i);
+    }
+  }
+  lv_obj_add_event_cb(saver_styles, [](lv_event_t *e) {
+    Config::get_instance()->set_ui("screensaver_style",
+                                   Background::STYLES[lv_dropdown_get_selected(lv_event_get_target(e))].name);
+  }, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_t *saver_stays = add_switch(display_cont, "Keep the screensaver on", "screensaver_stays", false,
+                                     "The screen no longer turns off by itself");
+  lv_obj_t *saver_print = add_switch(display_cont, "Screensaver during a print", "screensaver_print");
+  screensaver_rows = {style_row, lv_obj_get_parent(saver_stays), lv_obj_get_parent(saver_print)};
   refresh_sleep_timeout_warning();
 
 #ifndef COSMOS
@@ -869,17 +921,24 @@ void SettingPanel::setting_changed(lv_event_t *event) {
   if (target == emergency_prompt_switch) {
     refresh_emergency_stop_warning();
   }
-  if (target == sleep_timeout_selector) {
-    refresh_sleep_timeout_warning();
-  }
+  refresh_sleep_timeout_warning();
 }
 
 void SettingPanel::refresh_sleep_timeout_warning() {
-  if (Config::get_instance()->get<int32_t>("/ui/display_sleep_sec") == -1) {
-    lv_obj_clear_flag(sleep_timeout_warning, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_add_flag(sleep_timeout_warning, LV_OBJ_FLAG_HIDDEN);
+  const Config *conf = Config::get_instance();
+  const auto show = [](lv_obj_t *obj, bool visible) {
+    if (visible) {
+      lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+  };
+  const int32_t sleep = conf->get<int32_t>("/ui/display_sleep_sec");
+  const int32_t saver = conf->get<int32_t>("/ui/screensaver_sec", -1);
+  for (auto *row : screensaver_rows) {
+    show(row, saver > 0);
   }
+  show(sleep_timeout_warning, sleep == -1 && saver <= 0);  // nothing stays in one place on the screensaver
 }
 
 #ifndef COSMOS

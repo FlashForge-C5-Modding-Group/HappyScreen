@@ -116,6 +116,7 @@ class SettingPanel {
   std::vector<I18n::Language> languages;
 #endif
   lv_obj_t *sleep_timeout_warning;
+  std::vector<lv_obj_t *> screensaver_rows;  // what there is to choose once it is on
   lv_obj_t *clock_selector;
   std::vector<int> clock_offsets;  // minutes from UTC, in the selector's order
   std::vector<lv_obj_t *> saved_switches;  // each holds its [ui] key

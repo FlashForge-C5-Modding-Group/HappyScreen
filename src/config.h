@@ -170,7 +170,7 @@ public:
 private:
     static constexpr const char* SAVED_KEYS[] = {
         "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar", "/ui/macros", "/ui/clock_utc_offset_min",
-        "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete", "/ui/background", "/ui/background_pause", "/ui/snake_best",
+        "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays", "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/snake_best",
         "/ui/preheat_presets", "/theme/mode", "/moonraker/host_2", "/moonraker/port_2", "/moonraker/use"};
 
     Config() = default;

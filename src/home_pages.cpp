@@ -39,6 +39,9 @@ HomePages::HomePages(lv_obj_t *parent)
         self->page_changed();
       }
     }
+    if (self->moved) {
+      self->moved();
+    }
   }, LV_EVENT_SCROLL, this);
 }
 
@@ -102,6 +105,11 @@ void HomePages::set_available(const std::string &id, bool now) {
 int HomePages::page_count() const {
   const int pages = layout ? static_cast<int>(layout->pages().size()) : 0;
   return pages + (editing_ && pages < HomeLayout::MAX_PAGES ? 1 : 0);  // the one that adds a page
+}
+
+float HomePages::position() const {
+  const int step = lv_obj_get_width(pager) + lv_obj_get_style_pad_column(pager, 0);
+  return lv_obj_get_width(pager) > 0 ? static_cast<float>(lv_obj_get_scroll_x(pager)) / step : current_;
 }
 
 void HomePages::show(int page) {

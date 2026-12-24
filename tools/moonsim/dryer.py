@@ -38,7 +38,7 @@ async def handle(cmd):
         return True
     if cmd.name in ("AFC_ACE_DRY", "AFC_ACE_DRY_STOP") and ace_object():
         minutes = cmd.get_float("DURATION", 90.0) if cmd.name == "AFC_ACE_DRY" else 0
-        STATE[ace_object()].update(ace_dryer="drying" if minutes else "stop", ace_dryer_duration=minutes,
+        STATE[ace_object()].update(ace_dryer="drying" if minutes else "stop", ace_dryer_duration=minutes * (60 if ace_object().startswith("AFC_ACE2") else 1),
                           ace_dryer_target=cmd.get_float("TEMP", 50.0) if minutes else 0, ace_dryer_remain=minutes * 60)
         S.mark(ace_object())
         return True

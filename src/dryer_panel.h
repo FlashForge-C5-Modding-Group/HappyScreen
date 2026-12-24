@@ -31,8 +31,12 @@ class DryerPanel {
     int hottest = 85;
     struct Spool {
       std::string material;
+      std::string vendor;
       std::string colour;
       bool filled;
+      bool operator==(const Spool &other) const {
+        return material == other.material && vendor == other.vendor && colour == other.colour && filled == other.filled;
+      }
     };
     std::vector<Spool> spools;
   };
@@ -53,6 +57,10 @@ class DryerPanel {
   const std::vector<Box> &units(bool vds) const { return vds ? chambers : aces; }
   void show(bool vds);
   void start(const Box &box, int temperature, int hours, bool keep_dry);
+  // starts, or first says so when that is too hot for what is in the box
+  void ask(const Box &box, int temperature, int hours, bool keep_dry);
+  // the hottest a material is to be dried at, 0 for one it does not know
+  static int limit_of(const std::string &material);
 
  private:
   enum class Page { Filament, Ace, Vds };
@@ -72,6 +80,7 @@ class DryerPanel {
   void stop(const Box &box);
   void open_sheet(const Box &box);
   void close_sheet();
+  void warn(const std::string &material, int limit);
   void show_numbers();
   Box both() const;
   std::vector<Box> &shown() { return page == Page::Vds ? chambers : aces; }
@@ -103,6 +112,7 @@ class DryerPanel {
   Box chosen;
   int temperature = 55;
   int hours = 8;
+  bool keep_dry = false;
   lv_obj_t *temperature_label = nullptr;
   lv_obj_t *hours_label = nullptr;
   lv_obj_t *keep_switch = nullptr;

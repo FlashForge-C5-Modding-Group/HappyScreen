@@ -512,6 +512,35 @@ static void test_filament_setup() {
   tap("Not now");
   assert(!showing("New filament in Lane 1"));
 
+  // an AFC that takes a brand is asked for one, and what is not in the lists is typed
+  const auto type = [](const char *text) {
+    tap("Other...");
+    auto *input = find_textarea(lv_scr_act());
+    input = input ? input : find_textarea(lv_layer_top());
+    assert(input);
+    lv_textarea_set_text(input, text);
+    lv_event_send(input, LV_EVENT_READY, nullptr);
+    lv_timer_handler();  // it is taken once the keyboard is done with its event
+  };
+  lane_update(f, {{"AFC_lane lane1", {{"filament_id", ""}, {"spool_vendor", ""}}}});
+  lane_update(f, out);
+  lane_update(f, in);
+  gcodes.clear();
+  tap("Choose material and colour");
+  type("   ");  // nothing: still the same question
+  assert(showing("PETG"));
+  type(" PLA \"Silk\" ");
+  assert(showing("No brand"));
+  type("My Brand");
+  tap("Red");
+  assert(showing("Lane 1: My Brand Red PLA Silk"));
+  assert(gcodes.empty());
+  tap("Save");
+  assert(gcodes.size() >= 3);
+  assert(gcodes[0] == "SET_MATERIAL LANE=lane1 MATERIAL=\"PLA Silk\"");
+  assert(gcodes[1] == "SET_FILAMENT_INFO LANE=lane1 VENDOR=\"My Brand\"");
+  assert(gcodes[2] == "SET_COLOR LANE=lane1 COLOR=F44336");
+
   // going offline leaves nothing on top
   lane_update(f, out);
   lane_update(f, in);
@@ -521,6 +550,58 @@ static void test_filament_setup() {
   std::puts("Guided filament setup tests passed");
 }
 #endif
+
+// It says only what it was given, stays on the screen, gets to every side of it,
+// and stands still while the display is off.
+static void test_screensaver() {
+  Screensaver saver;
+  auto *cover = lv_obj_get_child(lv_layer_sys(), -1);
+  auto *box = lv_obj_get_child(cover, 0);
+  assert(!saver.shown());
+  saver.show({"Bench", "1:05 pm", "", -1, "Done at 2:00 pm"});
+  assert(saver.shown());
+  const auto says = [&](const char *text) {
+    auto *label = find_label(cover, text);
+    return label && !lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN);
+  };
+  assert(says("Bench") && says("1:05") && says("pm"));
+  assert(!says("Done at 2:00 pm"));  // there is no print
+  saver.update({"Bench", "13:05", "10.0.0.5", 42, "Done at 14:35"});
+  assert(says("13:05") && !says("pm") && says("10.0.0.5") && says("42%") && says("Done at 14:35"));
+  saver.update({"Bench", "", "", 42, ""});
+  assert(!says("13:05") && !says("10.0.0.5") && says("42%") && !says("Done at 14:35"));
+
+  lv_timer_t *timer = lv_timer_get_next(nullptr);
+  while (timer && timer->user_data != &saver) {
+    timer = lv_timer_get_next(timer);
+  }
+  assert(timer);
+  bool left = false, right = false, top = false, bottom = false;
+  for (int i = 0; i < 4000; i++) {
+    timer->timer_cb(timer);
+    lv_obj_update_layout(cover);
+    const int x = lv_obj_get_x(box), y = lv_obj_get_y(box);
+    const int max_x = lv_obj_get_width(cover) - lv_obj_get_width(box);
+    const int max_y = lv_obj_get_height(cover) - lv_obj_get_height(box);
+    assert(x >= 0 && x <= max_x && y >= 0 && y <= max_y);
+    left = left || x == 0;
+    right = right || x == max_x;
+    top = top || y == 0;
+    bottom = bottom || y == max_y;
+  }
+  assert(left && right && top && bottom);
+
+  assert(!timer->paused);
+  saver.set_asleep(true);
+  assert(timer->paused);
+  saver.set_asleep(false);
+  assert(!timer->paused);
+  saver.hide();
+  assert(!saver.shown() && timer->paused);
+  saver.set_asleep(false);  // waking up does not bring it back
+  assert(timer->paused);
+  std::puts("Screensaver tests passed");
+}
 
 int main(int argc, char **argv) {
   assert(Config::get_instance()->load("happyscreen.cfg"));
@@ -535,6 +616,7 @@ int main(int argc, char **argv) {
   driver.hor_res = small ? 480 : 800;
   driver.ver_res = small ? 272 : 480;
   driver.draw_buf = &buffer;
+  driver.flush_cb = [](lv_disp_drv_t *drv, const lv_area_t *, lv_color_t *) { lv_disp_flush_ready(drv); };
   lv_disp_drv_register(&driver);
 
   if (mode == "--startup") {
@@ -548,6 +630,7 @@ int main(int argc, char **argv) {
   } else if (mode == "--spoolman" || mode == "--spoolman-small") {
     test_spoolman();
   } else {
+    test_screensaver();
     test_mmu();
 #ifdef MMU_BACKEND_AFC
     test_filament_setup();

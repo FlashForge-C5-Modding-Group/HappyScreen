@@ -74,6 +74,7 @@ void AfcBackend::refresh() {
   State *state = State::get_instance();
   json &afc = state->get_data("/printer_state/AFC"_json_pointer);
 
+  filament_info = false;
   slots.clear();
   lane_ids.clear();
   loaded_slot = -1;
@@ -284,6 +285,10 @@ void AfcBackend::refresh() {
       if (st.contains("material") && st["material"].is_string()) {
         slot.material = st["material"].template get<std::string>();
       }
+      // spoolman's, a spool tag's, or typed in; lanes that also have a filament_id
+      // are of an AFC that takes one without spoolman
+      slot.vendor = text_field(st, "spool_vendor");
+      filament_info = filament_info || st.contains("filament_id");
       if (st.contains("color") && st["color"].is_string()) {
         slot.colour = st["color"].template get<std::string>();
         if (!slot.colour.empty() && slot.colour[0] == '#') {
@@ -419,6 +424,14 @@ void AfcBackend::set_material(int slot, const std::string &material) {
   }
   ws.gcode_script(fmt::format("SET_MATERIAL LANE={} MATERIAL={}",
                               lane_id(slot), KWebSocketClient::quote_arg(material)));
+}
+
+void AfcBackend::set_vendor(int slot, const std::string &vendor) {
+  if (!valid(slot)) {
+    return;
+  }
+  ws.gcode_script(fmt::format("SET_FILAMENT_INFO LANE={} VENDOR={}", lane_id(slot),
+                              vendor.empty() ? "\"\"" : KWebSocketClient::quote_arg(vendor)));
 }
 
 void AfcBackend::set_weight(int slot, int grams) {

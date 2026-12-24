@@ -1917,7 +1917,7 @@ static void test_dryers() {
     return json{{"ace_connected", true}, {"ace_dryer", "drying"}, {"ace_temp", 40.6}, {"ace_dryer_target", 50},
                 {"ace_dryer_duration", duration}, {"ace_dryer_remain", remain}};
   };
-  report({{"creator5_dryer", vds}, {"AFC_ACE one", ace(240, 14000)}, {"AFC_ACE2 two", ace(240, 100)},
+  report({{"creator5_dryer", vds}, {"AFC_ACE one", ace(240, 14000)}, {"AFC_ACE2 two", ace(28800, 28773)},
           {"AFC_lane lane1", {{"unit", "one"}, {"material", "PLA"}, {"color", "#ff0000"}, {"prep", true}}},
           {"AFC_lane lane9", {{"unit", "Tools"}, {"material", "PLA"}}},
           {"configfile", {{"settings", {{"afc_ace2 two", {{"max_dryer_temperature", 65.0}}}}}}}});
@@ -1925,12 +1925,52 @@ static void test_dryers() {
   panel.attach(tab, true);
   assert(panel.units(false).size() == 2 && panel.units(true).empty() && lv_obj_get_child_cnt(tab) == 1);
   const auto &one = panel.units(false)[0];
-  assert(one.minutes_left == 233 && one.temperature == 41 && one.humidity == -1 && one.hottest == 55);  // was seconds
+  assert(one.minutes_left == 234 && one.temperature == 41 && one.humidity == -1 && one.hottest == 55);  // was seconds
   assert(one.spools.size() == 1 && one.spools[0].filled);
-  assert(panel.units(false)[1].minutes_left == 100 && panel.units(false)[1].hottest == 65);
+  assert(panel.units(false)[1].minutes_left == 480 && panel.units(false)[1].hottest == 65);
   panel.show(false);
   panel.start(panel.units(false)[1], 65, 12, true);
   assert(sent.back() == "AFC_ACE_DRY UNIT=two TEMP=65 DURATION=720");
+
+  // too hot for what is in it: nothing is sent before that is answered
+  for (const auto &known : std::vector<std::pair<const char *, int>>{{"PLA", 55}, {"pla+ silk", 55}, {"PLA-CF", 55},
+       {"PETG HF", 70}, {"PCTG", 70}, {"TPU 95A", 70}, {"ASA", 80}, {"PVA", 80}, {"PAHT-CF", 85}, {"PA6", 85}, {"PC", 0}, {"", 0}}) {
+    assert(DryerPanel::limit_of(known.first) == known.second);
+  }
+  const auto lane = [](const char *material, bool filled) {
+    return json{{"unit", "two"}, {"material", material}, {"prep", filled}};
+  };
+  const auto press = [](const char *text) {
+    auto *label = find_label(lv_scr_act(), text);
+    assert(label);
+    lv_event_send(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
+    lv_timer_handler();
+  };
+  report({{"AFC_ACE2 two", ace(0, 0)}, {"AFC_lane lane1", lane("PETG", true)}, {"AFC_lane lane2", lane("PLA Silk", true)},
+          {"AFC_lane lane3", lane("PC", true)}});
+  panel.detect();
+  panel.attach(tab, true);
+  panel.show(false);
+  sent.clear();
+  panel.ask(panel.units(false)[0], 55, 8, false);  // as hot as PLA goes
+  assert(sent.size() == 1 && !find_label(lv_scr_act(), "Dry at 55°"));
+  panel.ask(panel.units(false)[0], 70, 12, false);
+  assert(sent.size() == 1 && find_label(lv_scr_act(), "70° is too hot for PLA Silk"));
+  press("Cancel");
+  assert(sent.size() == 1);
+  panel.ask(panel.units(false)[0], 70, 12, false);
+  press("Dry at 55°");
+  assert(sent.back() == "AFC_ACE_DRY UNIT=two TEMP=55 DURATION=720");
+  panel.ask(panel.units(false)[0], 70, 12, false);
+  press("Dry at 70° anyway");
+  assert(sent.size() == 3 && sent.back() == "AFC_ACE_DRY UNIT=two TEMP=70 DURATION=720");
+  // a slot remembers what was in it, which says nothing once it is empty
+  report({{"AFC_ACE2 two", ace(0, 0)}, {"AFC_lane lane1", lane("PETG", true)}, {"AFC_lane lane2", lane("PLA", false)}});
+  panel.detect();
+  panel.attach(tab, true);
+  panel.show(false);
+  panel.ask(panel.units(false)[0], 70, 8, false);
+  assert(sent.size() == 4);
 
   // a VDS only without an ACE
   report({{"creator5_dryer", vds}});

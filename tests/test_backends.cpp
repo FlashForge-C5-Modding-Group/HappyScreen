@@ -479,6 +479,37 @@ static void test_verbs(KWebSocketClient &ws) {
 // A vendor renaming a field, or changing its type between versions, must not
 // take the UI down: refresh() runs on the websocket thread, where a json type
 // error is fatal.
+// a brand can be set without spoolman only on an AFC whose lanes have a filament_id
+static void test_brands(KWebSocketClient &ws) {
+  json j = afc_status();
+  j["printer_state"]["AFC_lane lane2"]["spool_vendor"] = "Polymaker";
+  j["printer_state"]["AFC_lane lane3"]["spool_vendor"] = nullptr;
+  load_state(j);
+  AfcBackend afc(ws);
+  afc.refresh();
+  CHECK_EQ(afc.slots[0].vendor, std::string(""));
+  CHECK_EQ(afc.slots[1].vendor, std::string("Polymaker"));
+  CHECK_EQ(afc.slots[2].vendor, std::string(""));
+  CHECK(!afc.can_set_vendor());
+
+  j["printer_state"]["AFC_lane lane1"]["filament_id"] = "";
+  load_state(j);
+  afc.refresh();
+  CHECK(afc.can_set_vendor());
+  sent.clear();
+  afc.set_vendor(0, "eSun");
+  CHECK_EQ(sent[0], std::string("SET_FILAMENT_INFO LANE=lane1 VENDOR=eSun"));
+  sent.clear();
+  afc.set_vendor(1, "Bambu Lab");
+  CHECK_EQ(sent[0], std::string("SET_FILAMENT_INFO LANE=lane2 VENDOR=\"Bambu Lab\""));
+  sent.clear();
+  afc.set_vendor(1, "");
+  CHECK_EQ(sent[0], std::string("SET_FILAMENT_INFO LANE=lane2 VENDOR=\"\""));
+  sent.clear();
+  afc.set_vendor(9, "eSun");
+  CHECK(sent.empty());
+}
+
 static void test_hostile_status(KWebSocketClient &ws) {
   const char *lane_fields[] = {"map", "color", "material", "prep", "load",
                                "tool_loaded", "loaded_to_hub", "weight",
@@ -1244,6 +1275,7 @@ int main() {
   test_spoolman(ws);
   test_permissions(ws);
   test_verbs(ws);
+  test_brands(ws);
   test_hostile_status(ws);
   test_tool_helpers();
   test_creator5(ws);

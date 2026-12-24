@@ -351,6 +351,7 @@ static void test_ssid_names(std::mutex &lock) {
   const std::string cyrillic = R"(\xd0\xa5\xd0\xbe\xd1\x80\xd0\xb8\xd0\xb7\xd0\xbe\xd0\xbd\xd1\x82)";
   results = normal_results +
       "00:11:22:33:44:66\t2412\t-50\t[WPA2-PSK-CCMP][ESS]\t" + cyrillic + "\n" +
+      "00:11:22:33:44:88\t5220\t-30\t[WPA2-PSK-CCMP][ESS]\t\\x00\\x00\\x00\n"  // hidden: not listed
       "00:11:22:33:44:77\t2412\t-60\t[ESS]\tCaf\\xc3\\xa9\n";
   saved_networks = networks_header + "3\t" + cyrillic + "\tany\t[CURRENT]\n";
   interface_ips = {{"wlan0", "192.168.1.40"}};
@@ -432,6 +433,31 @@ static void test_ssid_names(std::mutex &lock) {
     }
   }
   results = normal_results;
+
+  // typed in: looked for by name, whatever is in it, and with or without a password
+  {
+    WifiPanel panel(lock);
+    panel.foreground();
+    panel.add_network();
+    auto *input = find_object(lv_layer_top(), &lv_textarea_class);
+    assert(input && !lv_textarea_get_password_mode(input));
+    panel.submit_password();  // no name yet
+    lv_textarea_set_text(input, "My \"net\\");
+    command_history.clear();
+    panel.submit_password();
+    assert(lv_textarea_get_password_mode(input) && std::string(lv_textarea_get_text(input)).empty());
+    lv_textarea_set_text(input, "password");
+    panel.submit_password();
+    assert(sent("SET_NETWORK 7 ssid 4d7920226e65745c") && sent("SET_NETWORK 7 scan_ssid 1"));
+    panel.cancel_password_dialog();
+    panel.add_network();
+    lv_textarea_set_text(input, "open one");
+    panel.submit_password();
+    command_history.clear();
+    panel.submit_password();
+    assert(sent("SET_NETWORK 7 scan_ssid 1") && sent("SET_NETWORK 7 key_mgmt NONE"));
+    panel.cancel_password_dialog();
+  }
 }
 
 static void test_ethernet_without_wifi(std::mutex &lock) {

@@ -1,3 +1,4 @@
+#include "screensaver.h"
 #include "guppyscreen.h"
 #include "i18n.h"
 #include "background.h"
@@ -69,7 +70,8 @@ GuppyScreen *GuppyScreen::instance = NULL;
 lv_style_t GuppyScreen::style_container;
 lv_theme_t GuppyScreen::th_new;
 
-lv_obj_t *GuppyScreen::screen_saver = NULL;
+lv_obj_t *GuppyScreen::sleep_cover = NULL;
+std::unique_ptr<Screensaver> GuppyScreen::screensaver;
 
 KWebSocketClient GuppyScreen::ws(NULL);
 
@@ -172,22 +174,27 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
 
   GuppyScreen *gs = GuppyScreen::get();
 
-  screen_saver = lv_obj_create(lv_scr_act());
+  screensaver = std::make_unique<Screensaver>();
+  // Over all there is, dialogs and prompts too: the touch that wakes the screen
+  // must not also press what it cannot see
+  sleep_cover = lv_obj_create(lv_layer_sys());
+  lv_obj_set_style_radius(sleep_cover, 0, 0);
+  lv_obj_set_style_border_width(sleep_cover, 0, 0);
 
-  lv_obj_set_size(screen_saver, LV_PCT(100), LV_PCT(100));
-  lv_obj_set_style_bg_opa(screen_saver, LV_OPA_100, 0);
+  lv_obj_set_size(sleep_cover, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_style_bg_opa(sleep_cover, LV_OPA_100, 0);
 #ifdef GUPPY_FBDEV
 #ifndef COSMOS
   // with the backlight off it only has to catch the waking touch
   if (!backlight_dir.empty()) {
-    lv_obj_set_style_opa(screen_saver, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_opa(sleep_cover, LV_OPA_TRANSP, 0);
   }
 #endif
 #else
   // nothing blanks the panel here, so the screen saver itself has to be dark
-  lv_obj_set_style_bg_color(screen_saver, lv_color_black(), 0);
+  lv_obj_set_style_bg_color(sleep_cover, lv_color_black(), 0);
 #endif
-  lv_obj_move_background(screen_saver);
+  lv_obj_add_flag(sleep_cover, LV_OBJ_FLAG_HIDDEN);
 
 #ifdef GUPPY_CALIBRATE
   lv_obj_t *main_screen = lv_disp_get_scr_act(NULL);
@@ -228,6 +235,10 @@ void GuppyScreen::loop() {
   uint32_t inactive_baseline = lv_disp_get_inactive_time(NULL);
   uint32_t last_inactive = inactive_baseline;
   uint32_t sleep_checked = lv_tick_get();
+  uint32_t saver_after = 0;  // ms, 0 for not now
+  bool saver_stays = false;  // and the display does not go off
+  Screensaver &saver = *screensaver;
+  MainPanel &main_panel = instance->main_panel;
   SelfUpdate self_update;
   uint32_t update_checked = lv_tick_get();
 
@@ -254,6 +265,15 @@ void GuppyScreen::loop() {
     if (lv_tick_elaps(sleep_checked) >= 1000) {
       sleep_checked = lv_tick_get();
       display_sleep = conf->get<int32_t>("/ui/display_sleep_sec") * 1000;
+      const int32_t saver_sec = conf->get<int32_t>("/ui/screensaver_sec", -1);
+      const bool allowed = !main_panel.printing() || conf->get<bool>("/ui/screensaver_print", true);
+      if (!is_sleeping.load()) {  // a print that ends does not light the display up again
+        saver_after = saver_sec > 0 && allowed ? saver_sec * 1000 : 0;
+        saver_stays = saver_after > 0 && conf->get<bool>("/ui/screensaver_stays", false);
+      }
+      if (saver.shown() && !is_sleeping.load()) {
+        saver.update(main_panel.screensaver_info());
+      }
     }
     if (lv_tick_elaps(update_checked) >= 3000) {
       update_checked = lv_tick_get();
@@ -278,7 +298,18 @@ void GuppyScreen::loop() {
       last_inactive = current_inactive;
 
       const uint32_t effective_inactive = current_inactive - inactive_baseline;
-      if (effective_inactive > static_cast<uint32_t>(display_sleep)) {
+      const bool save = saver_after > 0 && effective_inactive > saver_after;
+      if (save != saver.shown()) {
+        const std::string style = conf->get<std::string>("/ui/screensaver_style", "none");
+        Background::set_screensaver(save ? style.c_str() : nullptr);
+        if (save) {
+          saver.show(main_panel.screensaver_info());
+        } else {
+          saver.hide();
+        }
+      }
+      // the screensaver has its time first, and the display's own starts after it
+      if (display_sleep > 0 && !saver_stays && effective_inactive > saver_after + display_sleep) {
         if (!is_sleeping.load()) {
           LOG_DEBUG("putting display to sleeping after {} ms effective inactivity", effective_inactive);
 #ifdef GUPPY_FBDEV
@@ -292,10 +323,11 @@ void GuppyScreen::loop() {
           }
 #endif
 #endif
-          lv_obj_move_foreground(screen_saver);
+          lv_obj_clear_flag(sleep_cover, LV_OBJ_FLAG_HIDDEN);
           // Draw the cover once, then stop drawing and animating until wake
           lv_refr_now(NULL);
           pause_while_asleep(true);
+          saver.set_asleep(true);
           ws.set_display_asleep(true);
           is_sleeping = true;
         }
@@ -314,7 +346,8 @@ void GuppyScreen::loop() {
 #endif
 #endif
           pause_while_asleep(false);
-          lv_obj_move_background(screen_saver);
+          saver.set_asleep(false);
+          lv_obj_add_flag(sleep_cover, LV_OBJ_FLAG_HIDDEN);
           ws.set_display_asleep(false);
           is_sleeping = false;
         }

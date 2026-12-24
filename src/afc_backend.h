@@ -22,6 +22,8 @@ class AfcBackend : public MmuBackend {
   void eject(int slot) override;
   void set_colour(int slot, const std::string &hex) override;
   void set_material(int slot, const std::string &material) override;
+  bool can_set_vendor() const override { return filament_info; }
+  void set_vendor(int slot, const std::string &vendor) override;
   void set_backup(int slot, int backup) override;
   void reset_failure() override;
   // a slot with one of Spoolman's spools is not configurable at all; without
@@ -58,6 +60,7 @@ class AfcBackend : public MmuBackend {
   void assign_spool(int slot, int spool_id) override;
 
  private:
+  bool filament_info = false;  // new enough for SET_FILAMENT_INFO
   // MmuSlot::name is a display name; AFC's gcode needs the raw lane name, so
   // keep them side by side, indexed the same as slots
   const std::string &lane_id(int slot) const {
