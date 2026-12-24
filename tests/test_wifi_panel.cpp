@@ -496,7 +496,7 @@ static void test_ethernet_without_wifi(std::mutex &lock) {
 }
 
 int main() {
-  assert(Config::get_instance()->load("grumpyscreen.cfg"));
+  assert(Config::get_instance()->load("happyscreen.cfg"));
   lv_init();
   static lv_color_t pixels[800];
   lv_disp_draw_buf_t buffer;
@@ -598,7 +598,7 @@ int main() {
   const auto config_path = "/tmp/grumpyscreen-wifi-test-" + std::to_string(getpid()) + ".cfg";
   for (const auto &value : {"", "0", "-1", "invalid", "1", "2", "30", "4294967", "4294968", "9223372036854775807"}) {
     std::ofstream(config_path) << "[ui]\nwifi_scan_timeout_sec: " << value << '\n';
-    assert(Config::get_instance()->load("grumpyscreen.cfg"));
+    assert(Config::get_instance()->load("happyscreen.cfg"));
     assert(Config::get_instance()->load_override(config_path));
     WifiPanel panel(lock);
     panel.foreground();

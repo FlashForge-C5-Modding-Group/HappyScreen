@@ -54,7 +54,7 @@ int main(void) {
     const char* config_file_env = std::getenv("CONFIG_FILE");
     fs::path config_path = config_file_env && config_file_env[0] != '\0'
         ? fs::path(config_file_env)
-        : fs::canonical("/proc/self/exe").parent_path() / "grumpyscreen.cfg";
+        : fs::canonical("/proc/self/exe").parent_path() / "happyscreen.cfg";
 
     Config *conf = Config::get_instance();
     if (fs::exists(config_path)) {

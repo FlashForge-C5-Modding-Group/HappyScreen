@@ -180,39 +180,39 @@ fi
 docker_make "${MAKE_ARGS[@]}" || exit $?
 #docker_make "bootstrap" $1 || exit $?
 
-cp $CURRENT_DIR/grumpyscreen.cfg "$BUILD_DIR/bin/"
+cp $CURRENT_DIR/happyscreen.cfg "$BUILD_DIR/bin/"
 
-if [ -n "$PRINTER_IP" ] && [ -f "$BUILD_DIR/bin/grumpyscreen" ] && { [ "$TARGET_BASE" = "mips" ] || [ "$TARGET_BASE" = "rpi" ]; }; then
+if [ -n "$PRINTER_IP" ] && [ -f "$BUILD_DIR/bin/happyscreen" ] && { [ "$TARGET_BASE" = "mips" ] || [ "$TARGET_BASE" = "rpi" ]; }; then
   if [ "$TARGET_BASE" = "mips" ]; then
     echo "Copying to root@$PRINTER_IP (Password is $PASSWORD) ..."
-    sshpass -p $PASSWORD scp "$BUILD_DIR/bin/grumpyscreen" root@$PRINTER_IP:
-    sshpass -p $PASSWORD ssh root@$PRINTER_IP "mv /root/grumpyscreen /usr/data/grumpyscreen/grumpyscreen"
+    sshpass -p $PASSWORD scp "$BUILD_DIR/bin/happyscreen" root@$PRINTER_IP:
+    sshpass -p $PASSWORD ssh root@$PRINTER_IP "mv /root/happyscreen /usr/data/grumpyscreen/grumpyscreen"
 
-    cp grumpyscreen.cfg /tmp
+    cp happyscreen.cfg /tmp
 
     if [ "$COSMOS" = "true" ]; then
-      if ! grep -q 'cosmos_update_cmd' /tmp/grumpyscreen.cfg; then
-          sed -i '/^\[commands\]/a cosmos_update_cmd: /bin/true' /tmp/grumpyscreen.cfg
+      if ! grep -q 'cosmos_update_cmd' /tmp/happyscreen.cfg; then
+          sed -i '/^\[commands\]/a cosmos_update_cmd: /bin/true' /tmp/happyscreen.cfg
       fi
     fi
 
-    sshpass -p $PASSWORD scp /tmp/grumpyscreen.cfg root@$PRINTER_IP:
-    sshpass -p $PASSWORD ssh root@$PRINTER_IP "mv /root/grumpyscreen.cfg /usr/data/grumpyscreen/grumpyscreen.cfg"
+    sshpass -p $PASSWORD scp /tmp/happyscreen.cfg root@$PRINTER_IP:
+    sshpass -p $PASSWORD ssh root@$PRINTER_IP "mv /root/happyscreen.cfg /usr/data/grumpyscreen/happyscreen.cfg"
     sshpass -p $PASSWORD ssh root@$PRINTER_IP "/etc/init.d/S99grumpyscreen restart"
   else # rpi - assumes passwordless ssh i guess oops
     echo "Uploading to ${PI_USERNAME}@$PRINTER_IP ..."
-    cp grumpyscreen.cfg /tmp
-    scp "$BUILD_DIR/bin/grumpyscreen" $PI_USERNAME@$PRINTER_IP:/tmp/
-    sed -i 's:/etc/init.d/S99grumpyscreen restart:sudo systemctl restart grumpyscreen:g' /tmp/grumpyscreen.cfg
-    sed -i 's:/usr/data/pellcorp/tools/support.sh:/home/$PI_USERNAME/pellcorp/tools/support.sh:g' /tmp/grumpyscreen.cfg
-    sed -i 's:/sbin/halt:sudo systemctl poweroff:g' /tmp/grumpyscreen.cfg
+    cp happyscreen.cfg /tmp
+    scp "$BUILD_DIR/bin/happyscreen" $PI_USERNAME@$PRINTER_IP:/tmp/
+    sed -i 's:/etc/init.d/S99grumpyscreen restart:sudo systemctl restart grumpyscreen:g' /tmp/happyscreen.cfg
+    sed -i 's:/usr/data/pellcorp/tools/support.sh:/home/$PI_USERNAME/pellcorp/tools/support.sh:g' /tmp/happyscreen.cfg
+    sed -i 's:/sbin/halt:sudo systemctl poweroff:g' /tmp/happyscreen.cfg
 
     # rpi does not have factory reset
-    sed -i 's:/etc/init.d/S58factoryreset reset::g' /tmp/grumpyscreen.cfg
+    sed -i 's:/etc/init.d/S58factoryreset reset::g' /tmp/happyscreen.cfg
 
-    scp /tmp/grumpyscreen.cfg $PI_USERNAME@$PRINTER_IP:/tmp/
-    ssh $PI_USERNAME@$PRINTER_IP "mv /tmp/grumpyscreen /home/$PI_USERNAME/grumpyscreen/grumpyscreen"
-    ssh $PI_USERNAME@$PRINTER_IP "mv /tmp/grumpyscreen.cfg /home/$PI_USERNAME/grumpyscreen/grumpyscreen.cfg"
+    scp /tmp/happyscreen.cfg $PI_USERNAME@$PRINTER_IP:/tmp/
+    ssh $PI_USERNAME@$PRINTER_IP "mv /tmp/happyscreen /home/$PI_USERNAME/grumpyscreen/grumpyscreen"
+    ssh $PI_USERNAME@$PRINTER_IP "mv /tmp/happyscreen.cfg /home/$PI_USERNAME/grumpyscreen/happyscreen.cfg"
     ssh $PI_USERNAME@$PRINTER_IP "sudo systemctl restart grumpyscreen"
   fi
 fi

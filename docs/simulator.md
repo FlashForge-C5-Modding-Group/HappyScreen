@@ -40,7 +40,7 @@ Point the screen's `[moonraker]` `host` and `port` at it, and set `thumbnail_pat
 | --- | --- | --- |
 | `SIM_BACKEND` | `afc` | `afc`, `hh` (Happy Hare) or `none` |
 | `SIM_LANES` | `4` | Lanes or gates |
-| `SIM_FANS` | `1` | How many of `grumpyscreen.cfg`'s fans exist (1-7) |
+| `SIM_FANS` | `1` | How many of `happyscreen.cfg`'s fans exist (1-7) |
 | `SIM_LEDS` | `1` | How many of its output_pin LEDs exist (0-5) |
 | `SIM_SPOOLMAN` | `push` | `off`, `readonly`, `push` or `pull` |
 | `SIM_PRINTING` | `0` | `1` starts `quick_cube.gcode`, or name a file |
@@ -50,7 +50,7 @@ Point the screen's `[moonraker]` `host` and `port` at it, and set `thumbnail_pat
 | `SIM_WIFI_ARGS` | | Any `fake_wpa_supplicant.py` flag |
 | `SIM_PORT` | `7125` | Moonraker port |
 | `SIM_BUILD` | | Build folder to run, e.g. `build/sdl` |
-| `SIM_CFG_SRC` | `grumpyscreen.cfg` | Config the session config is made from |
+| `SIM_CFG_SRC` | `happyscreen.cfg` | Config the session config is made from |
 | `SIM_CFG_OVERRIDE` | | Override file copied into the session |
 | `SIM_KEEP` | `0` | `1` keeps other UIs running, for side-by-side ports |
 
@@ -117,7 +117,7 @@ still work. Omitting `--scan-mode`, or choosing `normal`, restores normal scans.
 Both modes also work when running `fake_wpa_supplicant.py` on its own.
 
 The UI detects the missing completion; it cannot identify why supplicant or
-the driver stalled. GrumpyScreen logs `Wi-Fi scan timed out` at error level,
+the driver stalled. HappyScreen logs `Wi-Fi scan timed out` at error level,
 so no debug setting is needed to see the timeout. In the simulator, look in
 the session's `screen-*.log`; `wpa.log` records which scan response or events
 were deliberately withheld. On a printer, diagnosing the underlying cause

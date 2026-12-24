@@ -34,7 +34,7 @@ WPA_CLIENT_A	= $(DEPS_LIB_DIR)/libwpa_client.a
 LIBHV_INPUTS	:= $(shell find libhv \( -path libhv/include -o -path libhv/lib \) -prune -o -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' -o -name 'Makefile*' -o -name 'config.mk' \) -print)
 WPA_CLIENT_INPUTS := $(shell find wpa_supplicant -type f \( -name '*.c' -o -name '*.h' -o -name 'Makefile*' -o -name '.config' \))
 LDFLAGS 		?= -static -Wl,--gc-sections -lm -L$(DEPS_LIB_DIR) -l:libhv.a -latomic -lpthread -L$(DEPS_LIB_DIR) -l:libwpa_client.a -lstdc++fs
-BIN 			= grumpyscreen
+BIN 			= happyscreen
 BUILD_DIR 		?= ./build
 BUILD_OBJ_DIR 	= $(BUILD_DIR)/obj
 BUILD_BIN_DIR 	= $(BUILD_DIR)/bin
@@ -219,7 +219,7 @@ default: libhv.a wpaclient $(TARGET)
 	@mkdir -p $(dir $(BUILD_BIN_DIR)/)
 	$(CXX) -o $(BUILD_BIN_DIR)/$(BIN) $(TARGET) $(LDFLAGS) $(LDLIBS)
 	@echo "CXX $<"
-	@$(STRIP) $(BUILD_BIN_DIR)/grumpyscreen
+	@$(STRIP) $(BUILD_BIN_DIR)/$(BIN)
 
 libhvclean:
 	$(MAKE) -C libhv clean

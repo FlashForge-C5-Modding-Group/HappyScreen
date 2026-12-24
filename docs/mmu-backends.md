@@ -165,7 +165,7 @@ json &objs = state->get_data("/printer_objs/objects"_json_pointer);
 `/printer_state/<object>` is live status. Type-check every field you read —
 `is_string()`, `is_boolean()`, `is_array()` — never just `is_null()`. Fields
 come and go across vendor versions and change type between them, and `refresh()`
-runs on the websocket thread: a `json` type error there takes grumpyscreen down.
+runs on the websocket thread: a `json` type error there takes HappyScreen down.
 
 ### Send
 

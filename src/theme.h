@@ -36,11 +36,11 @@ enum Colour {
 };
 
 // Install a palette in code instead of reading [theme]. For the one binary that
-// has no grumpyscreen.cfg (bootstrap); call before the first col().
+// has no happyscreen.cfg (bootstrap); call before the first col().
 void set_palette(const lv_color_t (&palette)[COLOUR_COUNT]);
 
 lv_color_t col(Colour c);
-// A colour from the [theme] section of grumpyscreen.cfg, e.g. "primary_colour".
+// A colour from the [theme] section of happyscreen.cfg, e.g. "primary_colour".
 lv_color_t cfg_col(const char *key);
 
 // the LVGL theme already owns these two (guppyscreen.cpp reads them from

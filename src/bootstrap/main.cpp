@@ -28,8 +28,8 @@ using json = nlohmann::json;
 
 namespace {
 constexpr double calibration_version = 2.0;
-// bootstrap has no grumpyscreen.cfg to read a [theme] from, so the whole
-// palette is compiled in here. These are the values grumpyscreen.cfg ships.
+// bootstrap has no happyscreen.cfg to read a [theme] from, so the whole
+// palette is compiled in here. These are the values happyscreen.cfg ships.
 constexpr uint32_t bootstrap_primary_rgb = 0x3B93C4;
 constexpr uint32_t bootstrap_secondary_rgb = 0xF44336;
 

@@ -523,7 +523,7 @@ static void test_filament_setup() {
 #endif
 
 int main(int argc, char **argv) {
-  assert(Config::get_instance()->load("grumpyscreen.cfg"));
+  assert(Config::get_instance()->load("happyscreen.cfg"));
   const std::string mode = argc > 1 ? argv[1] : "";
   const bool small = mode == "--small" || mode == "--spoolman-small";
   lv_init();

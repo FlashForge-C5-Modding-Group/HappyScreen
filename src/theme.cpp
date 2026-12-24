@@ -59,7 +59,7 @@ lv_color_t darken_filter_cb(const lv_color_filter_dsc_t *f, lv_color_t c, lv_opa
 
 }  // namespace
 
-// grumpyscreen.cfg is the one place the palette is spelled out, and every
+// happyscreen.cfg is the one place the palette is spelled out, and every
 // deployment ships a complete one, so a key that is missing or unreadable is a
 // broken config, not something to paper over with a second copy of the colours
 // here. It is reported once and drawn magenta so it cannot be missed.
@@ -86,7 +86,7 @@ void set_palette(const lv_color_t (&palette)[COLOUR_COUNT]) {
 
 lv_color_t col(Colour c) {
   if (!ready) {
-    // Every role is a [theme] key in grumpyscreen.cfg: <name>_colour.
+    // Every role is a [theme] key in happyscreen.cfg: <name>_colour.
     cache[BG]         = cfg_col("bg_colour");
     cache[SURFACE]    = cfg_col("surface_colour");
     cache[RAISED]     = cfg_col("raised_colour");

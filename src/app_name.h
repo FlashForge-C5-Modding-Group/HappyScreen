@@ -1,8 +1,7 @@
 #ifndef __APP_NAME_H__
 #define __APP_NAME_H__
 
-// What the screen calls itself. The program, its config and its service keep
-// the name grumpyscreen, which updates and printers go by.
+// What the screen calls itself.
 #ifdef COSMOS
 inline constexpr const char *APP_NAME = "Cosmos";
 #else

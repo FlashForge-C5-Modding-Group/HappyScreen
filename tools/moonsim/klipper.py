@@ -21,7 +21,7 @@ CONFIG = {}            # section -> typed settings; the object names, case kept
 MACROS = ["LOAD_FILAMENT", "C5_LOAD_ATTACHED_FILAMENT", "UNLOAD_FILAMENT", "_GUPPYSCREEN_EXTRUDE", "_GUPPYSCREEN_RETRACT",
           "_CLIENT_LINEAR_MOVE"]
 
-# grumpyscreen.cfg names these; --fans N / --leds N expose the first N
+# happyscreen.cfg names these; --fans N / --leds N expose the first N
 FAN_IDS = ["fan", "fan_generic part", "fan_generic chamber", "output_pin fan0",
            "output_pin fan1", "fan_generic auxiliary", "output_pin fan2"]
 LED_IDS = ["output_pin LED", "output_pin red_pin", "output_pin green_pin",

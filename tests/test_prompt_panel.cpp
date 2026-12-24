@@ -83,7 +83,7 @@ static void test_prompt_errors(PromptPanel &prompt, lv_obj_t *box) {
 }
 
 int main() {
-  assert(Config::get_instance()->load("grumpyscreen.cfg"));
+  assert(Config::get_instance()->load("happyscreen.cfg"));
   lv_init();
   static lv_color_t pixels[800];
   lv_disp_draw_buf_t buffer;

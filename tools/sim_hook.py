@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand-ins for grumpyscreen.cfg's [commands] while the simulator runs.
+"""Stand-ins for happyscreen.cfg's [commands] while the simulator runs.
 
 fake_moonraker.py writes these into the session's UI config instead of the device
 scripts, so the settings panel's buttons act on the simulation and never on

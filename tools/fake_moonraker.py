@@ -125,7 +125,7 @@ def extra_ui_sections():
 
 
 def write_ui_config(out_path, base_path):
-    """grumpyscreen.cfg for this session: our port, sim stand-ins
+    """happyscreen.cfg for this session: our port, sim stand-ins
     for every [commands] entry (so nothing touches the host), and sections for
     the extra hardware."""
     with open(base_path) as f:
@@ -215,8 +215,8 @@ def parse_args(argv=None):
     g.add_argument("--usb", action="store_true",
                    help="start with a simulated USB drive containing sample G-code files")
     g.add_argument("--latency", type=float, default=0.2, help="seconds before each rpc reply")
-    g.add_argument("--ui-config", help="write a grumpyscreen.cfg for this session here")
-    g.add_argument("--ui-config-base", default=os.path.join(HERE, "..", "grumpyscreen.cfg"),
+    g.add_argument("--ui-config", help="write a happyscreen.cfg for this session here")
+    g.add_argument("--ui-config-base", default=os.path.join(HERE, "..", "happyscreen.cfg"),
                    help="config the --ui-config one is derived from")
     g.add_argument("--http-thumbnails", action="store_true",
                    help="UI config sets thumbnail_path, so the UI downloads thumbnails over http "
@@ -224,8 +224,8 @@ def parse_args(argv=None):
 
     g = ap.add_argument_group("printer")
     g.add_argument("--extruders", type=int, default=1, choices=range(1, 9), help="extruder, extruder1, ...")
-    g.add_argument("--fans", type=int, default=1, help="how many of grumpyscreen.cfg's fans exist (1-%d)" % len(K.FAN_IDS))
-    g.add_argument("--leds", type=int, default=1, help="how many of grumpyscreen.cfg's output_pin leds exist (0-%d)" % len(K.LED_IDS))
+    g.add_argument("--fans", type=int, default=1, help="how many of happyscreen.cfg's fans exist (1-%d)" % len(K.FAN_IDS))
+    g.add_argument("--leds", type=int, default=1, help="how many of happyscreen.cfg's output_pin leds exist (0-%d)" % len(K.LED_IDS))
     g.add_argument("--rgb-led", action="store_true", help="add [led chamber_light] (colour_data, SET_LED)")
     g.add_argument("--heater-fans", action="store_true", help="add heater_fan hotend_fan + controller_fan mcu_fan")
     g.add_argument("--chamber-heater", action="store_true", help="add heater_generic chamber_heater")

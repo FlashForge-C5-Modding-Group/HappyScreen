@@ -4,7 +4,7 @@ The language is picked under Settings > Language, and saved as `language` in the
 
 COSMOS builds are English only: they have no language setting, and leave out the translation code, language files and accented fonts.
 
-Each language is a JSON file in `languages/`, next to the `grumpyscreen` binary:
+Each language is a JSON file in `languages/`, next to the `happyscreen` binary:
 
 ```json
 {

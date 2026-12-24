@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-// One button per [macro "GCODE"] section in grumpyscreen.cfg, sent through the console.
+// One button per [macro "GCODE"] section in happyscreen.cfg, sent through the console.
 // A macro whose Klipper G-code takes parameters gets a settings badge; holding
 // it opens a dialog to fill them in before sending.
 class MacroPanel {

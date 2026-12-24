@@ -10,7 +10,7 @@
 #
 #   SIM_BACKEND=hh SIM_LANES=8 ./sim.sh
 #   SIM_USB=1 ./sim.sh
-#   SIM_CFG_OVERRIDE=/path/to/grumpyscreen.ini ./sim.sh
+#   SIM_CFG_OVERRIDE=/path/to/happyscreen.cfg ./sim.sh
 #   SIM_ARGS="--extruders 2 --rgb-led --update nightly" ./sim.sh
 #   SIM_WIFI_ARGS="--scan-mode no-results" ./sim.sh
 #   python3 tools/fake_moonraker.py --help      # every SIM_ARGS flag
@@ -21,10 +21,10 @@ SESSION=/tmp/grumpy-sim-$PORT
 
 if [ -z "${SIM_BUILD:-}" ]; then
     for d in build/sdl-small build/sdl build; do
-        [ -x "$d/bin/grumpyscreen" ] && SIM_BUILD=$d && break
+        [ -x "$d/bin/happyscreen" ] && SIM_BUILD=$d && break
     done
 fi
-BIN="${SIM_BUILD:-build/sdl-small}/bin/grumpyscreen"
+BIN="${SIM_BUILD:-build/sdl-small}/bin/happyscreen"
 [ -x "$BIN" ] || { echo "ERROR: no build at $BIN; build one (./build.sh sdl --small) or set SIM_BUILD"; exit 1; }
 
 ARGS=(--port "$PORT" --lanes "${SIM_LANES:-4}" --backend "${SIM_BACKEND:-afc}"
@@ -52,7 +52,7 @@ done
 if ss -ltn 2>/dev/null | grep -q ":$PORT "; then echo "ERROR: port $PORT is in use"; exit 1; fi
 
 mkdir -p "$SESSION"
-SIM_CFG=$SESSION/grumpyscreen.cfg
+SIM_CFG=$SESSION/happyscreen.cfg
 rm -f "$SIM_CFG"
 cleanup() { kill "$MOCK_PID" ${WPA_PID:-} 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
@@ -60,7 +60,7 @@ trap cleanup EXIT INT TERM
 # the fake moonraker also writes this session's UI config; SIM_CFG_SRC picks
 # the config it starts from
 python3 -u tools/fake_moonraker.py "${ARGS[@]}" --ui-config "$SIM_CFG" \
-    --ui-config-base "${SIM_CFG_SRC:-grumpyscreen.cfg}" > "$SESSION/moonraker.log" 2>&1 &
+    --ui-config-base "${SIM_CFG_SRC:-happyscreen.cfg}" > "$SESSION/moonraker.log" 2>&1 &
 MOCK_PID=$!
 
 if [ "${SIM_WIFI:-1}" = 1 ]; then
@@ -83,7 +83,7 @@ echo "[sim] screen output: $SCREEN_LOG"
 
 # settings the UI saves stay in the session; a GUI restart (settings, factory
 # reset, shutdown) brings it straight back
-export CONFIG_OVERRIDE_FILE="$SESSION/grumpyscreen-override.cfg"
+export CONFIG_OVERRIDE_FILE="$SESSION/happyscreen-override.cfg"
 rm -f "$CONFIG_OVERRIDE_FILE"
 if [ -n "${SIM_CFG_OVERRIDE:-}" ]; then
     cp "$SIM_CFG_OVERRIDE" "$CONFIG_OVERRIDE_FILE"

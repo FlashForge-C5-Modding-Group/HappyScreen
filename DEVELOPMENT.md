@@ -19,9 +19,9 @@ https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository
 
 ## Building
 
-Clone the grumpyscreen repo (and submodules) and apply a couple of patches locally.
+Clone the HappyScreen repo (and submodules) and apply a couple of patches locally.
 
-1. `git clone --recursive https://github.com/pellcorp/grumpyscreen grumpyscreen && cd grumpyscreen`
+1. `git clone --recursive https://github.com/FlashForge-C5-Modding-Group/HappyScreen && cd HappyScreen`
 
 ### Build for Creality OS (K1, K1M, Ender 3 V3 KE, etc) 
 
@@ -43,11 +43,11 @@ The second form directly deploys it to your rpi based printer or dev box.
 
 ### Build Locally (SDL2)
 
-Mostly this is about getting good screenshots for the moment but you can build grumpyscreen locally with SDL2.
+Mostly this is about getting good screenshots for the moment but you can build HappyScreen locally with SDL2.
 
 ```
 ./build.sh sdl [--small]
-build/sdl/bin/grumpyscreen
+build/sdl/bin/happyscreen
 ```
 
 Add `--setup` before the target when you want to clean that target before building, for example `./build.sh --setup mips-small`.

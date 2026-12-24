@@ -1488,11 +1488,11 @@ static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
   const auto saved = Config::get_instance()->get<std::string>("/ui/home_pages");
   assert(saved == "print:3x1@0,0 nozzle@0,1 filament@2,1 fans@3,0 light@3,1 | temperatures@0,0 | move@0,0");
   // the main config predates the setting: the override still brings it back
-  assert(Config::get_instance()->load("grumpyscreen.cfg"));
+  assert(Config::get_instance()->load("happyscreen.cfg"));
   assert(Config::get_instance()->load_override(path));
   assert(Config::get_instance()->get<std::string>("/ui/home_pages") == saved);
   std::remove(path.c_str());
-  assert(Config::get_instance()->load("grumpyscreen.cfg"));
+  assert(Config::get_instance()->load("happyscreen.cfg"));
   select_page(tabs, 0);
 }
 
@@ -1703,7 +1703,7 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   take("printer.emergency_stop");
   lv_event_send(stop, LV_EVENT_CLICKED, nullptr);
   assert(requests.empty());
-  assert(Config::get_instance()->load("grumpyscreen.cfg"));
+  assert(Config::get_instance()->load("happyscreen.cfg"));
   std::remove(config_path.c_str());
   select_page(tabs, 0);
   main.set_klipper_ready(false);
@@ -1873,7 +1873,7 @@ static void test_japanese_font() {
 }
 
 int main(int argc, char **argv) {
-  assert(Config::get_instance()->load("grumpyscreen.cfg"));
+  assert(Config::get_instance()->load("happyscreen.cfg"));
   screen_width = argc > 1 && std::strcmp(argv[1], "--small") == 0 ? 480 : 800;
   screen_height = screen_width == 480 ? 272 : 480;
   screenshot.resize(screen_width * screen_height * 4);

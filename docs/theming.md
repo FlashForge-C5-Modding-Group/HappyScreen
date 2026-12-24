@@ -6,12 +6,12 @@ whole application when a token changes, at every resolution.
 
 The *structure* of the look (sizes, radii, which looks are used) is not
 configurable. The *palette* is: every `Colour` role can be set from `[theme]`
-as `<role>_colour: 0xRRGGBB` (see `grumpyscreen.cfg` for the list), on top of
+as `<role>_colour: 0xRRGGBB` (see `happyscreen.cfg` for the list), on top of
 the `primary_colour` and `secondary_colour` accents.
 
-`grumpyscreen.cfg` is the one place the palette is spelled out. Every key is
+`happyscreen.cfg` is the one place the palette is spelled out. Every key is
 required and the code carries no colour defaults: a deployment ships a complete
-`grumpyscreen.cfg` and customises through its override file, so a missing or
+`happyscreen.cfg` and customises through its override file, so a missing or
 unparseable key is a broken config. It is logged and drawn magenta. `col()`
 reads the keys once, the first time a colour is asked for, so a change needs a
 restart. Nothing is derived: set every role a palette needs, or override only
@@ -29,7 +29,7 @@ For a deliberately excessive example, use the included `themes/garish.cfg`
 override. Point `CONFIG_OVERRIDE_FILE` at it before starting the screen:
 
 ```sh
-CONFIG_OVERRIDE_FILE=themes/garish.cfg ./build/sdl/grumpyscreen
+CONFIG_OVERRIDE_FILE=themes/garish.cfg ./build/sdl/bin/happyscreen
 ```
 
 To preview it in the simulator while keeping the generated printer state, use
@@ -40,9 +40,9 @@ SIM_CFG_OVERRIDE=themes/garish.cfg ./sim.sh
 ```
 
 It changes only the `[theme]` keys, so all printer and simulator settings
-continue to come from `grumpyscreen.cfg`.
+continue to come from `happyscreen.cfg`.
 
-When adding a `Colour`, add its `[theme]` key to `grumpyscreen.cfg` and to
+When adding a `Colour`, add its `[theme]` key to `happyscreen.cfg` and to
 `col()`, and never reach for `lv_palette_*` in a panel: a role that is not in
 `Colour` cannot be themed.
 
