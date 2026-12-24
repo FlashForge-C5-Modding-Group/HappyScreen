@@ -1,3 +1,4 @@
+#include "fast_draw.h"
 #include "lvgl/lvgl.h"
 #include "theme.h"
 #include "lv_drivers/display/fbdev.h"
@@ -8,6 +9,9 @@
 #ifdef GUPPY_CALIBRATE
 #include "lv_tc.h"
 #include "lv_tc_screen.h"
+#endif
+#ifdef __GLIBC__
+#include <malloc.h>
 #endif
 #include <unistd.h>
 #include <pthread.h>
@@ -92,6 +96,11 @@ int main(void) {
     }
 #endif
 
+#ifdef __GLIBC__
+    // one pool for the few threads there are: each of its own would keep memory
+    mallopt(M_ARENA_MAX, 1);
+#endif
+
     GuppyScreen::init(hal_init);
     GuppyScreen::loop();
     return 0;
@@ -155,6 +164,8 @@ static void hal_init(lv_color_t primary, lv_color_t secondary) {
     }
 #endif
 
+    disp_drv.draw_ctx_init = fast_draw_ctx_init;
+    fast_draw_use_rotation(&disp_drv);
     disp = lv_disp_drv_register(&disp_drv);
 
 #ifdef GUPPY_SDL

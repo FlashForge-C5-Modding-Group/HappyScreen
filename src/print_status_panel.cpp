@@ -74,11 +74,22 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   // preview | progress over readings, and the buttons under both
   static lv_coord_t rows[] = {LV_GRID_FR(1), (lv_coord_t)scale_r(72), (lv_coord_t)scale_r(40), LV_GRID_TEMPLATE_LAST};
   static lv_coord_t cols[] = {LV_GRID_FR(4), LV_GRID_FR(7), LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(body, cols, rows);
-  lv_obj_set_grid_cell(thumbnail_cont, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
-  lv_obj_set_grid_cell(progress_card, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
-  lv_obj_set_grid_cell(readings, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
-  lv_obj_set_grid_cell(buttons_cont, LV_GRID_ALIGN_STRETCH, 0, 2, LV_GRID_ALIGN_STRETCH, 2, 1);
+  static lv_coord_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t tall_rows[] = {LV_GRID_FR(1), (lv_coord_t)scale_r(122), (lv_coord_t)scale_r(72),
+                                   (lv_coord_t)scale_r(54), LV_GRID_TEMPLATE_LAST};
+  if (tall()) {
+    lv_obj_set_grid_dsc_array(body, one_col, tall_rows);
+    int row = 0;
+    for (auto *part : {thumbnail_cont, progress_card, readings, buttons_cont}) {
+      lv_obj_set_grid_cell(part, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, row++, 1);
+    }
+  } else {
+    lv_obj_set_grid_dsc_array(body, cols, rows);
+    lv_obj_set_grid_cell(thumbnail_cont, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
+    lv_obj_set_grid_cell(progress_card, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
+    lv_obj_set_grid_cell(readings, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
+    lv_obj_set_grid_cell(buttons_cont, LV_GRID_ALIGN_STRETCH, 0, 2, LV_GRID_ALIGN_STRETCH, 2, 1);
+  }
   for (auto *card : {thumbnail_cont, progress_card, readings}) {
     lv_obj_add_style(card, &styles().row_card, 0);
     lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
@@ -142,7 +153,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   // a row of equal buttons, the word beside its icon
   lv_obj_set_flex_flow(buttons_cont, LV_FLEX_FLOW_ROW);
   for (ButtonContainer *b : {&pause_btn, &resume_btn, &again_btn, &cancel_btn, &finetune_btn, &objects_btn}) {
-    if (lv_disp_get_hor_res(NULL) < 640) {
+    if (tall() || lv_disp_get_hor_res(NULL) < 640) {
       b->use_plain();  // no room beside the icon
     } else {
       b->use_line();

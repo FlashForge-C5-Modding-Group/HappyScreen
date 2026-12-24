@@ -67,11 +67,12 @@ ExcludeObjectPanel::ExcludeObjectPanel(KWebSocketClient &websocket_client, std::
   close_page(panel_cont);
   back_btn.use_header("Objects");
   style_subpage(panel_cont, body);
-  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_flow(body, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-  // as tall as the page, and square like the bed
-  const int size = lv_disp_get_physical_ver_res(NULL) - scale_r(34) - 2 * gap();
+  // as tall as the page, or as wide, and square like the bed
+  const int size = tall() ? lv_disp_get_physical_hor_res(NULL) - 2 * gap()
+                          : lv_disp_get_physical_ver_res(NULL) - scale_r(34) - 2 * gap();
   lv_obj_add_style(plate, &styles().row_card, 0);
   lv_obj_set_style_bg_grad_dir(plate, LV_GRAD_DIR_NONE, 0);
   lv_obj_set_style_bg_color(plate, col(SURFACE), 0);
@@ -87,7 +88,7 @@ ExcludeObjectPanel::ExcludeObjectPanel(KWebSocketClient &websocket_client, std::
   lv_obj_align(zoom_in_btn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
   lv_obj_align(zoom_out_btn, LV_ALIGN_BOTTOM_RIGHT, -button - gap(), 0);
 
-  lv_obj_set_size(side, 0, LV_PCT(100));
+  lv_obj_set_size(side, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(side, 1);
   lv_obj_set_flex_flow(side, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_width(list, LV_PCT(100));

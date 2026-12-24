@@ -10,13 +10,26 @@
 #include <string>
 #include <vector>
 
-// One button per [macro "GCODE"] section in happyscreen.cfg, sent through the console.
+struct MacroButton {
+  std::string gcode;
+  std::string name;
+  std::string icon;
+};
+// The buttons the user chose, or all of the config's.
+std::vector<MacroButton> macro_buttons();
+// All there could be: those, the rest of the config's, and Klipper's macros by
+// name, without hidden ones and the ones that replace a command.
+std::vector<MacroButton> macro_candidates();
+bool save_macro_buttons(const std::vector<std::string> &gcodes);
+
+// One button each, sent through the console.
 // A macro whose Klipper G-code takes parameters gets a settings badge; holding
 // it opens a dialog to fill them in before sending.
 class MacroPanel {
  public:
   MacroPanel(lv_obj_t *parent, std::function<void(const std::string &)> send);
   ~MacroPanel();
+  void reload();  // other buttons were chosen
 
   struct KlipperParam {
     std::string name;
@@ -46,6 +59,7 @@ class MacroPanel {
     bool unsupported_parameter_count = false;
   };
 
+  void build();
   static void handle_click(lv_event_t *event);
   static void handle_popup_action(lv_event_t *event);
   static void handle_range_input(lv_event_t *event);

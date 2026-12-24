@@ -34,6 +34,10 @@ public:
         return patch_value("ui", key, value);
     }
 
+    bool set_moonraker(const std::string& key, const std::string& value) const {
+        return patch_value("moonraker", key, value);
+    }
+
     bool set_theme(const std::string& key, const std::string& value) const {
         return patch_value("theme", key, value);
     }

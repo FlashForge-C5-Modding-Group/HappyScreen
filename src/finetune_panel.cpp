@@ -41,7 +41,11 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
 
   static lv_coord_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   static lv_coord_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(body, col_dsc, row_dsc);
+  // upright: the four under each other, each pair over the steps it takes
+  static lv_coord_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t tall_rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_FR(1), LV_GRID_FR(1),
+                                   LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  lv_obj_set_grid_dsc_array(body, tall() ? one_col : col_dsc, tall() ? tall_rows : row_dsc);
   make_card(speed, 0, Icons::SPEED_UP_IMG, "Speed", "100%");
   make_card(flow, 1, Icons::FLOW_UP_IMG, "Flow", "100%");
   make_card(z, 2, Icons::HOME_Z, "Z offset", "0.0 mm");
@@ -53,7 +57,8 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
     s->seat_at_row_bottom();
   }
   lv_obj_set_grid_cell(multiplier_selector.get_container(), LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_END, 2, 1);
-  lv_obj_set_grid_cell(step_selector.get_container(), LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_END, 2, 1);
+  lv_obj_set_grid_cell(step_selector.get_container(), LV_GRID_ALIGN_STRETCH, tall() ? 0 : 1, 1, LV_GRID_ALIGN_END,
+                       tall() ? 5 : 2, 1);
 
   ws.register_notify_update(this);
 }
@@ -70,10 +75,11 @@ void FineTunePanel::make_card(Row &r, int cell, const void *icon, const char *na
   r.card = lv_obj_create(body);
   lv_obj_add_style(r.card, &styles().row_card, 0);
   lv_obj_clear_flag(r.card, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_pad_all(r.card, gap() + gap() / 2, 0);
-  lv_obj_set_style_pad_row(r.card, gap(), 0);
+  lv_obj_set_style_pad_all(r.card, tall() ? gap() : gap() + gap() / 2, 0);
+  lv_obj_set_style_pad_row(r.card, tall() ? gap() / 2 : gap(), 0);
   lv_obj_set_flex_flow(r.card, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_grid_cell(r.card, LV_GRID_ALIGN_STRETCH, cell % 2, 1, LV_GRID_ALIGN_STRETCH, cell / 2, 1);
+  lv_obj_set_grid_cell(r.card, LV_GRID_ALIGN_STRETCH, tall() ? 0 : cell % 2, 1, LV_GRID_ALIGN_STRETCH,
+                       tall() ? cell + cell / 2 : cell / 2, 1);
   const auto line = [&r] {
     auto *row = create_row(r.card);
     lv_obj_set_width(row, LV_PCT(100));
@@ -84,11 +90,11 @@ void FineTunePanel::make_card(Row &r, int cell, const void *icon, const char *na
   };
 
   auto *head = line();
-  lv_obj_set_height(head, scale_r(26));
+  lv_obj_set_height(head, scale_r(tall() ? 21 : 26));
   auto *image = lv_img_create(head);
   lv_img_set_src(image, icon);
   style_icon(image);
-  fit_img(image, scale_r(22), scale_r(22));
+  fit_img(image, scale_r(tall() ? 18 : 22), scale_r(tall() ? 18 : 22));
   auto *label = lv_label_create(head);
   lv_label_set_text(label, name);
   lv_obj_set_flex_grow(label, 1);

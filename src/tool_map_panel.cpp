@@ -58,10 +58,10 @@ void ToolMapPanel::build() {
 
   // the box is as wide as its spools need
   const int count = std::max<int>(1, columns.size());
-  const int name_w = scale_w(128);
+  const int name_w = scale_w(tall() ? 84 : 128);
   const int room = popout_row_w() - name_w - count * gap();
   const int cell_w = std::min(scale_w(58), room / count);
-  const int inner = std::max(scale_w(330), name_w + count * (cell_w + gap()));
+  const int inner = std::min(popout_row_w(), std::max(scale_w(330), name_w + count * (cell_w + gap())));
   lv_obj_set_width(box, inner + 2 * popout_pad() + 2 * border_w());
 
   const auto text = [](lv_obj_t *parent, const std::string &words, int font, Colour colour) {

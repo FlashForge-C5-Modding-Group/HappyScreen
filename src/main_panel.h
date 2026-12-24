@@ -21,6 +21,8 @@
 #include "preheat_popout.h"
 #include "home_pages.h"
 #include "macro_panel.h"
+#include "macro_editor.h"
+#include "dryer_panel.h"
 #include "lvgl/lvgl.h"
 
 #include <ctime>
@@ -46,6 +48,7 @@ class MainPanel : public NotifyConsumer {
   void set_firmware_restart_available(bool available);
   void set_klipper_ready(bool ready);
   void follow_web_language();
+  void moonraker_connected();
   void append_console_output(const std::string &text);
   // what the printer is called in Fluidd or Mainsail, or on the network
   void follow_printer_name();
@@ -147,6 +150,7 @@ class MainPanel : public NotifyConsumer {
   bool open_led_page();
   void update_filament_tab();
   void ensure_filament_tab();
+  void attach_dryers();
   // the sidebar's buttons in the user's order; each is the tab of a page
   std::vector<std::pair<std::string, lv_obj_t *>> tabs() const;
   void open_sidebar_editor();
@@ -196,6 +200,8 @@ class MainPanel : public NotifyConsumer {
   ButtonContainer macros_back_btn;
   lv_obj_t *macros_body;
   MacroPanel macro_panel;
+  MacroEditor macro_editor;
+  DryerPanel dryers;
   lv_obj_t *setting_tab;
   SettingPanel setting_panel;
   lv_obj_t *main_cont;

@@ -476,14 +476,15 @@ void PrintPanel::show_files(int scroll_y) {
     file_order.push_back(entry->full_path);
   }
   lv_obj_update_layout(browser_view);
-  tile_columns = std::clamp(lv_obj_get_content_width(file_grid) / std::max(scale_r(95), 128), 3, 4);
+  tile_columns = std::clamp(lv_obj_get_content_width(file_grid) / std::max(scale_r(95), 128), tall() ? 2 : 3, 4);
+  const int rows_shown = tall() ? 4 : 2;
   tile_width = (lv_obj_get_content_width(file_grid) - (tile_columns - 1) * gap()) / tile_columns;
-  tile_height = std::max(scale_r(96), (lv_obj_get_content_height(file_grid) - gap()) / 2);
+  tile_height = std::max(scale_r(96), (lv_obj_get_content_height(file_grid) - (rows_shown - 1) * gap()) / rows_shown);
   // Small galleries retain their existing widgets. Large libraries use only
-  // four rows, recycling those widgets as files enter and leave the viewport.
+  // two rows more than are shown, recycling those widgets as files enter and leave the viewport.
   const bool virtual_gallery = entries.size() > 24;
   lv_obj_set_layout(file_grid, virtual_gallery ? 0 : LV_LAYOUT_FLEX);
-  const size_t tile_count = virtual_gallery ? tile_columns * 4 : entries.size();
+  const size_t tile_count = virtual_gallery ? tile_columns * (rows_shown + 2) : entries.size();
   if (virtual_gallery) {
     const size_t rows = (entries.size() + tile_columns - 1) / tile_columns;
     const int total_height = rows * (tile_height + gap()) - gap();

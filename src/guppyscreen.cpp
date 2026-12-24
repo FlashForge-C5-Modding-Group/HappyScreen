@@ -211,9 +211,8 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
   // thread under lv_lock, but nothing above takes that lock, so connecting
   // any earlier lets a quick Moonraker reply race this function's own LVGL
   // calls and corrupt LVGL's event list.
-  std::string ws_url = fmt::format("ws://{}:{}/websocket",
-                                   conf->get<std::string>("/moonraker/host"),
-                                   conf->get<uint32_t>("/moonraker/port"));
+  const Config::Printer printer = conf->printer(conf->printer_in_use());
+  std::string ws_url = fmt::format("ws://{}:{}/websocket", printer.host, printer.port);
 
   LOG_INFO("connecting to printer at {}", ws_url);
   gs->connect_ws(ws_url);

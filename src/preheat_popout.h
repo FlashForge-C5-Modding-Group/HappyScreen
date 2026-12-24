@@ -31,7 +31,7 @@ class PreheatPopout {
   ~PreheatPopout();
 
   // caller holds lv_lock for all of these
-  void open(lv_coord_t x);  // from x to the right edge, beside the sidebar
+  void open(int navigation);  // from x to the right edge, beside the sidebar
   void close();
   // the temperatures or targets changed
   void update();

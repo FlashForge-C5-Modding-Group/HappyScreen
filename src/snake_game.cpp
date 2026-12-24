@@ -29,7 +29,7 @@ SnakeGame::SnakeGame()
 {
   back_btn.use_header("");
   style_subpage(page, body);
-  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_flow(body, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   // four arrows in a cross, pressed and not tapped so that a turn is at once
   const int key = scale_r(46);
@@ -46,8 +46,9 @@ SnakeGame::SnakeGame()
   arrow(LV_SYMBOL_LEFT, LV_ALIGN_LEFT_MID, [](lv_event_t *e) { static_cast<SnakeGame *>(lv_event_get_user_data(e))->turn(-1, 0); });
   arrow(LV_SYMBOL_RIGHT, LV_ALIGN_RIGHT_MID, [](lv_event_t *e) { static_cast<SnakeGame *>(lv_event_get_user_data(e))->turn(1, 0); });
   lv_obj_update_layout(page);
-  columns = std::max(8, (lv_obj_get_content_width(body) - 3 * key - 2 * gap()) / cell_px);
-  rows = std::max(8, lv_obj_get_content_height(body) / cell_px);
+  const int pad_room = 3 * key + 2 * gap();
+  columns = std::max(8, (lv_obj_get_content_width(body) - (tall() ? 0 : pad_room)) / cell_px);
+  rows = std::max(8, (lv_obj_get_content_height(body) - (tall() ? pad_room : 0)) / cell_px);
   lv_obj_add_style(field, &styles().row, 0);
   lv_obj_set_style_bg_color(field, col(SURFACE), 0);
   lv_obj_set_style_bg_opa(field, LV_OPA_COVER, 0);

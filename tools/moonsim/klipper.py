@@ -13,7 +13,7 @@ import random
 import re
 import time
 
-from . import state as S, mmu
+from . import dryer, state as S, mmu
 from .state import STATE, GcodeError, console, respond_info
 
 ROOM = 24.0
@@ -112,7 +112,8 @@ def build_objects(keep=()):
     ext = extruder_names()
     STATE["webhooks"] = {"state": S.KLIPPY["state"], "state_message": S.KLIPPY["message"]}
     STATE["configfile"] = {"config": raw_config(),
-                           "settings": {k.lower(): dict(v) for k, v in CONFIG.items()},
+                           "settings": {**{"gcode_macro " + m.lower(): {"gcode": ""} for m in MACROS},
+                                        **{k.lower(): dict(v) for k, v in CONFIG.items()}},
                            "warnings": [], "save_config_pending": False,
                            "save_config_pending_items": {}}
     STATE["mcu"] = {"mcu_version": "v0.13.0-mock", "mcu_build_versions": "gcc: (GCC) 12.2.0",
@@ -156,6 +157,7 @@ def build_objects(keep=()):
         STATE["c5_board_fans"] = {"mainboard_speed": 0.0, "psu_speed": 0.0}
     for m in MACROS:
         STATE["gcode_macro " + m] = {}
+    dryer.build(S.ARGS)
     STATE["print_stats"] = {"filename": "", "total_duration": 0.0, "print_duration": 0.0,
                             "filament_used": 0.0, "state": "standby", "message": "",
                             "info": {"total_layer": None, "current_layer": None}}
@@ -732,7 +734,7 @@ async def run_line(line, from_sd=False):
             mark("idle_timeout")
     handler = HANDLERS.get(cmd.name)
     if handler is None:
-        if await mmu.handle(cmd):
+        if await dryer.handle(cmd) or await mmu.handle(cmd):
             return 0.0
         if re.fullmatch(r"T\d+", cmd.name):
             await mmu.tool(int(cmd.name[1:]))

@@ -11,6 +11,8 @@
 #endif
 #include "colour_picker.h"
 #include "snake_game.h"
+#include "updates_page.h"
+#include "printers_page.h"
 #include "lvgl/lvgl.h"
 
 #include <functional>
@@ -25,6 +27,10 @@ class SettingPanel {
 
   lv_obj_t *get_container();
   void foreground();
+  void background();  // another tab was opened
+#ifndef COSMOS
+  void moonraker_connected();
+#endif
   void set_printer_name(const std::string &name);
   // Firmware restart is a Klipper RPC, so it only works while Moonraker is
   // connected to Klipper.
@@ -40,6 +46,7 @@ class SettingPanel {
   std::function<void()> edit_home;
   std::function<void()> reset_home;
   std::function<void()> edit_sidebar;
+  std::function<void()> edit_macros;
   std::function<void()> clock_changed;
 
   void handle_callback(lv_event_t *event);
@@ -97,6 +104,9 @@ class SettingPanel {
   lv_obj_t *language_cont;
   lv_obj_t *wifi_cont;
   lv_obj_t *actions_cont;
+#ifndef COSMOS
+  lv_obj_t *updates_cont;
+#endif
   lv_obj_t *about_cont;
   lv_obj_t *emergency_prompt_switch;
   lv_obj_t *emergency_stop_warning;
@@ -110,11 +120,15 @@ class SettingPanel {
   std::vector<int> clock_offsets;  // minutes from UTC, in the selector's order
   std::vector<lv_obj_t *> saved_switches;  // each holds its [ui] key
   PreheatEditor preheat_editor;
+  PrintersPage printers;
 #ifdef COSMOS
   UpdateManagerClient update_manager;
 #endif
 
   WifiPanel wifi_panel;
+#ifndef COSMOS
+  UpdatesPage updates;
+#endif
 
   ButtonContainer restart_klipper_btn;
   ButtonContainer restart_firmware_btn;

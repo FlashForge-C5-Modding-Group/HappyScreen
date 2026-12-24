@@ -23,6 +23,14 @@ Clone the HappyScreen repo (and submodules) and apply a couple of patches locall
 
 1. `git clone --recursive https://github.com/FlashForge-C5-Modding-Group/HappyScreen && cd HappyScreen`
 
+### Build for the Creator 5 and Creator 5 Pro
+
+This one uses Ingenic's own SDK (`mips-xburst2-linux-toolchain-r6.0.0`, GCC 12.1), for the SIMD of the printer's X2600. It needs no Docker.
+
+```
+INGENIC_SDK=/path/to/mips-xburst2-linux-toolchain-r6.0.0 ./build.sh c5
+```
+
 ### Build for Creality OS (K1, K1M, Ender 3 V3 KE, etc) 
 
 ```

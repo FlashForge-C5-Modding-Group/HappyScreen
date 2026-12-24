@@ -128,6 +128,9 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   , language_cont(add_section("Language", Icons::CLOCK_IMG))
   , wifi_cont(add_section("Network", LV_SYMBOL_WIFI))
   , actions_cont(add_section("Tools", Icons::NAV_TOOLS))
+#ifndef COSMOS
+  , updates_cont(add_section("Updates", LV_SYMBOL_DOWNLOAD))
+#endif
   , about_cont(add_section("About", Icons::INFO_IMG))
   , emergency_prompt_switch(nullptr)
   , emergency_stop_warning(nullptr)
@@ -140,6 +143,9 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   , update_manager(c, l)
 #endif
   , wifi_panel(l, embedded_wifi_options(wifi_cont))
+#ifndef COSMOS
+  , updates(c, l, updates_cont)
+#endif
   , restart_klipper_btn(actions_cont, Icons::RESTART_IMG, "Restart Klipper", &SettingPanel::_handle_callback, this,
         "Restart Klipper", "Do you want to restart klipper?", {"Back", "Restart Klipper"})
   , restart_firmware_btn(actions_cont, Icons::FIRMWARE_IMG, "Firmware Restart", &SettingPanel::_handle_callback, this,
@@ -166,12 +172,18 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   // categories at the left like a tablet's, one page of settings at the right
   lv_obj_set_style_pad_all(cont, 0, 0);
   lv_obj_set_style_pad_column(cont, 0, 0);
-  lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_ROW);
-  lv_obj_set_size(menu, scale_w(118), LV_PCT(100));
+  lv_obj_set_flex_flow(cont, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_row(cont, 0, 0);
+  if (tall()) {
+    lv_obj_set_size(menu, LV_PCT(100), LV_SIZE_CONTENT);  // four across, over the page
+    lv_obj_set_style_pad_column(menu, scale_r(3), 0);
+  } else {
+    lv_obj_set_size(menu, scale_w(118), LV_PCT(100));
+  }
   lv_obj_set_style_pad_all(menu, gap(), 0);
   lv_obj_set_style_pad_row(menu, scale_r(3), 0);
-  lv_obj_set_flex_flow(menu, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_size(pages, 0, LV_PCT(100));
+  lv_obj_set_flex_flow(menu, tall() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_size(pages, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(pages, 1);
   select(0);
   create_about();
@@ -237,9 +249,27 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   add_button(add_setting(home_cont, "Sidebar order"), "Edit", [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->edit_sidebar();
   });
+  add_button(add_setting(home_cont, "Macro buttons", "Choose which macros have a button"), "Edit", [](lv_event_t *e) {
+    static_cast<SettingPanel *>(lv_event_get_user_data(e))->edit_macros();
+  });
   add_button(add_setting(home_cont, "Restore the original home screen"), "Restore", [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->reset_home();
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->edit_home();
+  });
+  // which printer this is a screen of, over the networks
+  lv_obj_set_flex_flow(wifi_cont, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(wifi_cont, 0, 0);
+  lv_obj_set_flex_grow(lv_obj_get_child(wifi_cont, 0), 1);
+  lv_obj_t *printer_row = create_row(wifi_cont);
+  lv_obj_move_to_index(printer_row, 0);
+  lv_obj_set_size(printer_row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_top(printer_row, gap(), 0);
+  lv_obj_set_style_pad_right(printer_row, gap(), 0);
+  lv_obj_set_style_pad_left(printer_row, tall() ? gap() : 0, 0);
+  const std::string shown = PrintersPage::text(conf->printer(conf->printer_in_use()));
+  add_button(add_setting(printer_row, "Printer", shown == "127.0.0.1" || shown == "localhost" ? "This printer" : shown.c_str()),
+             "Change", [](lv_event_t *e) {
+    static_cast<SettingPanel *>(lv_event_get_user_data(e))->printers.open();
   });
   add_button(add_setting(prints_cont, "Preheat temperatures"), "Edit", [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->preheat_editor.open();
@@ -332,7 +362,9 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     return control;
   };
   add_switch(language_cont, "24-hour clock", "clock_24h");
-  add_switch(home_cont, "Show the IP address on the home screen", "show_ip");
+  if (!tall()) {  // there is no room for it
+    add_switch(home_cont, "Show the IP address on the home screen", "show_ip");
+  }
   add_switch(prints_cont, "Show a summary when a print finishes", "show_print_complete");
 
   lv_obj_t *emergency_row = add_setting(prints_cont, "Confirm emergency stop");
@@ -474,26 +506,39 @@ lv_obj_t *SettingPanel::get_container() {
 
 lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
   auto *button = lv_btn_create(menu);
-  lv_obj_set_width(button, LV_PCT(100));
-  lv_obj_set_flex_grow(button, 1);
-  lv_obj_set_style_max_height(button, scale_r(40), 0);
+  if (tall()) {
+    // four across, the icon over the name
+    lv_obj_set_size(button, (lv_disp_get_hor_res(NULL) - 2 * gap() - 3 * scale_r(3)) / 4, scale_r(42));
+  } else {
+    lv_obj_set_width(button, LV_PCT(100));
+    lv_obj_set_style_max_height(button, scale_r(40), 0);
+    lv_obj_set_flex_grow(button, 1);
+  }
   lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
   lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_CHECKED);
   paint(button, theme_primary(), LV_STATE_CHECKED);
   lv_obj_set_style_text_color(button, col(ON_PRIMARY), LV_STATE_CHECKED);
-  lv_obj_set_style_pad_hor(button, gap(), 0);
+  lv_obj_set_style_pad_hor(button, tall() ? gap() / 2 : gap(), 0);
   lv_obj_set_style_pad_column(button, gap(), 0);
-  lv_obj_set_flex_flow(button, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(button, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(button, scale_r(1), 0);
+  lv_obj_set_style_pad_ver(button, 0, 0);
+  lv_obj_set_flex_flow(button, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(button, tall() ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   auto *image = lv_img_create(button);
   lv_img_set_src(image, icon);
   if (lv_img_src_get_type(icon) == LV_IMG_SRC_VARIABLE) {
     style_icon(image);
-    fit_img(image, scale_r(20), scale_r(20));
+    fit_img(image, scale_r(tall() ? 18 : 20), scale_r(tall() ? 18 : 20));
   }
   auto *label = lv_label_create(button);
   lv_label_set_text(label, name);
-  lv_obj_set_flex_grow(label, 1);
+  if (tall()) {
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(label, scale_font(9), 0);
+  } else {
+    lv_obj_set_flex_grow(label, 1);
+  }
   lv_obj_set_height(label, lv_font_get_line_height(lv_obj_get_style_text_font(label, 0)));
   Theme::fit_text(label);
   lv_obj_add_event_cb(button, [](lv_event_t *e) {
@@ -529,6 +574,18 @@ void SettingPanel::foreground() {
   refresh_section();
 }
 
+void SettingPanel::background() {
+#ifndef COSMOS
+  updates.close();
+#endif
+}
+
+#ifndef COSMOS
+void SettingPanel::moonraker_connected() {
+  updates.reconnected();
+}
+#endif
+
 void SettingPanel::set_printer_name(const std::string &name) {
   (lv_label_set_text)(about_name, name.c_str());
 }
@@ -540,6 +597,13 @@ void SettingPanel::refresh_section() {
   if (sections[selected].page == about_cont) {
     refresh_about();
   }
+#ifndef COSMOS
+  if (sections[selected].page == updates_cont) {
+    updates.open();
+  } else {
+    updates.close();
+  }
+#endif
 }
 
 void SettingPanel::show_background_options() {

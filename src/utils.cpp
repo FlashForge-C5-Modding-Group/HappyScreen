@@ -70,7 +70,8 @@ namespace KUtils {
       }
 
       Config *conf = Config::get_instance();
-      std::string moonraker_host = conf->get<std::string>("/moonraker/host");
+      const Config::Printer printer = conf->printer(conf->printer_in_use());
+      const std::string &moonraker_host = printer.host;
       std::string fname = relative_path.substr(relative_path.find_last_of("/\\") + 1);
 
       const bool is_running_local = moonraker_host == "localhost" || moonraker_host == "127.0.0.1";
@@ -93,7 +94,7 @@ namespace KUtils {
               fs::path(fname).extension().string());
           std::string thumb_url = fmt::format("http://{}:{}/server/files/gcodes/{}",
                       moonraker_host,
-                      conf->get<uint32_t>("/moonraker/port"),
+                      printer.port,
                       HUrl::escape(relative_path, "/"));
 
           LOG_DEBUG("Download thumb {} -> {}", thumb_url, fullpath);

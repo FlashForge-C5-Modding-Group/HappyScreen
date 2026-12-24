@@ -225,15 +225,16 @@ void MmuPanel::create(lv_obj_t *parent) {
   cards_row1 = create_row(cont);
   lv_obj_set_width(cards_row1, LV_PCT(100));
   lv_obj_set_flex_grow(cards_row1, 1);
-  lv_obj_set_flex_flow(cards_row1, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(cards_row1, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  // upright, each row's four are two by two
+  lv_obj_set_flex_flow(cards_row1, tall() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(cards_row1, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, tall() ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_CENTER);
 
   // Row 2: Spools 5 - 8
   cards_row2 = create_row(cont);
   lv_obj_set_width(cards_row2, LV_PCT(100));
   lv_obj_set_flex_grow(cards_row2, 1);
-  lv_obj_set_flex_flow(cards_row2, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(cards_row2, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_flex_flow(cards_row2, tall() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(cards_row2, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, tall() ? LV_FLEX_ALIGN_SPACE_BETWEEN : LV_FLEX_ALIGN_CENTER);
 
   // Row 3: Page navigation (if > 8 spools). Aligned, not flexed: hiding one
   // arrow must not shift the page label. Kept low: every pixel here comes
@@ -289,8 +290,9 @@ void MmuPanel::create_edit_screen() {
   lv_obj_t *about = create_row(body);
   lv_obj_set_width(about, LV_PCT(100));
   lv_obj_set_flex_grow(about, 1);
-  lv_obj_set_flex_flow(about, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(about, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_flex_flow(about, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_row(about, 5 * gap(), 0);
+  lv_obj_set_flex_align(about, tall() ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_hor(about, 4 * gap(), 0);
   lv_obj_set_style_pad_column(about, 5 * gap(), 0);
 
@@ -310,8 +312,9 @@ void MmuPanel::create_edit_screen() {
   lv_obj_center(edit_spool);
 
   lv_obj_t *words = create_row(about);
-  lv_obj_set_size(words, 0, LV_SIZE_CONTENT);
-  lv_obj_set_flex_grow(words, 1);
+  lv_obj_set_size(words, tall() ? LV_PCT(100) : 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(words, tall() ? 0 : 1);
+  lv_obj_set_style_text_align(words, tall() ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
   lv_obj_set_flex_flow(words, LV_FLEX_FLOW_COLUMN);
   const auto line = [words](int font, Colour colour) {
     lv_obj_t *label = lv_label_create(words);
@@ -329,13 +332,18 @@ void MmuPanel::create_edit_screen() {
 
   // What can be done with it, in one row along the bottom.
   lv_obj_t *actions = create_row(body);
-  lv_obj_set_size(actions, LV_PCT(100), scale_r(60));
-  lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
+  // or upright in rows of three
+  lv_obj_set_size(actions, LV_PCT(100), tall() ? LV_SIZE_CONTENT : scale_r(60));
+  lv_obj_set_flex_flow(actions, tall() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
   const auto action = [this, actions](const lv_img_dsc_t *icon, const char *text) {
     auto button = std::make_unique<ButtonContainer>(actions, icon, text, &MmuPanel::_handle_edit_action, this);
     button->use_plain();
-    lv_obj_set_size(button->get_container(), 0, LV_PCT(100));
-    lv_obj_set_flex_grow(button->get_container(), 1);
+    if (tall()) {
+      lv_obj_set_size(button->get_container(), (lv_disp_get_hor_res(NULL) - 4 * gap()) / 3, scale_r(56));
+    } else {
+      lv_obj_set_size(button->get_container(), 0, LV_PCT(100));
+      lv_obj_set_flex_grow(button->get_container(), 1);
+    }
     return button;
   };
   edit_load_btn = action(Icons::LOAD_FILAMENT_IMG, "Load");
@@ -488,6 +496,17 @@ lv_color_t MmuPanel::slot_colour(const MmuSlot &slot, bool *valid) {
   *valid = parse_colour(slot.colour, &c);
   return c;
 }
+// Upright, four cards share their row two by two, and it is laid out by now.
+static void size_card(lv_obj_t *card) {
+  if (tall()) {
+    const lv_obj_t *row = lv_obj_get_parent(card);
+    lv_obj_set_size(card, (lv_obj_get_content_width(row) - gap()) / 2, (lv_obj_get_content_height(row) - gap()) / 2);
+    return;
+  }
+  lv_obj_set_height(card, LV_PCT(100));
+  lv_obj_set_flex_grow(card, 1);
+}
+
 // Builds the cards for a page *shape*: how many, and whether they share the
 // height with a second row. Nothing slot-specific is set here -- populate()
 // fills that on every redraw, so flipping to a page of the same shape reuses
@@ -508,6 +527,7 @@ void MmuPanel::rebuild_grid(size_t page_count) {
   } else {
     lv_obj_clear_flag(cards_row2, LV_OBJ_FLAG_HIDDEN);
   }
+  lv_obj_update_layout(cont);
 
   for (size_t i = 0; i < page_count; i++) {
     bool is_row2 = i >= CARDS_PER_ROW;
@@ -515,8 +535,7 @@ void MmuPanel::rebuild_grid(size_t page_count) {
 
     Card card;
     card.cont = lv_obj_create(parent_row);
-    lv_obj_set_height(card.cont, LV_PCT(100));
-    lv_obj_set_flex_grow(card.cont, 1);
+    size_card(card.cont);
     // A lane is the biggest button on the screen, so it is styled as one: the
     // button grey inside the same hairline every button set wears, and the
     // accent under a finger.
@@ -579,8 +598,7 @@ void MmuPanel::rebuild_grid(size_t page_count) {
   auto fill_row = [](lv_obj_t *row, size_t missing) {
     for (size_t i = 0; i < missing; i++) {
       lv_obj_t *sp = create_row(row);
-      lv_obj_set_height(sp, LV_PCT(100));
-      lv_obj_set_flex_grow(sp, 1);
+      size_card(sp);
       lv_obj_clear_flag(sp, LV_OBJ_FLAG_CLICKABLE);
     }
   };

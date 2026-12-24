@@ -364,6 +364,24 @@ def build_updates():
         "moonraker": git_entry(base, "moonraker", "Arksine", "v0.9.3-123", "9e676eba"),
         "klipper": git_entry(base, "klipper", "Klipper3d", "v0.13.0-40", "5ea84ea0"),
     }
+    if S.ARGS.creator5:
+        def app(name, owner, version, remote):
+            return dict(base, name=name, configured_type="executable" if name.endswith("screen") else "web",
+                        repo_name=name, owner=owner, version=version, remote_version=remote, rollback_version=version,
+                        last_error="")
+        oc = git_entry(base, "opencreator", "FlashForge-C5-Modding-Group", "0.1.18-14", "a6df0920")
+        oc.update(remote_version="0.1.18-17", commits_behind_count=3)
+        UPDATE["entries"]["klipper"].update(remote_version="v0.13.0-52", commits_behind_count=12)
+        plugin = git_entry(base, "oc-plugin-shaketune", "FlashForge-C5-Modding-Group", "v0.0.0-4", "944c53cd")
+        plugin.update(is_dirty=True, is_valid=False)
+        UPDATE["entries"].update({
+            "opencreator": oc, "oc-plugin-shaketune": plugin,
+            "fluidd": app("fluidd", "fluidd-core", "v1.38.1", "v1.39.0"),
+            "mainsail": app("mainsail", "mainsail-crew", "v2.20.0", "v2.20.0"),
+            "happyscreen": app("happyscreen", "FlashForge-C5-Modding-Group", "0.1.1", "0.1.2")})
+        UPDATE["entries"].pop("system")
+        UPDATE["busy"] = scen == "busy"
+        return
     if scen == "missing":
         return
     cosmos = dict(base, name="cosmos", configured_type="web", repo_name="cosmos", owner="pellcorp",

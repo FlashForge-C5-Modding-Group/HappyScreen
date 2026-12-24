@@ -68,6 +68,9 @@ bool is_light();
 // The design baseline is the 480x272 small screen: every structural size is
 // that design times the current display scale, so any resolution renders the
 // same layout, just larger. At 480x272 all three helpers are identity.
+// Taller than wide: a page stacks what stands side by side on a wide screen, and
+// the navigation is along the bottom.
+bool tall();
 int scale_w(int px);
 int scale_h(int px);
 // squares and circles follow the tighter axis so they stay round
@@ -117,6 +120,9 @@ void draw_marker(lv_draw_ctx_t *ctx, lv_coord_t x, lv_coord_t y, int size, const
 // For something a grid stretched and that now goes elsewhere: LVGL keeps the
 // grid's size on it over its own.
 void leave_grid(lv_obj_t *obj);
+
+// A page over the tabs that leaves the navigation, that thick, in sight.
+void clear_of_navigation(lv_obj_t *page, int navigation);
 
 // the one spacing token: screen edges, headers, rows, cards. Also the default
 // child gap of every row and screen, so nothing needs to set pad_row/pad_column
@@ -262,6 +268,7 @@ void set_loading_spinner(lv_obj_t *parent, lv_obj_t *&spinner, bool loading);
 // shared chrome for tabviews embedded inside a top-level page, such as System
 // and Settings. The parent panel owns sizing and tab padding.
 void style_embedded_tabview(lv_obj_t *tabview);
+void style_tab_strip(lv_obj_t *buttons);  // the same for a button matrix of its own
 // A flat button that turns the accent colour while pressed and greys out when
 // disabled. Enable and disable it with LV_STATE_DISABLED, not set_action_btn.
 lv_obj_t *create_text_btn(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *user_data);

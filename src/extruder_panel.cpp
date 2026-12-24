@@ -134,11 +134,23 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   // heads over: the heat at the left, loading and moving filament at the right
   static lv_coord_t cols[] = {LV_GRID_FR(4), LV_GRID_FR(6), LV_GRID_TEMPLATE_LAST};
   static lv_coord_t rows[] = {LV_GRID_CONTENT, LV_GRID_FR(2), LV_GRID_FR(5), LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(body, cols, rows);
-  lv_obj_set_grid_cell(heads, LV_GRID_ALIGN_STRETCH, 0, 2, LV_GRID_ALIGN_START, 0, 1);
-  lv_obj_set_grid_cell(heat_card, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 1, 2);
-  lv_obj_set_grid_cell(actions, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
-  lv_obj_set_grid_cell(move_card, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 2, 1);
+  // or all of it in one column
+  static lv_coord_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t tall_rows[] = {LV_GRID_CONTENT, LV_GRID_FR(6), LV_GRID_FR(2), LV_GRID_FR(5), LV_GRID_TEMPLATE_LAST};
+  if (tall()) {
+    lv_obj_set_grid_dsc_array(body, one_col, tall_rows);
+    int row = 0;
+    for (lv_obj_t *part : {heads, heat_card, actions, move_card}) {
+      lv_obj_set_grid_cell(part, LV_GRID_ALIGN_STRETCH, 0, 1, part == heads ? LV_GRID_ALIGN_START : LV_GRID_ALIGN_STRETCH,
+                           row++, 1);
+    }
+  } else {
+    lv_obj_set_grid_dsc_array(body, cols, rows);
+    lv_obj_set_grid_cell(heads, LV_GRID_ALIGN_STRETCH, 0, 2, LV_GRID_ALIGN_START, 0, 1);
+    lv_obj_set_grid_cell(heat_card, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 1, 2);
+    lv_obj_set_grid_cell(actions, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 1, 1);
+    lv_obj_set_grid_cell(move_card, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 2, 1);
+  }
   lv_obj_set_height(heads, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(heads, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_add_flag(heads, LV_OBJ_FLAG_HIDDEN);
@@ -188,7 +200,7 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
     lv_obj_set_user_data(button, reinterpret_cast<void *>(index));
     lv_obj_set_style_pad_hor(button, 0, 0);
     paint(button, heat_colour(), LV_STATE_CHECKED);
-    lv_obj_set_size(button, LV_PCT(23), scale_r(28));
+    lv_obj_set_size(button, tall() ? LV_PCT(24) : LV_PCT(23), scale_r(28));
   };
   for (size_t i = 0; i < temp_options.size(); i++) {
     add_preset(temp_options[i].c_str(), static_cast<intptr_t>(i));

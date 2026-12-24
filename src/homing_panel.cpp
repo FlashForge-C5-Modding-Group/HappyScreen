@@ -33,19 +33,25 @@ HomingPanel::HomingPanel(KWebSocketClient &websocket_client, std::mutex &lock)
   static lv_coord_t grid_main_row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
   static lv_coord_t grid_main_col_dsc[] = {LV_GRID_FR(3), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 
-  lv_obj_set_grid_dsc_array(homing_cont, grid_main_col_dsc, grid_main_row_dsc);
+  // upright: the wheel, the four buttons two by two, the distance
+  static lv_coord_t tall_rows[] = {LV_GRID_FR(5), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t tall_cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  const bool upright = tall();
+  lv_obj_set_grid_dsc_array(homing_cont, upright ? tall_cols : grid_main_col_dsc, upright ? tall_rows : grid_main_row_dsc);
 
   // a page of the home screen, which pads it
   lv_obj_set_style_pad_all(homing_cont, 0, 0);
   // XY wheel | Z | Home All and Motors Off, over the distance
-  lv_obj_set_grid_cell(wheel_box, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
+  lv_obj_set_grid_cell(wheel_box, LV_GRID_ALIGN_STRETCH, 0, upright ? 2 : 1, LV_GRID_ALIGN_STRETCH, 0, upright ? 1 : 2);
   ButtonContainer *tiles[] = {&z_up_btn, &home_all_btn, &z_down_btn, &motoroff_btn};
   for (int i = 0; i < 4; i++) {
     tiles[i]->use_plain();
     lv_obj_set_style_pad_hor(tiles[i]->get_container(), gap() / 2, 0);
-    lv_obj_set_grid_cell(tiles[i]->get_container(), LV_GRID_ALIGN_STRETCH, 1 + i % 2, 1, LV_GRID_ALIGN_STRETCH, i / 2, 1);
+    lv_obj_set_grid_cell(tiles[i]->get_container(), LV_GRID_ALIGN_STRETCH, (upright ? 0 : 1) + i % 2, 1,
+                         LV_GRID_ALIGN_STRETCH, (upright ? 1 : 0) + i / 2, 1);
   }
-  lv_obj_set_grid_cell(distance_selector.get_container(), LV_GRID_ALIGN_STRETCH, 0, 3, LV_GRID_ALIGN_END, 2, 1);
+  lv_obj_set_grid_cell(distance_selector.get_container(), LV_GRID_ALIGN_STRETCH, 0, upright ? 2 : 3, LV_GRID_ALIGN_END,
+                       upright ? 3 : 2, 1);
 
   lv_obj_set_align(wheel, LV_ALIGN_CENTER);
   lv_obj_add_event_cb(wheel, [](lv_event_t *e) {

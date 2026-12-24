@@ -11,6 +11,17 @@ static HomeLayout make(const std::string &text) {
 }
 
 int main() {
+  {
+    // an upright screen's page is two across and four down
+    HomeLayout tall({{"print", 2, 1, 2, 1}, {"pad", 2, 4, 2, 3}, {"a", 1, 1}, {"b", 1, 1}}, 2, 4);
+    assert(tall.parse("print@0,0 a@0,1 b@1,3 | pad"));
+    assert(tall.free_cells(0).size() == 4 && tall.free_cells(1).empty());
+    assert(tall.move("a", 0, {1, 2}) && !tall.move("a", 0, {2, 0}) && !tall.resize("print", 3, 1));
+    // a wide screen's arrangement still finds places for all of it
+    assert(tall.parse("print:3x1@0,0 a@3,0 b@3,1 | pad:4x2@0,0"));
+    assert(tall.contains("print") && tall.contains("a") && tall.contains("b") && tall.contains("pad"));
+  }
+
   // without places, each takes the first that is free
   auto layout = make("print nozzle bed | temperatures | move");
   assert(layout.text() == "print@0,0 nozzle@0,1 bed@1,1 | temperatures@0,0 | move@0,0");

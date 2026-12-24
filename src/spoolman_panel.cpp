@@ -56,8 +56,8 @@ SpoolmanPanel::SpoolmanPanel(KWebSocketClient &c, std::mutex &l)
   lv_obj_set_flex_grow(back_btn.get_container(), 1);
   const int button_h = bar - gap();
   for (lv_obj_t *b : {archived_btn, sort_btn}) {
-    lv_obj_set_size(b, b == archived_btn ? scale_w(112) : scale_w(88), button_h);
-    lv_obj_set_style_text_font(lv_obj_get_child(b, 0), scale_font(12), 0);
+    lv_obj_set_size(b, b == archived_btn ? scale_w(tall() ? 76 : 112) : scale_w(tall() ? 58 : 88), button_h);
+    lv_obj_set_style_text_font(lv_obj_get_child(b, 0), scale_font(tall() ? 9 : 12), 0);
   }
   reload_btn.use_plain();
   reload_btn.hide_label();

@@ -29,14 +29,16 @@ static void show_if(lv_obj_t *obj, bool visible) {
 static constexpr int FULL_TAB_BAR_W = 80;
 static constexpr int COMPACT_TAB_BAR_W = 50;
 
-// Square buttons on the normal screen; the compact strip is a little wider
-// than its rows so six touch targets still fit in 272px of height.
-static int tab_bar_w() {
+// How much of the screen the navigation takes: the width of the strip at the
+// left, or on an upright screen the height of the one along the bottom. Square
+// buttons on the normal screen; the compact strip is a little wider than its
+// rows so six touch targets still fit in 272px of height.
+static int nav_px() {
   return std::clamp(scale_w(50), COMPACT_TAB_BAR_W, FULL_TAB_BAR_W);
 }
 
 // Stop uses the shared action icon sizing, so the drawn tab icons share its cap.
-static int nav_icon_px() { return std::min(action_icon_size(), std::max(40, tab_bar_w() * 2 / 3)); }
+static int nav_icon_px() { return std::min(action_icon_size(), std::max(40, nav_px() * 2 / 3)); }
 
 // The graph keeps a reading every four seconds, and shows the last of them.
 static constexpr uint16_t CHART_POINTS = 2500;
@@ -59,7 +61,7 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , homing_panel(ws, lock)
   , fan_panel(ws, lock)
   , led_panel(ws, lock)    
-  , tabview(lv_tabview_create(lv_scr_act(), LV_DIR_LEFT, tab_bar_w()))
+  , tabview(lv_tabview_create(lv_scr_act(), tall() ? LV_DIR_BOTTOM : LV_DIR_LEFT, nav_px()))
   , main_tab(lv_tabview_add_tab(tabview, " "))
   , filament_tab(NULL)
   , print_tab(lv_tabview_add_tab(tabview, " "))
@@ -88,6 +90,7 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
     }, this)
   , macros_body(create_row(macros_page))
   , macro_panel(macros_body, [this](const std::string &gcode) { ws.gcode_script(gcode); })
+  , dryers([this](const std::string &gcode) { ws.gcode_script(gcode); })
   , setting_tab(lv_tabview_add_tab(tabview, " "))
   , setting_panel(websocket, lock, setting_tab)
   , main_cont(create_screen(main_tab))  // fills the tab: it is the page
@@ -162,6 +165,7 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   }, LV_EVENT_LONG_PRESSED, this);
   home.held = [this](const std::string &id) { return id == "light" && klipper_ready && open_led_page(); };
   setting_panel.edit_sidebar = [this] { open_sidebar_editor(); };
+  setting_panel.edit_macros = [this] { macro_editor.open([this] { macro_panel.reload(); }); };
   setting_panel.clock_changed = [this] { update_clock(); };
   emergency_btn.set_prompt_condition([] {
     return Config::get_instance()->get<bool>("/ui/prompt_emergency_stop");
@@ -274,6 +278,7 @@ void MainPanel::set_klipper_ready(bool ready) {
 
 void MainPanel::open_filament_tab() {
   if (filament_tab != NULL && mmu_available) {
+    dryers.show_filament();
     lv_tabview_set_act(tabview, lv_obj_get_index(filament_tab), LV_ANIM_OFF);
     lv_event_send(tabview, LV_EVENT_VALUE_CHANGED, NULL);
   }
@@ -368,7 +373,7 @@ void MainPanel::update_clock() {
   }
   Config *conf = Config::get_instance();
   std::string text;
-  if (conf->get<bool>("/ui/show_ip", true)) {
+  if (!tall() && conf->get<bool>("/ui/show_ip", true)) {
     const std::string interface = KUtils::get_wifi_interface();
     const std::string ip = interface.empty() ? "" : KUtils::interface_ip(interface);
     if (!ip.empty() && ip != "0.0.0.0") {
@@ -390,8 +395,8 @@ void MainPanel::edit_home() {
 }
 
 void MainPanel::reset_home() {
-  home.load(HomePages::DEFAULT_LAYOUT);
-  Config::get_instance()->set_ui("home_pages", HomePages::DEFAULT_LAYOUT);
+  home.load(HomePages::default_layout());
+  Config::get_instance()->set_ui(HomePages::config_key(), HomePages::default_layout());
 }
 
 void MainPanel::update_overview() {
@@ -455,6 +460,13 @@ void MainPanel::update_print_tab() {
 void MainPanel::show_home() {
   lv_tabview_set_act(tabview, lv_obj_get_index(main_tab), LV_ANIM_OFF);
   lv_event_send(tabview, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+void MainPanel::moonraker_connected() {
+#ifndef COSMOS
+  setting_panel.moonraker_connected();
+#endif
+  follow_printer_name();
 }
 
 void MainPanel::follow_web_language() {
@@ -540,6 +552,17 @@ void MainPanel::init(json &j) {
   if (mmu_panel != NULL) {
     mmu_panel->init_state();
   }
+  dryers.found = [this] { attach_dryers(); };
+  dryers.detect();
+  attach_dryers();
+}
+
+void MainPanel::attach_dryers() {
+  if (dryers.available()) {
+    ensure_filament_tab();
+  }
+  update_filament_tab();
+  dryers.attach(filament_tab, filament_is_mmu ? mmu_available : spoolman_available);
 }
 
 void MainPanel::consume(json &j) {  
@@ -561,6 +584,7 @@ void MainPanel::consume(json &j) {
   fit_chart_range();
   update_graph();
   update_overview();
+  dryers.consume(j);
 
   json &pstat_state = j["/params/0/print_stats/state"_json_pointer];
   if (!pstat_state.is_null()) {
@@ -614,7 +638,7 @@ const lv_img_dsc_t *MainPanel::tab_icon(uint16_t id) const {
     return Icons::PRINT;
   }
   if (is(filament_tab)) {
-    return filament_is_mmu ? Icons::NAV_SPOOL : Icons::NAV_SPOOLMAN;
+    return filament_is_mmu || !spoolman_available ? Icons::NAV_SPOOL : Icons::NAV_SPOOLMAN;
   }
   if (is(control_tab)) {
     return Icons::FINE_TUNE_IMG;
@@ -740,6 +764,7 @@ void MainPanel::_tabview_event_cb(lv_event_t *e) {
         self->update_clock();
     }
     if (idx == lv_obj_get_index(self->print_tab)) {
+        self->setting_panel.background();
         if (self->klipper_ready && PrintPanel::printer_busy()) {
             self->print_panel.background();
             self->print_status_panel.foreground();
@@ -753,6 +778,9 @@ void MainPanel::_tabview_event_cb(lv_event_t *e) {
         return;
     }
     self->print_panel.background();
+    if (idx != lv_obj_get_index(self->setting_tab)) {
+        self->setting_panel.background();
+    }
     if (self->filament_tab != NULL && idx == lv_obj_get_index(self->filament_tab) &&
         !self->filament_is_mmu && self->spoolman_available) {
         self->spoolman_panel->foreground();
@@ -827,8 +855,7 @@ void MainPanel::create_panel() {
                       print_status_panel.get_container(),
                       print_status_panel.get_finetune_panel().get_container(), console_page, macros_page, move_page,
                       graph_page}) {
-    lv_obj_set_width(panel, lv_disp_get_hor_res(NULL) - tab_bar_w());
-    lv_obj_align(panel, LV_ALIGN_TOP_RIGHT, 0, 0);
+    clear_of_navigation(panel, nav_px());
   }
 
   create_main(main_tab);
@@ -839,33 +866,50 @@ void MainPanel::create_panel() {
 void MainPanel::layout_navigation() {
   auto *tab_btns = lv_tabview_get_tab_btns(tabview);
   auto *stop = emergency_btn.get_container();
-  // Give tabs and Stop the same square target, limited by the height available
-  // on compact screens. Distribute any spare height between and around them.
-  // Stop is a row of its own under the tabs, or over the one that is its place
-  const int rows = lv_obj_get_child_cnt(lv_tabview_get_content(tabview)) + (stop_tab == nullptr ? 1 : 0);
-  const int available_h = lv_disp_get_ver_res(NULL);
+  // Give tabs and Stop the same square target, limited by the room available on
+  // compact screens. Distribute any spare room between and around them. Stop has
+  // a place of its own after the tabs, or over the one that is its place.
+  const bool across = tall();
+  const int count = lv_obj_get_child_cnt(lv_tabview_get_content(tabview)) + (stop_tab == nullptr ? 1 : 0);
+  const int available = across ? lv_disp_get_hor_res(NULL) : lv_disp_get_ver_res(NULL);
   // the page shows round every tile
   const int inset = std::max(2, gap() / 2);
-  const int tile_w = tab_bar_w() - 2 * inset;
-  const int row_h = std::max(1, std::min(tile_w, available_h / rows - inset));
-  const int icon_px = std::max(1, std::min({nav_icon_px(), tile_w - 2 * gap(), row_h - 2 * gap()}));
-  const int spare_h = std::max(0, available_h - rows * row_h);
-  const int row_gap = spare_h / (rows + 1);
-  const int remainder = spare_h - row_gap * (rows + 1);
-  const int top = row_gap + remainder / 2;
-  const int bottom = row_gap + remainder - remainder / 2;
-  lv_obj_set_style_pad_row(tab_btns, row_gap, 0);
-  lv_obj_set_style_pad_top(tab_btns, top, 0);
-  lv_obj_set_style_pad_bottom(tab_btns, stop_tab == nullptr ? row_h + row_gap + bottom : bottom, 0);
-  lv_obj_set_style_pad_hor(tab_btns, inset, 0);
-  lv_obj_set_style_pad_left(stop, (tile_w - icon_px) / 2, 0);
-  lv_obj_set_style_pad_right(stop, tile_w - icon_px - (tile_w - icon_px) / 2, 0);
-  lv_obj_set_size(stop, tile_w, row_h);
-  if (stop_tab == nullptr) {
-    lv_obj_align(stop, LV_ALIGN_BOTTOM_LEFT, inset, -bottom);
+  const int thick = nav_px() - 2 * inset;
+  const int length = std::max(1, std::min(thick, available / count - inset));
+  const int icon_px = std::max(1, std::min({nav_icon_px(), thick - 2 * gap(), length - 2 * gap()}));
+  const int spare = std::max(0, available - count * length);
+  const int between = spare / (count + 1);
+  const int remainder = spare - between * (count + 1);
+  const int before = between + remainder / 2;
+  const int after = between + remainder - remainder / 2;
+  const int end = stop_tab == nullptr ? length + between + after : after;
+  lv_obj_set_style_pad_gap(tab_btns, between, 0);
+  if (across) {
+    lv_obj_set_style_pad_left(tab_btns, before, 0);
+    lv_obj_set_style_pad_right(tab_btns, end, 0);
+    lv_obj_set_style_pad_ver(tab_btns, inset, 0);
   } else {
-    const int place = lv_obj_get_index(stop_tab);
-    lv_obj_align(stop, LV_ALIGN_TOP_LEFT, inset, top + place * (row_h + row_gap));
+    lv_obj_set_style_pad_top(tab_btns, before, 0);
+    lv_obj_set_style_pad_bottom(tab_btns, end, 0);
+    lv_obj_set_style_pad_hor(tab_btns, inset, 0);
+  }
+  const int wide = across ? length : thick;
+  lv_obj_set_style_pad_left(stop, (wide - icon_px) / 2, 0);
+  lv_obj_set_style_pad_right(stop, wide - icon_px - (wide - icon_px) / 2, 0);
+  lv_obj_set_size(stop, wide, across ? thick : length);
+  if (stop_tab == nullptr) {
+    if (across) {
+      lv_obj_align(stop, LV_ALIGN_BOTTOM_RIGHT, -after, -inset);
+    } else {
+      lv_obj_align(stop, LV_ALIGN_BOTTOM_LEFT, inset, -after);
+    }
+    return;
+  }
+  const int place = before + static_cast<int>(lv_obj_get_index(stop_tab)) * (length + between);
+  if (across) {
+    lv_obj_align(stop, LV_ALIGN_BOTTOM_LEFT, place, -inset);
+  } else {
+    lv_obj_align(stop, LV_ALIGN_TOP_LEFT, inset, place);
   }
 }
 
@@ -949,24 +993,25 @@ void MainPanel::create_main(lv_obj_t * parent) {
   lv_obj_set_parent(homing_panel.get_container(), home.shelf());
   home.page_changed = [this] { update_status_bar(); };
   home.edited = [this](const std::string &layout) {
-    if (layout != Config::get_instance()->get<std::string>("/ui/home_pages")) {
-      Config::get_instance()->set_ui("home_pages", layout);
+    if (layout != Config::get_instance()->get<std::string>(HomePages::config_path())) {
+      Config::get_instance()->set_ui(HomePages::config_key(), layout);
     }
   };
 
   create_home_widgets();
   create_temperatures();
+  const int page_w = tall() ? 2 : 4, page_h = tall() ? 4 : 2;
   std::vector<HomeWidget> widgets = {
-    {"print", "Print status", hero, HomeLayout::COLS, 1, Icons::PRINT, 2, 1},
+    {"print", "Print status", hero, tall() ? 2 : 4, 1, Icons::PRINT, 2, 1},
     {"nozzle", "Nozzle", nozzle_card->get_sensor(), 1, 1, Icons::EXTRUDER},
     {"bed", "Bed", bed_card->get_sensor(), 1, 1, Icons::BED},
     {"filament", "Filament", filament_card.get_container(), 1, 1, Icons::NAV_SPOOL},
-    {"temperatures", "Temperatures", temperatures, HomeLayout::COLS, 2, Icons::HEATER, 3, 2},
-    {"move", "Move", homing_panel.get_container(), HomeLayout::COLS, 2, Icons::MOVE, 3, 2}};
+    {"temperatures", "Temperatures", temperatures, page_w, page_h, Icons::HEATER, page_w == 2 ? 2 : 3, page_w == 2 ? 3 : 2},
+    {"move", "Move", homing_panel.get_container(), page_w, page_h, Icons::MOVE, page_w == 2 ? 2 : 3, page_w == 2 ? 3 : 2}};
   for (const auto &tile : tile_widgets()) {
     widgets.push_back(tile);
   }
-  home.create(std::move(widgets), Config::get_instance()->get<std::string>("/ui/home_pages", HomePages::DEFAULT_LAYOUT));
+  home.create(std::move(widgets), Config::get_instance()->get<std::string>(HomePages::config_path(), HomePages::default_layout()));
 
   set_klipper_ready(klipper_ready);  // now that there are tiles to switch
 
@@ -1014,7 +1059,7 @@ std::vector<HomeWidget> MainPanel::tile_widgets() {
 }
 
 void MainPanel::open_preheat() {
-  preheat.open(tab_bar_w());
+  preheat.open(nav_px());
 }
 
 void MainPanel::cool_down() {
@@ -1106,6 +1151,9 @@ void MainPanel::create_home_widgets() {
   fit_text(hint);
   lv_obj_add_style(hint, &styles().dim_label, 0);
   lv_obj_align(hint, LV_ALIGN_TOP_LEFT, 0, scale_r(26));
+  if (tall()) {
+    lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);  // the card is lower there
+  }
   auto *start = create_text_btn(ready, "Choose a file", [](lv_event_t *e) {
     auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
     lv_tabview_set_act(self->tabview, lv_obj_get_index(self->print_tab), LV_ANIM_OFF);
@@ -1134,9 +1182,10 @@ void MainPanel::create_home_widgets() {
 void MainPanel::create_control() {
   lv_obj_set_style_pad_all(control_tab, gap(), 0);
   lv_obj_clear_flag(control_tab, LV_OBJ_FLAG_SCROLLABLE);
-  static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(control_tab, cols, rows);
+  static lv_coord_t four[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  const int across = tall() ? 2 : 4;
+  lv_obj_set_grid_dsc_array(control_tab, tall() ? two : four, tall() ? four : two);
   // the light is last: a printer without one leaves no hole
   const std::pair<ButtonContainer *, lv_color_t> tiles[] = {
     {&homing_btn, lv_color_hex(0x4E9A47)}, {&extrude_btn, EXTRUDER_TILE},
@@ -1146,7 +1195,8 @@ void MainPanel::create_control() {
   int i = 0;
   for (const auto &tile : tiles) {
     tile.first->use_widget(tile.second);
-    lv_obj_set_grid_cell(tile.first->get_container(), LV_GRID_ALIGN_STRETCH, i % 4, 1, LV_GRID_ALIGN_STRETCH, i / 4, 1);
+    lv_obj_set_grid_cell(tile.first->get_container(), LV_GRID_ALIGN_STRETCH, i % across, 1,
+                         LV_GRID_ALIGN_STRETCH, i / across, 1);
     i++;
   }
 }
@@ -1226,10 +1276,16 @@ void MainPanel::create_temperatures() {
   // the graph's own page: the chart joins it when it is opened
   static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
   static lv_coord_t rows[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  lv_obj_set_grid_dsc_array(graph_body, cols, rows);
-  lv_obj_set_width(graph_legend, scale_w(118));
-  lv_obj_set_flex_flow(graph_legend, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_grid_cell(graph_legend, LV_GRID_ALIGN_START, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
+  static lv_coord_t tall_rows[] = {LV_GRID_FR(3), LV_GRID_CONTENT, LV_GRID_FR(2), LV_GRID_TEMPLATE_LAST};
+  lv_obj_set_grid_dsc_array(graph_body, cols, tall() ? tall_rows : rows);
+  if (tall()) {
+    lv_obj_set_flex_flow(graph_legend, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_grid_cell(graph_legend, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 2, 1);
+  } else {
+    lv_obj_set_width(graph_legend, scale_w(118));
+    lv_obj_set_flex_flow(graph_legend, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_grid_cell(graph_legend, LV_GRID_ALIGN_START, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
+  }
   manage_scroll(graph_legend);
   lv_obj_set_height(graph_spans, scale_r(34));
   lv_obj_set_flex_flow(graph_spans, LV_FLEX_FLOW_ROW);
@@ -1257,7 +1313,7 @@ void MainPanel::open_graph() {
   for (const auto &entry : sensors) {
     lv_chart_series_t *series = entry.second->get_series();
     auto *item = lv_btn_create(graph_legend);
-    lv_obj_set_size(item, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_size(item, tall() ? LV_PCT(48) : LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(item, gap(), 0);
     lv_obj_set_style_pad_row(item, 0, 0);
     lv_obj_set_flex_flow(item, LV_FLEX_FLOW_COLUMN);
@@ -1456,6 +1512,7 @@ void MainPanel::set_spoolman_available(bool available) {
     if (available && !mmu_available && (filament_tab == NULL || !filament_is_mmu)) {
       ensure_filament_tab();
       spoolman_panel->attach(filament_tab);
+      attach_dryers();
     }
     if (!available) {
       spoolman_panel->background();
@@ -1642,7 +1699,7 @@ void MainPanel::update_filament_tab() {
   }
   auto *buttons = lv_tabview_get_tab_btns(tabview);
   const auto index = lv_obj_get_index(filament_tab);
-  if (filament_is_mmu ? mmu_available : spoolman_available) {
+  if ((filament_is_mmu ? mmu_available : spoolman_available) || dryers.available()) {
     lv_btnmatrix_clear_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);
   } else {
     lv_btnmatrix_set_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);

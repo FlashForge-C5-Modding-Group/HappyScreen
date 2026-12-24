@@ -1,5 +1,11 @@
 #include "extruder_panel.h"
 #include "snake_game.h"
+#include "updates_page.h"
+#include "dryer_panel.h"
+#include "sensor_container.h"
+#include "numpad.h"
+#include "macro_editor.h"
+#include "printers_page.h"
 #include "dial_list.h"
 #include "icons.h"
 #include "background.h"
@@ -1857,6 +1863,261 @@ static lv_obj_t *find_table(lv_obj_t *parent) {
   return nullptr;
 }
 
+// a temperature shrinks beside its target, and never breaks its degree sign off
+static void test_temperature_on_one_line() {
+  auto *root = lv_obj_create(lv_scr_act());
+  lv_obj_set_size(root, 800, 480);
+  KWebSocketClient ws(nullptr);
+  {
+    Numpad numpad(root);
+    auto *cell = lv_obj_create(root);
+    lv_obj_set_size(cell, 168, 204);
+    lv_obj_set_style_pad_all(cell, 0, 0);
+    lv_obj_set_style_border_width(cell, 0, 0);
+    SensorContainer sensor(ws, cell, Icons::EXTRUDER, "Nozzle T0", lv_color_white(), false, true, numpad, "extruder",
+                           nullptr, nullptr);
+    sensor.card();
+    for (const int target : {0, 215, 60, 300, 0}) {
+      sensor.update_target(target);
+      for (int value = 20; value <= 300; value++) {
+        sensor.update_value(value);
+        lv_obj_update_layout(root);
+        auto *label = lv_obj_get_child(lv_obj_get_child(sensor.get_sensor(), -1), 0);
+        assert(lv_label_get_text(label) == std::to_string(value) + "°");
+        lv_point_t size;
+        lv_txt_get_size(&size, lv_label_get_text(label), lv_obj_get_style_text_font(label, 0), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        assert(size.x <= lv_obj_get_width(label));
+      }
+    }
+  }
+  lv_obj_del(root);
+}
+
+static void test_dryers() {
+  std::vector<std::string> sent;
+  DryerPanel panel([&sent](const std::string &gcode) { sent.push_back(gcode); });
+  lv_obj_t *tab = lv_obj_create(lv_scr_act());
+  lv_obj_set_size(tab, 700, 480);
+  const auto report = [](json status) {
+    State::get_instance()->reset();
+    json result = {{"result", {{"status", status}}}};
+    State::get_instance()->set_data("printer_state", result, "/result/status");
+  };
+  // neither: no strip, and nothing of the tab taken
+  report({{"AFC", json::object()}});
+  panel.detect();
+  panel.attach(tab, true);
+  assert(!panel.available() && lv_obj_get_child_cnt(tab) == 0);
+
+  const auto chamber = [](bool drying, int minutes) {
+    return json{{"drying", drying}, {"temperature", 42}, {"humidity", 30}, {"remaining_minutes", minutes}};
+  };
+  json vds = {{"connected", true}, {"in_bootloader", false}, {"chambers", {{"A", chamber(true, 95)}, {"B", chamber(false, 0)}}}};
+  const auto ace = [](double duration, double remain) {
+    return json{{"ace_connected", true}, {"ace_dryer", "drying"}, {"ace_temp", 40.6}, {"ace_dryer_target", 50},
+                {"ace_dryer_duration", duration}, {"ace_dryer_remain", remain}};
+  };
+  report({{"creator5_dryer", vds}, {"AFC_ACE one", ace(240, 14000)}, {"AFC_ACE2 two", ace(240, 100)},
+          {"AFC_lane lane1", {{"unit", "one"}, {"material", "PLA"}, {"color", "#ff0000"}, {"prep", true}}},
+          {"AFC_lane lane9", {{"unit", "Tools"}, {"material", "PLA"}}},
+          {"configfile", {{"settings", {{"afc_ace2 two", {{"max_dryer_temperature", 65.0}}}}}}}});
+  panel.detect();
+  panel.attach(tab, true);
+  assert(panel.units(false).size() == 2 && panel.units(true).empty() && lv_obj_get_child_cnt(tab) == 1);
+  const auto &one = panel.units(false)[0];
+  assert(one.minutes_left == 233 && one.temperature == 41 && one.humidity == -1 && one.hottest == 55);  // was seconds
+  assert(one.spools.size() == 1 && one.spools[0].filled);
+  assert(panel.units(false)[1].minutes_left == 100 && panel.units(false)[1].hottest == 65);
+  panel.show(false);
+  panel.start(panel.units(false)[1], 65, 12, true);
+  assert(sent.back() == "AFC_ACE_DRY UNIT=two TEMP=65 DURATION=720");
+
+  // a VDS only without an ACE
+  report({{"creator5_dryer", vds}});
+  panel.detect();
+  panel.attach(tab, true);
+  assert(panel.units(false).empty() && panel.units(true).size() == 2);
+  assert(panel.units(true)[0].drying && panel.units(true)[0].minutes_left == 95 && !panel.units(true)[1].drying);
+
+  panel.show(true);
+  assert(lv_obj_get_child_cnt(tab) == 2);
+  panel.start(panel.units(true)[1], 70, 8, false);
+  assert(sent.back() == "C5_DRYER_START CHAMBER=B TEMP=70 HOURS=8");
+  panel.start(panel.units(true)[1], 70, 8, true);
+  assert(sent.back() == "C5_DRYER_START CHAMBER=B TEMP=70 HOURS=8\nC5_DRYER_DEHUMIDIFY CHAMBER=B ENABLE=1");
+  panel.start(panel.units(true)[1], 70, 8, false);
+  assert(sent.back() == "C5_DRYER_START CHAMBER=B TEMP=70 HOURS=8\nC5_DRYER_DEHUMIDIFY CHAMBER=B ENABLE=0");
+
+  // set up but switched off shows nothing until it answers
+  DryerPanel off([](const std::string &) {});
+  int found = 0;
+  off.found = [&found] { found++; };
+  vds["connected"] = false;
+  report({{"creator5_dryer", vds}, {"AFC_ACE one", {{"ace_connected", false}}}});
+  off.detect();
+  assert(!off.available());
+  vds["connected"] = true;
+  report({{"creator5_dryer", vds}, {"AFC_ACE one", {{"ace_connected", false}}}});
+  json answers = {{"params", {{{"creator5_dryer", json::object()}}}}};
+  off.consume(answers);
+  assert(found == 1 && off.units(true).size() == 2 && off.units(false).empty());
+
+  // unplugged, and then a printer without either
+  vds["connected"] = false;
+  report({{"creator5_dryer", vds}});
+  panel.detect();
+  panel.attach(tab, false);
+  assert(panel.units(false).empty() && !panel.units(true)[0].connected && !panel.units(true)[0].drying);
+  json update = {{"params", {{{"creator5_dryer", json::object()}}}}};
+  panel.consume(update);
+  report({{"AFC", json::object()}});
+  panel.detect();
+  panel.attach(tab, true);
+  assert(lv_obj_get_child_cnt(tab) == 0);
+  lv_obj_del(tab);
+  State::get_instance()->reset();
+}
+
+static void test_macro_buttons() {
+  const std::string path = "/tmp/happyscreen-macros-" + std::to_string(getpid()) + ".cfg";
+  const std::string before = Config::get_instance()->get_path();
+  std::ofstream(path) << "[ui]\nlanguage: en\n\n[macro \"A_B\"]\ndisplay_name: Mine\nicon: fan\n\n"
+                         "[macro \"SET {MODE:x,y}\"]\ndisplay_name: Mode\n";
+  auto *conf = Config::get_instance();
+  assert(conf->load(path));
+  json state = {{"result", {{"status", {{"configfile", {{"settings", {
+    {"gcode_macro clean_nozzle", {{"gcode", "G28"}}}, {"gcode_macro _hidden", {{"gcode", ""}}},
+    {"gcode_macro a_b", {{"gcode", ""}}}, {"gcode_macro pause", {{"rename_existing", "BASE"}}},
+    {"gcode_macro unload_all", {{"gcode", ""}}}, {"heater_bed", json::object()}}}}}}}}}};
+  State::get_instance()->set_data("printer_state", state, "/result/status");
+  const auto names = [](const std::vector<MacroButton> &list) {
+    std::string text;
+    for (const MacroButton &m : list) {
+      text += m.name + ";";
+    }
+    return text;
+  };
+  assert(names(macro_buttons()) == "Mine;Mode;");  // all of the config's until some are chosen
+  assert(names(macro_candidates()) == "Mine;Mode;Clean Nozzle;Unload All;");
+
+  std::string sent;
+  MacroPanel panel(lv_scr_act(), [&sent](const std::string &gcode) { sent = gcode; });
+  MacroEditor editor;
+  editor.open([&panel] { panel.reload(); });
+  editor.toggle(3);
+  editor.toggle(0);
+  editor.toggle(99);
+  editor.open([] {});  // closes it, which gives the page its new buttons
+  // it is in the file, a comma in a parameter's choices included
+  assert(conf->load(path) && names(macro_buttons()) == "Mode;Unload All;" && macro_buttons()[1].icon == "unload_filament");
+  assert(names(macro_candidates()) == "Mode;Unload All;Clean Nozzle;Mine;");
+  assert(macro_candidates()[3].icon == "fan");  // taken away, but not forgotten
+  assert(save_macro_buttons({}) && macro_buttons().empty() && macro_candidates().size() == 4);
+  panel.reload();
+  assert(save_macro_buttons({"CLEAN_NOZZLE"}));
+  panel.reload();
+  unlink(path.c_str());
+  assert(conf->load(before));
+  State::get_instance()->reset();
+}
+
+static void test_printers() {
+  Config::Printer p;
+  const auto good = [&](const char *text, const char *host, uint32_t port) {
+    return PrintersPage::parse(text, &p) && p.host == host && p.port == port;
+  };
+  assert(good("192.168.1.50", "192.168.1.50", 7125) && good(" http://printer.local:80/ ", "printer.local", 80));
+  assert(good("", "", 7125));
+  for (const char *bad : {"192.168.1", "192.168.1.256", "1.2.3.4.5", "1..2.3", "h:x", "host:", ":7125", "h:0",
+                          "h:70000", "h:123456", "a_b", "x#y"}) {
+    assert(!PrintersPage::parse(bad, &p));
+  }
+  assert(PrintersPage::text({"10.0.0.2", 7125}) == "10.0.0.2" && PrintersPage::text({"10.0.0.2", 80}) == "10.0.0.2:80");
+
+  // kept in the file, the second beside the first, and read back
+  const std::string path = "/tmp/happyscreen-printers-" + std::to_string(getpid()) + ".cfg";
+  std::ofstream(path) << "[moonraker]\nhost: 127.0.0.1\nport: 7125\n\n[ui]\nlanguage: en\n";
+  const std::string before = Config::get_instance()->get_path();
+  auto *conf = Config::get_instance();
+  assert(conf->load(path) && conf->printer_in_use() == 1 && conf->printer(2).host.empty());
+  assert(conf->use_printer(2) && conf->printer_in_use() == 1);  // there is none yet
+  assert(conf->set_printer(2, {"192.168.1.50", 7126}) && conf->printer_in_use() == 2);
+  assert(conf->load(path) && conf->printer_in_use() == 2 && conf->printer(2).host == "192.168.1.50" &&
+         conf->printer(2).port == 7126 && conf->printer(1).host == "127.0.0.1");
+  assert(conf->set_printer(2, {"", 7125}) && conf->load(path) && conf->printer_in_use() == 1);
+  unlink(path.c_str());
+  assert(conf->load(before));
+}
+
+static void test_updates_page() {
+  std::mutex lock;
+  KWebSocketClient ws(nullptr);
+  lv_obj_t *root = Theme::create_screen(nullptr);
+  UpdatesPage updates(ws, lock, root);
+  updates.small_memory = true;
+  // costs nothing until it is opened, nor when Moonraker connects
+  updates.reconnected();
+  assert(requests.empty() && lv_obj_get_child_cnt(root) == 0);
+  updates.open();
+  updates.open();
+  assert(requests.size() == 1);
+  const auto git = [](int behind) {
+    return json{{"configured_type", "git_repo"}, {"version", "v1"}, {"remote_version", "v2"},
+                {"commits_behind_count", behind}, {"is_valid", true}, {"is_dirty", false}};
+  };
+  json changed = git(1);
+  changed["is_dirty"] = true;
+  const json status = {{"result", {{"busy", false}, {"version_info", {
+    {"klipper", git(5000)}, {"moonraker", git(0)}, {"opencreator", git(3)}, {"oc-plugin-x", changed},
+    {"fluidd", {{"configured_type", "web"}, {"version", "v1"}, {"remote_version", "?"}}}}}}}};
+  reply("machine.update.status", status);
+  assert(lv_obj_get_child_cnt(root) == 6);
+  // OpenCreator and Klipper have a button; the plugin was changed, and "?" is not
+  // a newer version
+  for (uint32_t i = 1; i < 6; i++) {
+    assert(lv_obj_get_child_cnt(lv_obj_get_child(root, i)) == (i <= 2 ? 2 : 1));
+  }
+  // a check is one at a time, all of them on any printer
+  lv_event_send(lv_obj_get_child(lv_obj_get_child(root, 0), 1), LV_EVENT_CLICKED, nullptr);
+  int checked = 0;
+  while (requests.front().method == "machine.update.refresh") {
+    assert(requests.size() == 1);
+    reply("machine.update.refresh", {{"result", json::object()}});
+    checked++;
+  }
+  assert(checked == 5);
+  reply("machine.update.status", status);
+  // Klipper's update can be tapped with little memory too, after a warning
+  for (const bool small : {true, false}) {
+    updates.small_memory = small;
+    const uint32_t before = lv_obj_get_child_cnt(lv_layer_top());
+    lv_event_send(lv_obj_get_child(lv_obj_get_child(root, 2), 1), LV_EVENT_CLICKED, nullptr);
+    assert(lv_obj_get_child_cnt(lv_layer_top()) == before + 1);
+    lv_obj_t *box = lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0);
+    const bool warned = std::strstr(lv_label_get_text(lv_msgbox_get_text(box)), "little memory") != nullptr;
+    assert(warned == small);
+    lv_btnmatrix_set_selected_btn(lv_msgbox_get_btns(box), 1);
+    lv_event_send(lv_msgbox_get_btns(box), LV_EVENT_VALUE_CHANGED, nullptr);
+    const Request update = take("machine.update.client");
+    assert(update.params["name"] == "klipper");
+    json done = {{"result", "ok"}};
+    update.callback(done);
+    reply("machine.update.status", status);
+    lv_timer_handler();
+  }
+  // an answer after it was left is dropped, and nothing stays
+  lv_event_send(lv_obj_get_child(lv_obj_get_child(root, 0), 1), LV_EVENT_CLICKED, nullptr);
+  updates.close();
+  assert(lv_obj_get_child_cnt(root) == 0);
+  reply("machine.update.refresh", {{"result", json::object()}});
+  assert(requests.empty());
+  updates.open();
+  updates.close();
+  reply("machine.update.status", status);
+  assert(requests.empty() && lv_obj_get_child_cnt(root) == 0);
+  lv_obj_del(root);
+}
+
 // opened as a page, where nothing ever changes the list's size
 static void test_spoolman_page() {
   std::mutex lock;
@@ -1929,6 +2190,11 @@ int main(int argc, char **argv) {
   test_dial_list();
   test_background();
   test_spoolman_page();
+  test_updates_page();
+  test_printers();
+  test_macro_buttons();
+  test_dryers();
+  test_temperature_on_one_line();
   test_japanese_font();
   test_snake();
   test_sleep_animations();

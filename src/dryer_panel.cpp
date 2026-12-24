@@ -1,0 +1,582 @@
+#include "dryer_panel.h"
+#include "mmu_panel.h"  // create_popout, create_spool, parse_colour
+#include "state.h"
+#include "theme.h"
+
+#include <fmt/core.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+using namespace Theme;
+
+static constexpr uint32_t ASKED_MS = 6000;  // the VDS is asked every two seconds
+static constexpr int COOLEST = 45;
+
+// the top of each range on the VDS's own sticker
+static const struct {
+  const char *name;
+  int temperature;
+  int hours;
+} MATERIALS[] = {{"PLA", 55, 8}, {"PETG", 70, 8}, {"TPU", 70, 12}, {"ABS / ASA", 80, 12}, {"PVA", 80, 12}, {"PA", 85, 12}};
+
+static double number(const json &from, const char *key, double none = 0) {
+  const auto it = from.find(key);
+  return it != from.end() && it->is_number() ? it->get<double>() : none;
+}
+
+static bool yes(const json &from, const char *key) {
+  const auto it = from.find(key);
+  return it != from.end() && it->is_boolean() && it->get<bool>();
+}
+
+static std::string text(const json &from, const char *key) {
+  const auto it = from.find(key);
+  return it != from.end() && it->is_string() ? it->get<std::string>() : "";
+}
+
+static std::string ace_name(const std::string &object) {
+  for (const char *kind : {"AFC_ACE ", "AFC_ACE2 "}) {
+    if (object.rfind(kind, 0) == 0) {
+      return object.substr(std::string(kind).size());
+    }
+  }
+  return "";
+}
+
+void DryerPanel::detect() {
+  kept_dry.assign(2, false);
+  read();
+}
+
+void DryerPanel::read() {
+  State *state = State::get_instance();
+  const json &printer = state->get_data("/printer_state"_json_pointer);
+  std::vector<Box> units;
+  if (printer.is_object()) {
+    const json &settings = state->get_data("/printer_state/configfile/settings"_json_pointer);
+    for (auto it = printer.begin(); it != printer.end(); ++it) {
+      const std::string unit = ace_name(it.key());
+      if (unit.empty() || !it->is_object()) {
+        continue;
+      }
+      const json &ace = *it;
+      Box box;
+      box.name = unit;
+      box.connected = yes(ace, "ace_connected");
+      if (box.connected) {
+        answered.insert(it.key());
+      } else if (answered.count(it.key()) == 0) {
+        continue;
+      }
+      const std::string dryer = text(ace, "ace_dryer");
+      box.drying = box.connected && !dryer.empty() && dryer != "idle" && dryer != "off" && dryer != "none" &&
+                   dryer.rfind("stop", 0) != 0;
+      box.temperature = std::lround(number(ace, "ace_temp"));
+      box.humidity = std::lround(number(ace, "ace_humidity", -1));
+      box.target = box.drying ? std::lround(number(ace, "ace_dryer_target")) : 0;
+      // It is not said whether the time left is minutes or seconds, but more of
+      // it than the whole cycle, which is in minutes, can only be seconds.
+      const double left = number(ace, "ace_dryer_remain");
+      if (!box.drying) {
+        ace_seconds.erase(unit);
+      } else if (left > number(ace, "ace_dryer_duration")) {
+        ace_seconds.insert(unit);
+      }
+      box.minutes_left = box.drying ? static_cast<int>(ace_seconds.count(unit) ? left / 60 : left) : 0;
+      box.hottest = it.key().rfind("AFC_ACE2", 0) == 0 ? 70 : 55;
+      if (settings.is_object()) {
+        std::string section = it.key();
+        std::transform(section.begin(), section.end(), section.begin(), [](unsigned char c) { return std::tolower(c); });
+        const auto config = settings.find(section);
+        if (config != settings.end() && config->is_object()) {
+          box.hottest = static_cast<int>(number(*config, "max_dryer_temperature", box.hottest));
+        }
+      }
+      // what is in its slots, as AFC has it
+      for (auto lane = printer.begin(); lane != printer.end(); ++lane) {
+        if (lane.key().rfind("AFC_lane ", 0) == 0 && lane->is_object() && text(*lane, "unit") == unit) {
+          box.spools.push_back({text(*lane, "material"), text(*lane, "color"), yes(*lane, "prep") || yes(*lane, "load")});
+        }
+      }
+      units.push_back(box);
+    }
+  }
+  for (size_t i = 0; i < units.size(); i++) {
+    units[i].title = units.size() > 1 ? fmt::format("ACE {}", i + 1) : "ACE";
+  }
+  aces = std::move(units);
+
+  chambers.clear();
+  if (!aces.empty()) {
+    return;
+  }
+  const json &vds = printer.is_object() ? state->get_data("/printer_state/creator5_dryer"_json_pointer) : printer;
+  if (!vds.is_object()) {
+    return;
+  }
+  if (yes(vds, "connected")) {
+    answered.insert("creator5_dryer");
+  } else if (answered.count("creator5_dryer") == 0) {
+    return;
+  }
+  for (const char *name : {"A", "B"}) {
+    Box box;
+    box.name = box.title = name;
+    box.connected = yes(vds, "connected");
+    if (box.connected && yes(vds, "in_bootloader")) {
+      box.problem = "Needs a firmware update";
+    }
+    const auto all = vds.find("chambers");
+    if (all != vds.end() && all->is_object() && all->contains(name) && (*all)[name].is_object()) {
+      const json &chamber = (*all)[name];
+      box.drying = box.connected && yes(chamber, "drying");
+      box.temperature = std::lround(number(chamber, "temperature"));
+      box.humidity = std::lround(number(chamber, "humidity", -1));
+      box.minutes_left = static_cast<int>(number(chamber, "remaining_minutes"));
+    }
+    chambers.push_back(box);
+  }
+}
+
+void DryerPanel::consume(const json &update) {
+  const auto params = update.find("params");
+  if (params == update.end() || !params->is_array() || params->empty() || !(*params)[0].is_object()) {
+    return;
+  }
+  const json &changed = (*params)[0];
+  bool ours = !asked.empty();
+  for (auto it = changed.begin(); it != changed.end() && !ours; ++it) {
+    ours = it.key() == "creator5_dryer" || !ace_name(it.key()).empty() || it.key().rfind("AFC_lane ", 0) == 0;
+  }
+  if (!ours) {
+    return;
+  }
+  const size_t aces_before = aces.size();
+  const size_t chambers_before = chambers.size();
+  read();
+  if (aces.size() != aces_before || chambers.size() != chambers_before) {
+    if (found) {
+      found();
+    }
+    return;
+  }
+  if (page == Page::Filament || body == nullptr) {
+    return;
+  }
+  refresh();
+}
+
+void DryerPanel::attach(lv_obj_t *on, bool filament) {
+  const Page before = page;
+  close_sheet();
+  open(Page::Filament);
+  if (strip != nullptr) {
+    lv_obj_del(strip);
+    strip = nullptr;
+    lv_obj_set_style_pad_top(tab, 0, 0);
+  }
+  tab = on;
+  if (tab == nullptr || !available()) {
+    return;
+  }
+  pages.clear();
+  names.clear();
+  if (filament) {
+    pages.push_back(Page::Filament);
+    names.push_back(I18n::tr("Filament"));
+  }
+  if (!aces.empty()) {
+    pages.push_back(Page::Ace);
+    names.push_back("ACE");
+  } else if (!chambers.empty()) {
+    pages.push_back(Page::Vds);
+    names.push_back("VDS");
+  }
+  map.clear();
+  for (const std::string &name : names) {
+    map.push_back(name.c_str());
+  }
+  map.push_back("");
+
+  // Over the top of the tab's own panels, which fill what is left of it
+  const lv_coord_t height = scale_r(30);
+  lv_obj_clear_flag(tab, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_pad_top(tab, height + gap(), 0);
+  strip = lv_btnmatrix_create(tab);
+  lv_btnmatrix_set_map(strip, map.data());
+  lv_btnmatrix_set_btn_ctrl_all(strip, LV_BTNMATRIX_CTRL_CHECKABLE | LV_BTNMATRIX_CTRL_CLICK_TRIG);
+  lv_btnmatrix_set_one_checked(strip, true);
+  style_tab_strip(strip);
+  lv_obj_set_width(strip, LV_PCT(100));
+  lv_obj_set_height(strip, height);
+  lv_obj_set_pos(strip, 0, -height - gap() / 2);
+  lv_obj_add_event_cb(strip, [](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    const uint16_t button = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
+    if (button < self->pages.size()) {
+      self->open(self->pages[button]);
+    }
+  }, LV_EVENT_VALUE_CHANGED, this);
+  open(std::find(pages.begin(), pages.end(), before) != pages.end() ? before : pages.front());
+}
+
+void DryerPanel::show_filament() {
+  if (strip != nullptr && pages.front() == Page::Filament) {
+    open(Page::Filament);
+  }
+}
+
+void DryerPanel::show(bool vds) {
+  open(vds ? Page::Vds : Page::Ace);
+}
+
+void DryerPanel::open(Page next) {
+  page = next;
+  if (strip != nullptr) {
+    const auto at = std::find(pages.begin(), pages.end(), page);
+    lv_btnmatrix_set_btn_ctrl(strip, at - pages.begin(), LV_BTNMATRIX_CTRL_CHECKED);
+  }
+  if (body != nullptr) {
+    lv_obj_del(body);
+    body = nullptr;
+  }
+  cards.clear();
+  dry_both = nullptr;
+  stop_both = nullptr;
+  if (page != Page::Filament) {
+    read();
+    build();
+    refresh();
+  }
+}
+
+void DryerPanel::build() {
+  body = create_screen(tab);
+  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+  auto *list = create_row(body);
+  lv_obj_set_width(list, LV_PCT(100));
+  lv_obj_set_flex_grow(list, 1);
+  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+  for (size_t i = 0; i < shown().size(); i++) {
+    add_card(i);
+  }
+  manage_scroll(list);
+  if (page != Page::Vds) {
+    return;
+  }
+  auto *row = create_row(body);
+  lv_obj_set_size(row, LV_PCT(100), touch_h());
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  dry_both = create_text_btn(row, "Dry both", [](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    self->open_sheet(self->both());
+  }, this);
+  stop_both = create_text_btn(row, "Stop both", [](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    self->stop(self->both());
+  }, this);
+  for (auto *button : {dry_both, stop_both}) {
+    lv_obj_set_height(button, LV_PCT(100));
+    lv_obj_set_flex_grow(button, 1);
+  }
+}
+
+DryerPanel::Box DryerPanel::both() const {
+  Box box;
+  box.name = "AB";
+  box.title = "A + B";
+  return box;
+}
+
+void DryerPanel::add_card(size_t index) {
+  const Box &box = shown()[index];
+  Card card;
+  auto *frame = lv_obj_create(lv_obj_get_child(body, 0));
+  lv_obj_add_style(frame, &styles().row_card, 0);
+  lv_obj_clear_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_width(frame, LV_PCT(100));
+  lv_obj_set_style_min_height(frame, scale_r(box.spools.empty() ? 72 : 130), 0);
+  lv_obj_set_style_max_height(frame, scale_r(box.spools.empty() ? 110 : 220), 0);
+  lv_obj_set_flex_grow(frame, 1);
+  lv_obj_set_flex_flow(frame, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(frame, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(frame, 2 * gap(), 0);
+
+  auto *row = create_row(frame);
+  lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 2 * gap(), 0);
+
+  auto *column = create_row(row);
+  lv_obj_set_size(column, 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(column, 3);
+  lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(column, 0, 0);
+  auto *title = lv_label_create(column);
+  (lv_label_set_text)(title, box.title.c_str());
+  lv_obj_set_style_text_font(title, scale_font(20), 0);
+  card.status = lv_label_create(column);
+  lv_obj_set_width(card.status, LV_PCT(100));
+  lv_obj_set_style_text_font(card.status, scale_font(12), 0);
+  fit_text(card.status);
+
+  const auto value = [&](const char *name) {
+    auto *box = create_row(row);
+    lv_obj_set_size(box, 0, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(box, 2);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(box, 0, 0);
+    auto *label = lv_label_create(box);
+    lv_label_set_text(label, name);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_obj_add_style(label, &styles().dim_label, 0);
+    fit_text(label);
+    auto *figure = lv_label_create(box);
+    lv_obj_set_width(figure, LV_PCT(100));
+    lv_obj_set_style_text_font(figure, scale_font(20), 0);
+    fit_text(figure);
+    return figure;
+  };
+  card.humidity = box.humidity < 0 ? nullptr : value("Humidity");
+  card.temperature = value("Temperature");
+
+  card.button = create_text_btn(row, "Dry", [](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    for (size_t i = 0; i < self->cards.size(); i++) {
+      if (self->cards[i].button == lv_event_get_current_target(e)) {
+        self->press(i);
+        return;
+      }
+    }
+  }, this);
+  lv_obj_set_size(card.button, scale_w(86), touch_h());
+
+  if (!box.spools.empty()) {
+    auto *spools = create_row(frame);
+    lv_obj_set_size(spools, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(spools, LV_FLEX_FLOW_ROW);
+    for (const Box::Spool &spool : box.spools) {
+      auto *slot = create_row(spools);
+      lv_obj_set_size(slot, 0, LV_SIZE_CONTENT);
+      lv_obj_set_flex_grow(slot, 1);
+      lv_obj_set_flex_flow(slot, LV_FLEX_FLOW_COLUMN);
+      lv_obj_set_flex_align(slot, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      lv_obj_set_style_pad_row(slot, scale_r(3), 0);
+      lv_color_t colour;
+      const bool known = parse_colour(spool.colour, &colour) && spool.filled;
+      paint_spool(create_spool(slot, scale_r(38)), colour, known);
+      auto *label = lv_label_create(slot);
+      (lv_label_set_text)(label, !spool.filled ? I18n::tr("Empty") : spool.material.empty() ? I18n::tr("Not set") : spool.material.c_str());
+      lv_obj_set_width(label, LV_PCT(100));
+      lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_add_style(label, &styles().dim_label, 0);
+      fit_text(label);
+    }
+  }
+  cards.push_back(card);
+}
+
+static bool same_spools(const DryerPanel::Box &a, const DryerPanel::Box &b) {
+  return a.spools.size() == b.spools.size() &&
+         std::equal(a.spools.begin(), a.spools.end(), b.spools.begin(), [](const auto &x, const auto &y) {
+           return x.material == y.material && x.colour == y.colour && x.filled == y.filled;
+         });
+}
+
+void DryerPanel::refresh() {
+  const bool done = std::all_of(shown().begin(), shown().end(), [this](const Box &box) {
+    return (asked != "AB" && asked != box.name) || box.drying == asked_to_dry;
+  });
+  if (done || lv_tick_elaps(asked_at) > ASKED_MS) {
+    asked.clear();
+  }
+  bool ready = false;
+  bool any = false;
+  for (size_t i = 0; i < cards.size() && i < shown().size(); i++) {
+    const Box &box = shown()[i];
+    const Card &card = cards[i];
+    const bool usable = box.connected && box.problem.empty();
+    ready = ready || usable;
+    any = any || box.drying;
+    std::string status = I18n::tr(!box.connected ? "Not connected" : !usable ? box.problem.c_str() : box.drying ? "Drying" : "Idle");
+    if (box.drying && box.minutes_left > 0) {
+      status += box.minutes_left < 60 ? fmt::format("  {}m", box.minutes_left)
+                                      : fmt::format("  {}h {}m", box.minutes_left / 60, box.minutes_left % 60);
+    }
+    set_label_if_changed(card.status, status.c_str());
+    lv_obj_set_style_text_color(card.status, box.drying ? col(WARNING) : usable ? col(SUCCESS) : col(TEXT_DIM), 0);
+    if (card.humidity != nullptr) {
+      set_label_if_changed(card.humidity, usable ? fmt::format("{}%", box.humidity).c_str() : "--");
+    }
+    set_label_if_changed(card.temperature, !usable ? "--" : (box.target > 0 ? fmt::format("{}° / {}°", box.temperature, box.target)
+                                                                             : fmt::format("{}°", box.temperature)).c_str());
+    set_btn_label(card.button, box.drying ? "Stop" : "Dry");
+    // until it does what it was told, or did not
+    const bool waiting = asked == "AB" || asked == box.name;
+    set_action_btn(card.button, usable && !waiting, box.drying ? col(RAISED) : theme_primary());
+  }
+  if (dry_both != nullptr) {
+    set_action_btn(dry_both, ready && asked.empty(), theme_primary());
+    set_action_btn(stop_both, any && asked.empty(), col(RAISED));
+  }
+}
+
+void DryerPanel::press(size_t index) {
+  if (index >= shown().size()) {
+    return;
+  }
+  const Box box = shown()[index];
+  if (box.drying) {
+    stop(box);
+  } else {
+    open_sheet(box);
+  }
+}
+
+void DryerPanel::stop(const Box &box) {
+  send(page == Page::Vds ? "C5_DRYER_STOP CHAMBER=" + box.name : "AFC_ACE_DRY_STOP UNIT=" + box.name);
+  asked = box.name;
+  asked_to_dry = false;
+  asked_at = lv_tick_get();
+  refresh();
+}
+
+void DryerPanel::start(const Box &box, int degrees, int time, bool keep_dry) {
+  if (page == Page::Vds) {
+    std::string script = fmt::format("C5_DRYER_START CHAMBER={} TEMP={} HOURS={}", box.name, degrees, time);
+    // only told to forget it when it was told to keep it
+    bool was_kept = false;
+    for (size_t i = 0; i < kept_dry.size() && i < chambers.size(); i++) {
+      if (box.name == "AB" || box.name == chambers[i].name) {
+        was_kept = was_kept || kept_dry[i];
+        kept_dry[i] = keep_dry;
+      }
+    }
+    if (keep_dry || was_kept) {
+      script += fmt::format("\nC5_DRYER_DEHUMIDIFY CHAMBER={} ENABLE={}", box.name, keep_dry ? 1 : 0);
+    }
+    send(script);
+  } else {
+    send(fmt::format("AFC_ACE_DRY UNIT={} TEMP={} DURATION={}", box.name, degrees, time * 60));
+  }
+  asked = box.name;
+  asked_to_dry = true;
+  asked_at = lv_tick_get();
+  refresh();
+}
+
+// A material starts it; anything else has its numbers set below.
+void DryerPanel::open_sheet(const Box &box) {
+  close_sheet();
+  chosen = box;
+  temperature = std::min(55, chosen.hottest);
+  hours = 8;
+  auto *sheet_box = create_popout(&sheet, [](lv_event_t *e) {
+    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+      static_cast<DryerPanel *>(lv_event_get_user_data(e))->close_sheet();
+    }
+  }, this);
+  lv_obj_set_flex_flow(sheet_box, LV_FLEX_FLOW_ROW_WRAP);
+  auto *title = lv_label_create(sheet_box);
+  (lv_label_set_text)(title, fmt::format("{}: {}", I18n::tr("Dry"), box.title).c_str());
+  lv_obj_set_width(title, LV_PCT(100));
+  lv_obj_set_style_text_font(title, scale_font(16), 0);
+
+  const lv_coord_t third = (popout_row_w() - 2 * gap()) / 3;
+  for (size_t i = 0; i < sizeof(MATERIALS) / sizeof(MATERIALS[0]); i++) {
+    if (MATERIALS[i].temperature > chosen.hottest) {
+      continue;  // drying it cooler would not do it
+    }
+    auto *button = create_text_btn(sheet_box, "", [](lv_event_t *e) {
+      auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+      const auto &material = MATERIALS[reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)))];
+      self->start(self->chosen, material.temperature, material.hours, self->keep_switch != nullptr &&
+                  lv_obj_has_state(self->keep_switch, LV_STATE_CHECKED));
+      self->close_sheet();
+    }, this);
+    lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    lv_obj_set_size(button, third, scale_r(44));
+    auto *label = lv_obj_get_child(button, 0);
+    (lv_label_set_text)(label, fmt::format("{}\n{}°  {}h", MATERIALS[i].name, MATERIALS[i].temperature, MATERIALS[i].hours).c_str());
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+  }
+
+  // minus, the number, plus
+  const auto stepper = [&](lv_event_cb_t cb) {
+    auto *row = create_row(sheet_box);
+    lv_obj_set_size(row, third, touch_h());
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *label = nullptr;
+    for (const int step : {-1, 0, 1}) {
+      if (step == 0) {
+        label = lv_label_create(row);
+        lv_obj_set_flex_grow(label, 1);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        continue;
+      }
+      auto *button = create_text_btn(row, step < 0 ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS, cb, this);
+      lv_obj_add_event_cb(button, cb, LV_EVENT_LONG_PRESSED_REPEAT, this);
+      lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(step)));
+      lv_obj_set_size(button, scale_r(38), LV_PCT(100));
+    }
+    return label;
+  };
+  temperature_label = stepper([](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+    self->temperature = std::max(std::min(COOLEST, self->chosen.hottest), std::min(self->chosen.hottest, self->temperature + step * 5));
+    self->show_numbers();
+  });
+  hours_label = stepper([](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+    self->hours = std::max(1, std::min(48, self->hours + step));
+    self->show_numbers();
+  });
+  show_numbers();
+  auto *go = create_text_btn(sheet_box, "Start drying", [](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    self->start(self->chosen, self->temperature, self->hours, self->keep_switch != nullptr &&
+                lv_obj_has_state(self->keep_switch, LV_STATE_CHECKED));
+    self->close_sheet();
+  }, this);
+  lv_obj_set_size(go, third, touch_h());
+  set_action_btn(go, true, theme_primary());
+
+  keep_switch = nullptr;
+  if (page == Page::Vds) {
+    auto *row = create_row(sheet_box);
+    lv_obj_set_size(row, LV_PCT(100), scale_r(30));
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    auto *label = lv_label_create(row);
+    lv_label_set_text(label, "Keep it dry afterwards");
+    lv_obj_set_flex_grow(label, 1);
+    fit_text(label);
+    keep_switch = lv_switch_create(row);
+    lv_obj_set_size(keep_switch, scale_r(44), scale_r(24));
+    for (size_t i = 0; i < kept_dry.size() && i < chambers.size(); i++) {
+      if (kept_dry[i] && (box.name == "AB" || box.name == chambers[i].name)) {
+        lv_obj_add_state(keep_switch, LV_STATE_CHECKED);
+      }
+    }
+  }
+  show_popout(sheet);
+}
+
+void DryerPanel::show_numbers() {
+  (lv_label_set_text)(temperature_label, fmt::format("{}°", temperature).c_str());
+  (lv_label_set_text)(hours_label, fmt::format("{}h", hours).c_str());
+}
+
+void DryerPanel::close_sheet() {
+  if (sheet != nullptr) {
+    lv_obj_del_async(sheet);  // from a button on it
+    sheet = nullptr;
+    keep_switch = nullptr;
+  }
+}

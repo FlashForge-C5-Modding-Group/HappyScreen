@@ -32,7 +32,7 @@ bool HomeLayout::contains(const std::string &id) const {
 bool HomeLayout::fits(const Page &page, const Item &item) const {
   const auto *s = size(item.id);
   if (s == nullptr || item.col < 0 || item.row < 0 || item.cols < s->min_cols || item.rows < s->min_rows ||
-      item.col + item.cols > COLS || item.row + item.rows > ROWS) {
+      item.col + item.cols > columns || item.row + item.rows > lines) {
     return false;
   }
   return std::none_of(page.begin(), page.end(), [&](const Item &other) {
@@ -42,8 +42,8 @@ bool HomeLayout::fits(const Page &page, const Item &item) const {
 }
 
 bool HomeLayout::find_place(const Page &page, Item *item) const {
-  for (item->row = 0; item->row < ROWS; item->row++) {
-    for (item->col = 0; item->col < COLS; item->col++) {
+  for (item->row = 0; item->row < lines; item->row++) {
+    for (item->col = 0; item->col < columns; item->col++) {
       if (fits(page, *item)) {
         return true;
       }
@@ -54,8 +54,8 @@ bool HomeLayout::find_place(const Page &page, Item *item) const {
 
 std::vector<HomeLayout::Cell> HomeLayout::free_cells(size_t page) const {
   std::vector<Cell> free;
-  for (int row = 0; row < ROWS; row++) {
-    for (int col = 0; col < COLS; col++) {
+  for (int row = 0; row < lines; row++) {
+    for (int col = 0; col < columns; col++) {
       if (std::none_of(pages_[page].begin(), pages_[page].end(), [&](const Item &item) {
             return col >= item.col && col < item.col + item.cols && row >= item.row && row < item.row + item.rows;
           })) {

@@ -42,6 +42,12 @@ function docker_make() {
       MISC_ARGS+=" COSMOS=true"
     fi
 
+    # Ingenic's SDK is only for x86 Linux and needs no container
+    if [ "$TARGET_BASE" = "c5" ]; then
+      make -j"$(nproc)" INGENIC_SDK="$INGENIC_SDK" BUILD_DIR="$BUILD_DIR" GUPPYSCREEN_VERSION="$GIT_REVISION" GUPPYSCREEN_BRANCH="$GIT_BRANCH" "$@"
+      return
+    fi
+
     echo "Args: $MISC_ARGS"
     docker run --name=grumpydev --rm --entrypoint /bin/bash -v $PWD:$PWD pellcorp/grumpydev -c "cd $PWD && $MISC_ARGS GUPPYSCREEN_VERSION=${GIT_REVISION} GUPPYSCREEN_BRANCH=$GIT_BRANCH make -j $makefile_arg $@"
 }
@@ -82,7 +88,7 @@ function normalize_build_target() {
 function is_build_target() {
     local base
     base=$(target_base "$1")
-    [ "$base" = "mips" ] || [ "$base" = "rpi" ] || [ "$base" = "sdl" ]
+    [ "$base" = "c5" ] || [ "$base" = "mips" ] || [ "$base" = "rpi" ] || [ "$base" = "sdl" ]
 }
 
 while [ $# -gt 0 ]; do
@@ -95,8 +101,8 @@ while [ $# -gt 0 ]; do
         SETUP=true
         TARGET=$1
         TARGET_BASE=$(target_base "$TARGET")
-        if [ "$TARGET_BASE" != "mips" ] && [ "$TARGET_BASE" != "rpi" ] && [ "$TARGET_BASE" != "sdl" ]; then
-          echo "ERROR: mips, mips-small, rpi, rpi-small, sdl or sdl-small target must be specified"
+        if [ "$TARGET_BASE" != "c5" ] && [ "$TARGET_BASE" != "mips" ] && [ "$TARGET_BASE" != "rpi" ] && [ "$TARGET_BASE" != "sdl" ]; then
+          echo "ERROR: c5, mips, mips-small, rpi, rpi-small, sdl or sdl-small target must be specified"
           exit 1
         fi
         if target_is_small "$TARGET"; then
@@ -146,7 +152,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -n "$TARGET" ] && ! is_build_target "$TARGET"; then
-  echo "ERROR: mips, mips-small, rpi, rpi-small, sdl or sdl-small target must be specified"
+  echo "ERROR: c5, mips, mips-small, rpi, rpi-small, sdl or sdl-small target must be specified"
   exit 1
 fi
 
@@ -158,7 +164,10 @@ TARGET=$(normalize_build_target "$TARGET")
 TARGET_BASE=$(target_base "$TARGET")
 BUILD_DIR=build/$TARGET
 
-if [ "$TARGET_BASE" = "rpi" ]; then
+if [ "$TARGET_BASE" = "c5" ] && [ ! -x "$INGENIC_SDK/bin/mips-xburst2-linux-gnu-g++" ]; then
+  echo "ERROR: set INGENIC_SDK to where mips-xburst2-linux-toolchain-r6.0.0 is"
+  exit 1
+elif [ "$TARGET_BASE" = "rpi" ]; then
   export CROSS_COMPILE=armv8-rpi3-linux-gnueabihf-
 elif [ "$TARGET_BASE" = "mips" ]; then
   export CROSS_COMPILE=mipsel-buildroot-linux-musl-

@@ -3,6 +3,8 @@
 #include "theme.h"
 #include "logger.h"
 
+#include <algorithm>
+
 using namespace Theme;
 
 void ColourPicker::open(const std::string &start, std::function<void(const std::string &)> picked) {
@@ -11,9 +13,9 @@ void ColourPicker::open(const std::string &start, std::function<void(const std::
 
   // the wheel needs the full height, so this one box is not content-sized
   lv_obj_t *box = create_popout(&overlay, &ColourPicker::on_event, this);
-  lv_obj_set_height(box, popout_max_h());
+  lv_obj_set_height(box, tall() ? std::min(popout_max_h(), scale_r(400)) : popout_max_h());
   lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_flow(box, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(box, 4 * gap(), 0);  // clear air between the wheel and the controls
 
@@ -27,7 +29,7 @@ void ColourPicker::open(const std::string &start, std::function<void(const std::
 
   // right side takes the rest: preview, saturation, brightness, save/cancel
   lv_obj_t *right = create_row(box);
-  lv_obj_set_height(right, LV_PCT(100));
+  lv_obj_set_size(right, tall() ? LV_PCT(100) : LV_SIZE_CONTENT, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(right, 1);
   lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
 

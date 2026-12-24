@@ -56,12 +56,12 @@ InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
   // a centred card: one line while Klipper starts; its error, however long, and
   // the buttons for it when it does not
   lv_obj_add_style(cont, &styles().panel, 0);
-  lv_obj_set_size(cont, scale_w(300), LV_SIZE_CONTENT);
+  lv_obj_set_size(cont, std::min<int>(scale_w(300), lv_disp_get_hor_res(NULL) - 4 * gap()), LV_SIZE_CONTENT);
   lv_obj_set_style_max_height(cont, lv_disp_get_ver_res(NULL) - 4 * gap(), 0);
   lv_obj_set_style_pad_all(cont, 2 * gap(), 0);
   lv_obj_set_style_pad_row(cont, 2 * gap(), 0);
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
-  lv_obj_align(cont, LV_ALIGN_CENTER, scale_w(24), 0);  // clear of the sidebar
+  lv_obj_align(cont, LV_ALIGN_CENTER, tall() ? 0 : scale_w(24), tall() ? -scale_r(24) : 0);  // clear of the navigation
   manage_scroll(cont);
 
   lv_obj_set_width(title, LV_PCT(100));
@@ -107,7 +107,7 @@ void InitPanel::websocket_connected(KWebSocketClient &ws) {
     std::lock_guard<std::mutex> lock(lv_lock);
     connection = &ws;
   }
-  main_panel.follow_printer_name();
+  main_panel.moonraker_connected();
   start_initialization(ws);
 }
 

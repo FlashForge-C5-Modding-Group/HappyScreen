@@ -94,18 +94,153 @@ std::vector<std::string> split_gcode(const std::string &gcode) {
 }
 }  // namespace
 
+// at commas, but not in a {parameter declaration}
+static std::vector<std::string> split_macros(const std::string &text) {
+  std::vector<std::string> out;
+  std::string part;
+  int braces = 0;
+  for (const char c : text + ",") {
+    braces += c == '{' ? 1 : c == '}' && braces > 0 ? -1 : 0;
+    if (c != ',' || braces > 0) {
+      part += c;
+      continue;
+    }
+    part = trim_copy(part);
+    if (!part.empty()) {
+      out.push_back(part);
+    }
+    part.clear();
+  }
+  return out;
+}
+
+// CLEAN_NOZZLE: "Clean Nozzle", with an icon that goes by its words
+static MacroButton make_button(const std::string &gcode) {
+  static const std::pair<const char *, const char *> WORDS[] = {
+    {"UNLOAD", "unload_filament"}, {"LOAD", "load_filament"}, {"EXTRUDE", "extrude"}, {"PURGE", "extrude"},
+    {"HOME", "home"}, {"HEAT", "heater"}, {"PID", "heater"}, {"COOL", "cooldown"}, {"BED", "bed"}, {"FAN", "fan"},
+    {"LIGHT", "light"}, {"LED", "light"}, {"MOTOR", "motor_off"}, {"PARK", "move"}, {"MOVE", "move"},
+    {"OFFSET", "home_z"}, {"PAUSE", "pause"}, {"RESUME", "resume"}, {"CANCEL", "cancel"}, {"SHAPER", "fine_tune"},
+    {"CALIBRATE", "fine_tune"}, {"TUNE", "fine_tune"}, {"PRINT", "print"}, {"UPDATE", "update"}, {"MENU", "info"}};
+  MacroButton button{gcode, gcode.substr(0, gcode.find(' ')), "refresh"};
+  for (const auto &word : WORDS) {
+    if (button.name.find(word.first) != std::string::npos) {
+      button.icon = word.second;
+      break;
+    }
+  }
+  bool first = true;
+  for (char &c : button.name) {
+    if (c == '_') {
+      c = ' ';
+    } else if (!first) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    first = c == ' ';
+  }
+  return button;
+}
+
+static std::vector<MacroButton> configured_macros() {
+  std::vector<MacroButton> out;
+  for (const auto &m : Config::get_instance()->get_objects("/macro")) {
+    const std::string gcode = m.value("id", std::string());
+    if (!gcode.empty()) {
+      out.push_back({gcode, m.value("display_name", gcode), m.value("icon", std::string("refresh"))});
+    }
+  }
+  return out;
+}
+
+static bool has_macro(const std::vector<MacroButton> &list, const std::string &gcode) {
+  return std::any_of(list.begin(), list.end(), [&](const MacroButton &m) { return m.gcode == gcode; });
+}
+
+std::vector<MacroButton> macro_buttons() {
+  const auto configured = configured_macros();
+  const std::string chosen = Config::get_instance()->get<std::string>("/ui/macros");
+  if (chosen.empty()) {
+    return configured;
+  }
+  std::vector<MacroButton> out;
+  if (chosen == "none") {
+    return out;
+  }
+  for (const std::string &gcode : split_macros(chosen)) {
+    const auto known = std::find_if(configured.begin(), configured.end(),
+                                    [&](const MacroButton &m) { return m.gcode == gcode; });
+    if (!has_macro(out, gcode)) {
+      out.push_back(known != configured.end() ? *known : make_button(gcode));
+    }
+  }
+  return out;
+}
+
+std::vector<MacroButton> macro_candidates() {
+  std::vector<MacroButton> out = macro_buttons();
+  std::vector<MacroButton> rest;
+  for (const MacroButton &m : configured_macros()) {
+    if (!has_macro(out, m.gcode)) {
+      rest.push_back(m);
+    }
+  }
+  const json &settings = State::get_instance()->get_data("/printer_state/configfile/settings"_json_pointer);
+  if (settings.is_object()) {
+    static const std::string PREFIX = "gcode_macro ";
+    for (auto it = settings.begin(); it != settings.end(); ++it) {
+      if (it.key().rfind(PREFIX, 0) != 0) {
+        continue;
+      }
+      std::string name = it.key().substr(PREFIX.size());
+      if (name.empty() || name[0] == '_' || (it->is_object() && it->contains("rename_existing"))) {
+        continue;
+      }
+      // Klipper keeps the names of its sections in lower case, and takes any
+      std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::toupper(c); });
+      if (!has_macro(out, name) && !has_macro(rest, name)) {
+        rest.push_back(make_button(name));
+      }
+    }
+  }
+  std::sort(rest.begin(), rest.end(), [](const MacroButton &a, const MacroButton &b) { return a.name < b.name; });
+  out.insert(out.end(), rest.begin(), rest.end());
+  return out;
+}
+
+bool save_macro_buttons(const std::vector<std::string> &gcodes) {
+  std::string text;
+  for (const std::string &gcode : gcodes) {
+    text += (text.empty() ? "" : ", ") + gcode;
+  }
+  return Config::get_instance()->set_ui("macros", text.empty() ? "none" : text);
+}
+
 MacroPanel::MacroPanel(lv_obj_t *parent, std::function<void(const std::string &)> send_gcode)
   : send(std::move(send_gcode))
   , grid(create_screen(parent))
 {
-  for (auto &m : Config::get_instance()->get_objects("/macro")) {
-    std::string gcode = m.value("id", std::string());
-    if (gcode.empty()) {
-      continue;
-    }
-    std::string name = m.value("display_name", gcode);
-    const lv_img_dsc_t *icon = macro_icon(m.value("icon", std::string("refresh")));
-    buttons.push_back(std::make_unique<ButtonContainer>(grid, icon, name.c_str(),
+  build();
+  // Klipper's config (the macros' parameters) arrives after start-up and can
+  // change on a restart: look until it is there, then now and then.
+  refresh_timer = lv_timer_create(&MacroPanel::handle_refresh, 2000, this);
+}
+
+void MacroPanel::reload() {
+  close_popup();
+  close_dialog();
+  buttons.clear();
+  gcodes.clear();
+  macros.clear();
+  lv_obj_clean(grid);
+  build();
+  refresh_klipper_params();
+}
+
+void MacroPanel::build() {
+  for (const MacroButton &m : macro_buttons()) {
+    const std::string &gcode = m.gcode;
+    const lv_img_dsc_t *icon = macro_icon(m.icon);
+    buttons.push_back(std::make_unique<ButtonContainer>(grid, icon, m.name.c_str(),
                                                         &MacroPanel::handle_click, this));
     lv_obj_add_event_cb(buttons.back()->get_container(), &MacroPanel::handle_long_press,
                         LV_EVENT_LONG_PRESSED, this);
@@ -145,11 +280,11 @@ MacroPanel::MacroPanel(lv_obj_t *parent, std::function<void(const std::string &)
     lv_obj_set_grid_cell(tile, LV_GRID_ALIGN_STRETCH, i % cols, 1,
                          LV_GRID_ALIGN_STRETCH, i / cols, 1);
   }
-  manage_scroll(grid);
-
-  // Klipper's config (the macros' parameters) arrives after start-up and can
-  // change on a restart: look until it is there, then now and then.
-  refresh_timer = lv_timer_create(&MacroPanel::handle_refresh, 2000, this);
+  if (refresh_timer == NULL) {
+    manage_scroll(grid);
+  } else {
+    refresh_scroll(grid);
+  }
 }
 
 MacroPanel::~MacroPanel() {

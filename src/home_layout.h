@@ -16,8 +16,6 @@ struct HomeWidgetSize {
 
 class HomeLayout {
  public:
-  static constexpr int COLS = 4;
-  static constexpr int ROWS = 2;
   static constexpr int MAX_PAGES = 8;
 
   struct Cell {
@@ -34,7 +32,11 @@ class HomeLayout {
   };
   using Page = std::vector<Item>;
 
-  explicit HomeLayout(std::vector<HomeWidgetSize> sizes) : sizes(std::move(sizes)) {}
+  explicit HomeLayout(std::vector<HomeWidgetSize> sizes, int cols = 4, int rows = 2)
+    : columns(cols), lines(rows), sizes(std::move(sizes)) {}
+
+  int cols() const { return columns; }
+  int rows() const { return lines; }
 
   // "print:3x1@0,0 nozzle@3,0 | temperatures": pages of widgets with their size
   // and place. Without a size a widget has its usual one, without a place it
@@ -66,6 +68,9 @@ class HomeLayout {
   const std::vector<Page> &pages() const { return pages_; }
 
  private:
+  int columns;
+  int lines;
+
   Item *find(const std::string &id);
   bool fits(const Page &page, const Item &item) const;
   bool find_place(const Page &page, Item *item) const;

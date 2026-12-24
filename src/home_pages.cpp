@@ -6,8 +6,13 @@
 
 using namespace Theme;
 
-const char *const HomePages::DEFAULT_LAYOUT =
-    "print:3x1@0,0 nozzle@0,1 bed@1,1 filament@2,1 fans@3,0 light@3,1 | temperatures | move";
+const char *HomePages::default_layout() {
+  return tall() ? "print@0,0 nozzle@0,1 bed@1,1 filament:2x1@0,2 fans@0,3 light@1,3 | temperatures | move"
+                : "print:3x1@0,0 nozzle@0,1 bed@1,1 filament@2,1 fans@3,0 light@3,1 | temperatures | move";
+}
+
+const char *HomePages::config_key() { return tall() ? "home_pages_tall" : "home_pages"; }
+std::string HomePages::config_path() { return std::string("/ui/") + config_key(); }
 
 HomePages::HomePages(lv_obj_t *parent)
   : pager(create_row(parent))
@@ -58,13 +63,13 @@ void HomePages::create(std::vector<HomeWidget> all, const std::string &text) {
       }
     }, LV_EVENT_LONG_PRESSED, this);
   }
-  layout = std::make_unique<HomeLayout>(std::move(sizes));
+  layout = std::make_unique<HomeLayout>(std::move(sizes), tall() ? 2 : 4, tall() ? 4 : 2);
   load(text);
 }
 
 void HomePages::load(const std::string &text) {
   if (!layout->parse(text)) {
-    layout->parse(DEFAULT_LAYOUT);
+    layout->parse(default_layout());
   }
   layout_before = layout->text();
   current_ = 0;
@@ -156,10 +161,9 @@ void HomePages::rebuild() {
   for (int i = 0; i < count; i++) {
     auto *page = create_row(pager);
     lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
-    static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-    static lv_coord_t rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-    static_assert(HomeLayout::COLS == 4 && HomeLayout::ROWS == 2, "the grid above");
-    lv_obj_set_grid_dsc_array(page, cols, rows);
+    static lv_coord_t four[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static lv_coord_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    lv_obj_set_grid_dsc_array(page, layout->cols() == 4 ? four : two, layout->rows() == 4 ? four : two);
     if (i < static_cast<int>(layout->pages().size())) {
       build_page(page, i);
       continue;
@@ -171,7 +175,7 @@ void HomePages::rebuild() {
         lv_async_call([](void *p) { static_cast<HomePages *>(p)->rebuild(); }, self);
       }
     }, this);
-    lv_obj_set_grid_cell(add, LV_GRID_ALIGN_STRETCH, 0, HomeLayout::COLS, LV_GRID_ALIGN_STRETCH, 0, HomeLayout::ROWS);
+    lv_obj_set_grid_cell(add, LV_GRID_ALIGN_STRETCH, 0, layout->cols(), LV_GRID_ALIGN_STRETCH, 0, layout->rows());
     auto *text = lv_label_create(add);
     lv_label_set_text(text, "Add a page");
     lv_obj_align(text, LV_ALIGN_CENTER, 0, scale_r(28));
@@ -198,11 +202,11 @@ void HomePages::drag_corner(lv_obj_t *cover) {
   auto *page = lv_obj_get_parent(cover);
   const int col = lv_obj_get_style_grid_cell_column_pos(cover, 0);
   const int row = lv_obj_get_style_grid_cell_row_pos(cover, 0);
-  const int cell_w = (lv_obj_get_content_width(page) + lv_obj_get_style_pad_column(page, 0)) / HomeLayout::COLS;
-  const int cell_h = (lv_obj_get_content_height(page) + lv_obj_get_style_pad_row(page, 0)) / HomeLayout::ROWS;
+  const int cell_w = (lv_obj_get_content_width(page) + lv_obj_get_style_pad_column(page, 0)) / layout->cols();
+  const int cell_h = (lv_obj_get_content_height(page) + lv_obj_get_style_pad_row(page, 0)) / layout->rows();
   const HomeLayout::Cell wanted = {
-    std::clamp((finger.x - cover->coords.x1 + cell_w / 2) / cell_w, size->min_cols, HomeLayout::COLS - col),
-    std::clamp((finger.y - cover->coords.y1 + cell_h / 2) / cell_h, size->min_rows, HomeLayout::ROWS - row)};
+    std::clamp((finger.x - cover->coords.x1 + cell_w / 2) / cell_w, size->min_cols, layout->cols() - col),
+    std::clamp((finger.y - cover->coords.y1 + cell_h / 2) / cell_h, size->min_rows, layout->rows() - row)};
   if (wanted.col == dragged.col && wanted.row == dragged.row) {
     return;
   }
@@ -298,14 +302,14 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
     lv_obj_set_style_text_font(plus, scale_font(18), 0);
     lv_obj_set_style_text_color(plus, col(TEXT_DIM), 0);
     lv_obj_center(plus);
-    const uintptr_t where = (index * HomeLayout::ROWS + cell.row) * HomeLayout::COLS + cell.col;
+    const uintptr_t where = (index * layout->rows() + cell.row) * layout->cols() + cell.col;
     lv_obj_set_user_data(place, reinterpret_cast<void *>(where));
     lv_obj_add_event_cb(place, [](lv_event_t *e) {
       auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
       const auto where = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
-      const HomeLayout::Cell cell = {static_cast<int>(where % HomeLayout::COLS),
-                                     static_cast<int>(where / HomeLayout::COLS % HomeLayout::ROWS)};
-      const size_t page = where / HomeLayout::COLS / HomeLayout::ROWS;
+      const HomeLayout::Cell cell = {static_cast<int>(where % self->layout->cols()),
+                                     static_cast<int>(where / self->layout->cols() % self->layout->rows())};
+      const size_t page = where / self->layout->cols() / self->layout->rows();
       if (self->selected.empty()) {
         self->open_picker(page, cell);
         return;

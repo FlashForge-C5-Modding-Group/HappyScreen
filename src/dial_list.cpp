@@ -17,9 +17,15 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   , value_label(nullptr)
   , presets(create_row(card))
 {
-  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
   // the list, over the two buttons for all of it
-  lv_obj_set_size(side, LV_PCT(42), LV_PCT(100));
+  if (tall()) {
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_move_to_index(card, 0);
+    lv_obj_set_size(side, LV_PCT(100), LV_PCT(45));
+  } else {
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(side, LV_PCT(42), LV_PCT(100));
+  }
   lv_obj_set_flex_flow(side, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_width(list, LV_PCT(100));
   lv_obj_set_flex_grow(list, 1);
@@ -41,7 +47,7 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
 
   lv_obj_add_style(card, &styles().row_card, 0);
   lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(card, 0, LV_PCT(100));
+  lv_obj_set_size(card, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(card, 1);
   lv_obj_set_style_pad_all(card, 2 * gap(), 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);

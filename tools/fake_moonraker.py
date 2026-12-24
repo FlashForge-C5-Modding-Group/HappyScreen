@@ -25,7 +25,7 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from moonsim import state as S, files, klipper as K, mmu, moonraker as M, ws  # noqa: E402
+from moonsim import dryer, state as S, files, klipper as K, mmu, moonraker as M, ws  # noqa: E402
 from moonsim import testbench  # noqa: E402,F401  (registers the SIM_* gcode)
 from moonsim.state import RpcError, GcodeError  # noqa: E402
 
@@ -181,7 +181,7 @@ async def main():
         write_ui_config(a.ui_config, a.ui_config_base)
     if a.queue:
         await M.QUEUE.post(a.queue)
-    for coro in (K.physics(), S.status_tick(), M.stats_loop()):
+    for coro in (K.physics(), S.status_tick(), dryer.tick(), M.stats_loop()):
         asyncio.create_task(coro)
 
     async def boot():
@@ -244,6 +244,8 @@ def parse_args(argv=None):
     g.add_argument("--creator5", action="store_true",
                    help="a Creator 5's fans, lights, chamber heater and size, and for afc its lanes: three direct "
                         "heads and an ACE on the first (use with --extruders 4)")
+    g.add_argument("--vds", action="store_true", help="add FlashForge's two-chamber filament dryer, instead of the ACE")
+    g.add_argument("--ace-pro", action="store_true", help="--creator5 with the first ACE Pro, which has no humidity sensor")
     g.add_argument("--no-ace", action="store_true", help="--creator5 with four direct heads instead")
     g.add_argument("--afc-multi-map", action="store_true", help="AFC enable_multiple_mapping (two tools on one lane)")
     g.add_argument("--spoolman", choices=["off", "readonly", "push", "pull"], default="push",

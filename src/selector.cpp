@@ -10,7 +10,7 @@ using namespace Theme;
 namespace {
 // the height a row of keys has always had: a share of the screen, floored so a
 // short screen still gets a finger-sized key
-int key_row_h() { return std::max(lv_disp_get_physical_ver_res(NULL) * 15 / 100, 50); }
+int key_row_h() { return std::max(std::min(lv_disp_get_physical_hor_res(NULL), lv_disp_get_physical_ver_res(NULL)) * (Theme::tall() ? 12 : 15) / 100, 50); }
 }  // namespace
 
 Selector::Selector(lv_obj_t *parent,

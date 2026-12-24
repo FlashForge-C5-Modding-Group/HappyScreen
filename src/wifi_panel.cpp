@@ -150,7 +150,7 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   , kb(lv_keyboard_create(credential_box))
 {
   if (options.flush) {
-    lv_obj_set_style_pad_left(cont, 0, LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_left(cont, Theme::tall() ? Theme::gap() : 0, LV_STATE_DEFAULT);
   }
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
   lv_obj_add_flag(cont, LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -161,14 +161,16 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   // the connection: its name, address and the way to drop it
   lv_obj_add_style(hero, &Theme::styles().row_card, 0);
   lv_obj_clear_flag(hero, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(hero, LV_PCT(100), Theme::scale_r(58));
+  lv_obj_set_size(hero, LV_PCT(100), Theme::scale_r(38));
+  lv_obj_set_style_pad_ver(hero, Theme::gap() / 2, 0);
   lv_obj_set_style_pad_hor(hero, 2 * Theme::gap(), 0);
   lv_obj_set_width(hero_name, LV_PCT(68));
-  lv_obj_set_style_text_font(hero_name, Theme::scale_font(18), 0);
+  lv_obj_set_style_text_font(hero_name, Theme::scale_font(14), 0);
   Theme::fit_text(hero_name);
+  lv_obj_set_style_text_font(hero_status, Theme::scale_font(10), 0);
   lv_obj_align(hero_name, LV_ALIGN_TOP_LEFT, 0, 0);
   lv_obj_align(hero_status, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  lv_obj_set_size(hero_forget, LV_PCT(28), Theme::scale_r(30));
+  lv_obj_set_size(hero_forget, LV_PCT(28), Theme::scale_r(28));
   lv_obj_align(hero_forget, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_add_flag(hero, LV_OBJ_FLAG_HIDDEN);
 
@@ -184,7 +186,7 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_add_flag(ethernet, LV_OBJ_FLAG_HIDDEN);
 
   auto *heading = Theme::create_row(cont);
-  lv_obj_set_size(heading, LV_PCT(100), Theme::scale_r(30));
+  lv_obj_set_size(heading, LV_PCT(100), Theme::scale_r(26));
   lv_obj_set_flex_flow(heading, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(heading, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   auto *title = lv_label_create(heading);
@@ -227,12 +229,17 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_clear_flag(credential_overlay, LV_OBJ_FLAG_SCROLLABLE);
 
   lv_obj_add_style(credential_box, &Theme::styles().popout_box, 0);
-  lv_obj_set_size(credential_box, Theme::popout_w(), Theme::popout_max_h());
+  // keys no taller than on a wide screen
+  lv_obj_set_size(credential_box, Theme::popout_w(), std::min(Theme::popout_max_h(), Theme::scale_r(266)));
   lv_obj_set_flex_flow(credential_box, LV_FLEX_FLOW_COLUMN);
   lv_obj_clear_flag(credential_box, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_center(credential_box);
 
   lv_obj_set_width(credential_title, LV_PCT(100));
+  if (Theme::tall()) {
+    lv_obj_set_style_pad_hor(credential_title, Theme::scale_r(42), 0);  // clear of the button beside it
+    Theme::fit_text(credential_title);
+  }
   lv_obj_set_style_text_align(credential_title, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_text_font(credential_title, Theme::scale_font(18), 0);
 
@@ -544,11 +551,11 @@ void WifiPanel::refresh() {
   const std::string &shown = connecting ? selected_network : cur_network;
   const std::string address = connecting || shown.empty() ? "" : wifi_address();
   if (shown.empty()) {
-    lv_obj_set_style_text_font(hero_name, Theme::scale_font(18), 0);
+    lv_obj_set_style_text_font(hero_name, Theme::scale_font(14), 0);
     lv_label_set_text(hero_name, "Not connected");
     lv_label_set_text(hero_status, "Choose a network below");
   } else {
-    show_ssid(hero_name, shown, 18);
+    show_ssid(hero_name, shown, 14);
     Theme::set_label_if_changed(hero_status, address.empty() ? "Connecting..." : address.c_str());
   }
   Theme::paint(hero, address.empty() ? Theme::col(Theme::SURFACE) : Theme::theme_primary());

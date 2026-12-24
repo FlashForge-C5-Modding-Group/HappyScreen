@@ -27,7 +27,10 @@ struct HomeWidget {
 // corner to resize it, tap a free place to fill it or move the chosen one there.
 class HomePages {
  public:
-  static const char *const DEFAULT_LAYOUT;
+  // an upright screen has an arrangement of its own, kept apart from the wide one
+  static const char *default_layout();
+  static const char *config_key();    // in [ui]
+  static std::string config_path();
 
   explicit HomePages(lv_obj_t *parent);
   ~HomePages();

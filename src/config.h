@@ -67,6 +67,38 @@ public:
         return true;
     }
 
+    // The two printers this screen can show: the first is [moonraker] host and
+    // port, the second host_2 and port_2, and "use" is the one it connects to.
+    struct Printer {
+        std::string host;  // empty when it is not set
+        uint32_t port;
+    };
+    Printer printer(int number) const {
+        const std::string suffix = number == 2 ? "_2" : "";
+        return {get<std::string>("/moonraker/host" + suffix), get<uint32_t>("/moonraker/port" + suffix, 7125)};
+    }
+    int printer_in_use() const {
+        return get<int32_t>("/moonraker/use", 1) == 2 && !printer(2).host.empty() ? 2 : 1;
+    }
+    bool set_printer(int number, const Printer& printer) {
+        const std::string suffix = number == 2 ? "_2" : "";
+        const ConfigOverride file(writable_path());
+        if (!file.set_moonraker("host" + suffix, printer.host) ||
+            !file.set_moonraker("port" + suffix, std::to_string(printer.port))) {
+            return false;
+        }
+        j_["moonraker"]["host" + suffix] = printer.host;
+        j_["moonraker"]["port" + suffix] = printer.port;
+        return true;
+    }
+    bool use_printer(int number) {
+        if (!ConfigOverride(writable_path()).set_moonraker("use", std::to_string(number))) {
+            return false;
+        }
+        j_["moonraker"]["use"] = number;
+        return true;
+    }
+
     bool set_theme(const std::string& key, const std::string& value) {
         if (!ConfigOverride(writable_path()).set_theme(key, value)) {
             return false;
@@ -137,9 +169,9 @@ public:
 
 private:
     static constexpr const char* SAVED_KEYS[] = {
-        "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/sidebar", "/ui/clock_utc_offset_min",
+        "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar", "/ui/macros", "/ui/clock_utc_offset_min",
         "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete", "/ui/background", "/ui/background_pause", "/ui/snake_best",
-        "/ui/preheat_presets", "/theme/mode"};
+        "/ui/preheat_presets", "/theme/mode", "/moonraker/host_2", "/moonraker/port_2", "/moonraker/use"};
 
     Config() = default;
     Config(const Config&) = delete;

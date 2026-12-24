@@ -132,6 +132,13 @@ void Numpad::cover_from(lv_coord_t x) {
   // parent-content coordinates: reach past the parent's own padding on the
   // other three sides so nothing shows around the popout
   const lv_coord_t top = lv_obj_get_style_pad_top(parent, 0);
+  if (Theme::tall()) {
+    // no half to spare at the side: the lower half
+    const lv_coord_t height = lv_obj_get_height(parent) / 2;
+    lv_obj_set_pos(edit_cont, -lv_obj_get_style_pad_left(parent, 0), height - top);
+    lv_obj_set_size(edit_cont, lv_obj_get_width(parent), lv_obj_get_height(parent) - height);
+    return;
+  }
   lv_obj_set_pos(edit_cont, x, -top);
   lv_obj_set_size(edit_cont, lv_obj_get_width(parent) - lv_obj_get_style_pad_left(parent, 0) - x,
                   lv_obj_get_height(parent));

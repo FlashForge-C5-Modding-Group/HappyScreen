@@ -26,13 +26,14 @@ FilePanel::FilePanel(lv_obj_t *parent)
   , action_row(NULL)
 {
   // the preview on a card; the name, the facts and the actions beside it
-  lv_obj_set_flex_flow(file_cont, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_flow(file_cont, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_row(file_cont, 2 * gap(), 0);
   lv_obj_set_style_pad_column(file_cont, 2 * gap(), 0);
   lv_obj_add_style(thumbnail_box, &styles().row_card, 0);
   lv_obj_clear_flag(thumbnail_box, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(thumbnail_box, LV_PCT(46), LV_PCT(100));
+  lv_obj_set_size(thumbnail_box, tall() ? LV_PCT(100) : LV_PCT(46), tall() ? LV_PCT(48) : LV_PCT(100));
   lv_obj_center(thumbnail);
-  lv_obj_set_size(text, 0, LV_PCT(100));
+  lv_obj_set_size(text, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(text, 1);
   lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(text, 2 * gap(), 0);

@@ -161,9 +161,17 @@ const lv_font_t *figure_font() {
   return scale_font(24);
 }
 
-int scale_w(int px) { return px * lv_disp_get_physical_hor_res(NULL) / 480; }
-int scale_h(int px) { return px * lv_disp_get_physical_ver_res(NULL) / 272; }
-int scale_r(int px) { return std::min(scale_w(px), scale_h(px)); }
+bool tall() { return lv_disp_get_physical_ver_res(NULL) > lv_disp_get_physical_hor_res(NULL); }
+
+// The design is 480x272. Upright it is that on its side, so that a panel has the
+// same sizes whichever way it hangs; there is one scale then, as nothing is laid
+// out to the design's own width and height.
+int scale_w(int px) { return tall() ? scale_r(px) : px * lv_disp_get_physical_hor_res(NULL) / 480; }
+int scale_h(int px) { return tall() ? scale_r(px) : px * lv_disp_get_physical_ver_res(NULL) / 272; }
+int scale_r(int px) {
+  const int across = lv_disp_get_physical_hor_res(NULL), down = lv_disp_get_physical_ver_res(NULL);
+  return std::min(px * std::max(across, down) / 480, px * std::min(across, down) / 272);
+}
 
 struct SizedFont {
   int size;
@@ -875,9 +883,7 @@ lv_obj_t *create_screen(lv_obj_t *parent) {
   return scr;
 }
 
-void style_embedded_tabview(lv_obj_t *tabview) {
-  lv_obj_t *tab_btns = lv_tabview_get_tab_btns(tabview);
-  lv_obj_set_style_bg_opa(tabview, LV_OPA_TRANSP, 0);  // the page's own colour shows
+void style_tab_strip(lv_obj_t *tab_btns) {
   // plain names on the bar, the open one on an accent tile like the sidebar's
   lv_obj_set_style_radius(tab_btns, radius_md(), LV_PART_ITEMS);
   lv_obj_set_style_pad_all(tab_btns, scale_r(3), 0);
@@ -894,6 +900,11 @@ void style_embedded_tabview(lv_obj_t *tabview) {
   }
 }
 
+void style_embedded_tabview(lv_obj_t *tabview) {
+  lv_obj_set_style_bg_opa(tabview, LV_OPA_TRANSP, 0);  // the page's own colour shows
+  style_tab_strip(lv_tabview_get_tab_btns(tabview));
+}
+
 void style_subpage(lv_obj_t *page, lv_obj_t *body) {
   lv_obj_set_style_pad_all(page, 0, 0);
   lv_obj_set_style_pad_row(page, 0, 0);
@@ -901,6 +912,15 @@ void style_subpage(lv_obj_t *page, lv_obj_t *body) {
   lv_obj_set_width(body, LV_PCT(100));
   lv_obj_set_flex_grow(body, 1);
   lv_obj_set_style_pad_all(body, gap(), 0);
+}
+
+void clear_of_navigation(lv_obj_t *page, int navigation) {
+  if (tall()) {
+    lv_obj_set_height(page, lv_disp_get_ver_res(NULL) - navigation);
+  } else {
+    lv_obj_set_width(page, lv_disp_get_hor_res(NULL) - navigation);
+  }
+  lv_obj_align(page, LV_ALIGN_TOP_RIGHT, 0, 0);
 }
 
 void leave_grid(lv_obj_t *obj) {

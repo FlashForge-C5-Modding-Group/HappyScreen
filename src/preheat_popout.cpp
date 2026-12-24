@@ -132,13 +132,12 @@ std::string PreheatPopout::extruder() const {
   return active.is_string() ? active.template get<std::string>() : "";
 }
 
-void PreheatPopout::open(lv_coord_t x) {
+void PreheatPopout::open(int navigation) {
   close();
   presets = preheat_presets();
 
   page = create_screen(NULL);
-  lv_obj_set_width(page, lv_disp_get_hor_res(NULL) - x);
-  lv_obj_align(page, LV_ALIGN_TOP_RIGHT, 0, 0);
+  clear_of_navigation(page, navigation);
   header = std::make_unique<ButtonContainer>(page, Icons::BACK, "", [](lv_event_t *e) {
     // the header is what was tapped: let its event finish first
     lv_async_call([](void *p) { static_cast<PreheatPopout *>(p)->close(); }, lv_event_get_user_data(e));
@@ -195,8 +194,9 @@ void PreheatPopout::open(lv_coord_t x) {
   lv_obj_set_flex_grow(grid, 1);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_update_layout(page);
-  const int width = (lv_obj_get_content_width(grid) - 2 * gap()) / 3;
-  const int rows = std::max<int>(2, (presets.size() + 1 + 2) / 3);
+  const int columns = tall() ? 2 : 3;
+  const int width = (lv_obj_get_content_width(grid) - (columns - 1) * gap()) / columns;
+  const int rows = std::max<int>(2, (presets.size() + 1 + columns - 1) / columns);
   const int height = std::max<int>(scale_r(64), (lv_obj_get_content_height(grid) - (rows - 1) * gap()) / rows);
   const auto add = [&](const char *name, const std::string &detail, lv_event_cb_t cb) {
     auto *card = lv_obj_create(grid);

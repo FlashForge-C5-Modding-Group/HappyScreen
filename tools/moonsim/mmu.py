@@ -102,7 +102,7 @@ def build_afc(a):
            "led_state": True, "multiple_tool_mapping": bool(a.afc_multi_map)}
     STATE["AFC"] = afc
     if a.creator5:
-        build_creator5(afc, not a.no_ace)
+        build_creator5(afc, not a.no_ace and not a.vds)
         refresh_message()
         return
     taken = set()

@@ -1,6 +1,16 @@
 #
 # Makefile
 #
+# Ingenic's own SDK, for the Creator 5's X2600: make INGENIC_SDK=/path/to/
+# mips-xburst2-linux-toolchain-r6.0.0. It has the processor's SIMD (MSA), and
+# the C library that is on the printer, so that one is used and not carried.
+ifdef INGENIC_SDK
+export CROSS_COMPILE := $(INGENIC_SDK)/bin/mips-xburst2-linux-gnu-
+DEPS_KEY := mips-xburst2-linux-gnu
+ARCH_FLAGS := -march=xburst2 -mmsa
+LDFLAGS ?= -static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,--as-needed -lm -L$(DEPS_LIB_DIR) -l:libhv.a -latomic -lpthread -l:libwpa_client.a -lstdc++fs
+endif
+
 ifdef CROSS_COMPILE
 CC 	= $(CROSS_COMPILE)gcc
 CXX = $(CROSS_COMPILE)g++
@@ -26,6 +36,7 @@ WARNINGS		:= -Wall -Wextra -Wno-unused-function -Wno-error=strict-prototypes -Wp
 					-Wno-missing-field-initializers -Wtype-limits -Wsizeof-pointer-memaccess -Wno-format-nonliteral -Wpointer-arith -Wno-cast-qual \
 					-Wunreachable-code -Wno-switch-default -Wreturn-type -Wmultichar -Wformat-security -Wno-sign-compare
 CFLAGS 			?= -O3 -g0 -ffunction-sections -fdata-sections -MD -MP -I$(LVGL_DIR)/ $(WARNINGS)
+CFLAGS			+= $(ARCH_FLAGS)
 DEPS_KEY		?= $(if $(CROSS_COMPILE),$(patsubst %-,%,$(CROSS_COMPILE)),native)
 DEPS_DIR		?= build/deps/$(DEPS_KEY)
 DEPS_LIB_DIR	= $(DEPS_DIR)/lib
@@ -69,7 +80,7 @@ include $(LVGL_DIR)/lvgl/lvgl.mk
 include $(LVGL_DIR)/lv_drivers/lv_drivers.mk
 CSRCS			:= $(filter-out $(LVGL_DIR)/lv_drivers/wayland/%.c,$(CSRCS))
 
-CSRCS 			+= $(wildcard $(LVGL_DIR)/assets/*.c)
+CSRCS 			+= $(wildcard $(LVGL_DIR)/assets/*.c) $(LVGL_DIR)/src/fast_draw.c
 ifdef COSMOS
 CSRCS			:= $(filter-out $(LVGL_DIR)/assets/lang_accents_%.c,$(CSRCS))
 CSRCS			:= $(filter-out $(LVGL_DIR)/assets/dejavusans_mono_hh_14.c,$(CSRCS))
@@ -262,6 +273,13 @@ test-mmu-lifecycle: libhv.a wpaclient $(MMU_TEST_OBJS)
 	$(BUILD_DIR)/test_mmu_lifecycle --small
 	$(BUILD_DIR)/test_mmu_lifecycle --spoolman-small
 
+# four pixels at a time against LVGL's one; to run it on another processor, make
+# test-fast-draw RUN="qemu-mipsel -cpu P5600 -L $$INGENIC_SDK/sysroot"
+.PHONY: test-fast-draw
+test-fast-draw: $(LVGL_TEST_OBJS) $(BUILD_OBJ_DIR)/src/fast_draw.o
+	@$(CXX) -std=c++17 -O2 $(ARCH_FLAGS) -I./src $(INC) $(DEFINES) tests/test_fast_draw.cpp $(BUILD_OBJ_DIR)/src/fast_draw.o $(LVGL_TEST_OBJS) -lm -o $(BUILD_DIR)/test_fast_draw
+	$(RUN) $(BUILD_DIR)/test_fast_draw
+
 .PHONY: test-prompt-panel
 test-prompt-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_prompt_panel.cpp $(MMU_TEST_OBJS) $(LDFLAGS) $(LDLIBS) -o $(BUILD_DIR)/test_prompt_panel
@@ -279,7 +297,7 @@ test-wifi-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_wifi_panel.cpp $(filter-out $(BUILD_OBJ_DIR)/src/wpa_event.o $(BUILD_OBJ_DIR)/src/net_utils.o,$(MMU_TEST_OBJS)) $(LDFLAGS) $(LDLIBS) -o $(BUILD_DIR)/test_wifi_panel
 	$(BUILD_DIR)/test_wifi_panel
 
-test: libhv.a test-console-font test-notification-banner test-mmu-lifecycle test-prompt-panel test-print-panel test-wifi-panel
+test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu-lifecycle test-prompt-panel test-print-panel test-wifi-panel
 	@mkdir -p $(BUILD_DIR)
 	g++ -std=gnu++17 -O2 -I./src -I$(DEPS_DIR)/include/ tests/test_config.cpp -o $(BUILD_DIR)/test_config
 	$(BUILD_DIR)/test_config
