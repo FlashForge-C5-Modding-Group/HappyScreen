@@ -405,7 +405,7 @@ std::string MainPanel::wifi_ip() {
 std::string MainPanel::clock_text() {
   const Config *conf = Config::get_instance();
   // printers run on UTC, so there is no clock until its zone is chosen
-  const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  const int offset = KUtils::clock_offset();
   return offset == KUtils::CLOCK_OFF
       ? "" : KUtils::clock_text(std::time(nullptr) + offset * 60, conf->get<bool>("/ui/clock_24h", true));
 }
@@ -1192,7 +1192,7 @@ void MainPanel::open_move() {
 
 // A printer that has not reached a time server yet is in 1970, on New Year's Day.
 bool MainPanel::local_date(std::tm *date) {
-  const int offset = Config::get_instance()->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  const int offset = KUtils::clock_offset();
   const std::time_t local = std::time(nullptr) + (offset == KUtils::CLOCK_OFF ? 0 : offset * 60);
   return gmtime_r(&local, date) != nullptr && date->tm_year >= 2024 - 1900;
 }
@@ -1205,7 +1205,7 @@ void MainPanel::new_greeting() {
   if (holiday != nullptr) {
     lv_label_set_text(greeting, holiday);
   } else if (known && date.tm_hour < 5 &&
-             Config::get_instance()->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF) != KUtils::CLOCK_OFF && date.tm_min % 2 == 0) {
+             KUtils::clock_offset() != KUtils::CLOCK_OFF && date.tm_min % 2 == 0) {
     lv_label_set_text(greeting, "Still up? Me too.");
   } else {
     next_greeting();

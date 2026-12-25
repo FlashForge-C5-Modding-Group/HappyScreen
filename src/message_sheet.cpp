@@ -25,7 +25,7 @@ static std::string when(const MessageLog::Entry &entry) {
   const uint32_t seconds = lv_tick_elaps(entry.tick) / 1000;
   std::string text = entry.count > 1 ? fmt::format("{}x  •  ", entry.count) : "";
   const Config *conf = Config::get_instance();
-  const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  const int offset = KUtils::clock_offset();
   if (offset != KUtils::CLOCK_OFF) {
     text += KUtils::clock_text(std::time(nullptr) - seconds + offset * 60, conf->get<bool>("/ui/clock_24h", true)) + "  •  ";
   }

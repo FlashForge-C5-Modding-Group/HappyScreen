@@ -401,10 +401,10 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   // half hours cover every zone but Nepal, Eucla and the Chathams, which are 45
   clock_selector = lv_dropdown_create(add_setting(language_cont, "Clock", "Your time zone, for the time on the home screen"));
   lv_obj_set_width(clock_selector, Theme::scale_w(110));
-  std::string zones = I18n::tr("Off");
-  clock_offsets = {KUtils::CLOCK_OFF};
-  const int saved_offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
-  int zone = 0;
+  std::string zones = std::string(I18n::tr("Auto")) + "\n" + I18n::tr("Off");
+  clock_offsets = {KUtils::CLOCK_AUTO, KUtils::CLOCK_OFF};
+  const int saved_offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_AUTO);
+  int zone = saved_offset == KUtils::CLOCK_OFF ? 1 : 0;
   for (int minutes = -12 * 60; minutes <= 14 * 60; minutes += 15) {
     const bool quarter = minutes % 30 != 0;
     if (quarter && minutes != 345 && minutes != 525 && minutes != 765) {

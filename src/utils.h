@@ -44,8 +44,12 @@ namespace KUtils {
   std::string get_obj_name(const std::string &id);
   std::string to_title(std::string s);
   std::string eta_string(int64_t s);
-  // ui.clock_utc_offset_min when no time zone has been chosen
-  constexpr int CLOCK_OFF = 9999;
+  // ui.clock_utc_offset_min for the printer's own time zone, and for no clock
+  constexpr int CLOCK_AUTO = 9999;
+  constexpr int CLOCK_OFF = 9998;
+  // Minutes from UTC now, CLOCK_OFF when there is no time zone: the one chosen
+  // in Settings, or the one TZ has, with its summer time.
+  int clock_offset();
   // for the home page on a few days of the year, nullptr on the rest
   const char *holiday_greeting(int month, int day);
   // the time of day in seconds since the epoch, already moved to its zone

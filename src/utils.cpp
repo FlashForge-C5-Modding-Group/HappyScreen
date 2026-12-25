@@ -1,3 +1,4 @@
+#include "utils.h"
 #include "hv/requests.h"
 #include "hv/hurl.h"
 #include "config.h"
@@ -5,6 +6,7 @@
 #include "logger.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <time.h>
 #include <sstream>
 #include <iomanip>
@@ -149,6 +151,21 @@ namespace KUtils {
     os << p.tm_sec << "s";
     
     return os.str();
+  }
+
+  int clock_offset() {
+    const int chosen = Config::get_instance()->get<int32_t>("/ui/clock_utc_offset_min", CLOCK_AUTO);
+    if (chosen != CLOCK_AUTO) {
+      return chosen;
+    }
+    // printers run on UTC, so without TZ it would show a wrong time
+    const char *zone = std::getenv("TZ");
+    if (zone == nullptr || *zone == '\0') {
+      return CLOCK_OFF;
+    }
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    return localtime_r(&now, &local) != nullptr ? static_cast<int>(local.tm_gmtoff / 60) : CLOCK_OFF;
   }
 
   std::string clock_text(int64_t local, bool hours_24) {

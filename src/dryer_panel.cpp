@@ -445,7 +445,7 @@ static void show_if(lv_obj_t *obj, bool shown) {
 // How far it is and, once the printer knows its time zone, when it is done.
 void DryerPanel::show_progress(Card &card, const Box &box) {
   Config *conf = Config::get_instance();
-  const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  const int offset = KUtils::clock_offset();
   const bool timed = box.drying && box.minutes_left > 0 && offset != KUtils::CLOCK_OFF;
   if (timed) {
     const int64_t now = std::time(nullptr);

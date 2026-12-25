@@ -362,7 +362,7 @@ void PrintStatusPanel::show_progress(int percent) {
 std::string PrintStatusPanel::finish_text(bool or_left) {
   Config *conf = Config::get_instance();
   // printers run on UTC, so there is no time of day until its zone is chosen
-  const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  const int offset = KUtils::clock_offset();
   const bool hours_24 = conf->get<bool>("/ui/clock_24h", true);
   if (print_state_ == "complete" && finished_at != 0 && offset != KUtils::CLOCK_OFF) {
     return fmt::format(I18n::tr("Done at {}"), KUtils::clock_text(finished_at + offset * 60, hours_24));
