@@ -322,6 +322,9 @@ void AfcBackend::refresh() {
       if (spoolman && st.contains("spool_id") && st["spool_id"].is_number()) {
         slot.spool_id = st["spool_id"].template get<int>();
         slot.can_configure = slot.spool_id < 0;
+        if (slot.vendor.empty() && slot.spool_id > 0) {
+          slot.vendor = spoolman_brand(slot.spool_id);
+        }
       }
 
       slots.push_back(slot);
@@ -414,6 +417,34 @@ void AfcBackend::set_colour(int slot, const std::string &hex) {
     return;
   }
   ws.gcode_script(fmt::format("SET_COLOR LANE={} COLOR={}", lane_id(slot), hex));
+}
+
+std::string AfcBackend::spoolman_brand(int spool_id) {
+  constexpr auto ASK_AGAIN = std::chrono::minutes(5);
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lock(brands_lock);
+    const auto known = brands.find(spool_id);
+    if (known != brands.end() && (!known->second.name.empty() || now - known->second.asked < ASK_AGAIN)) {
+      return known->second.name;
+    }
+    brands[spool_id].asked = now;
+  }
+  const json params = {{"request_method", "GET"}, {"path", fmt::format("/v1/spool/{}", spool_id)}};
+  ws.send_jsonrpc("server.spoolman.proxy", params, [this, spool_id](json &d) {
+    const json name = d.value("/result/filament/vendor/name"_json_pointer, json());
+    if (!name.is_string() || name.get_ref<const std::string &>().empty()) {
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(brands_lock);
+      brands[spool_id].name = name.get<std::string>();
+    }
+    if (changed) {
+      changed();
+    }
+  });
+  return "";
 }
 
 void AfcBackend::assign_spool(int slot, int spool_id) {

@@ -57,10 +57,11 @@ class HhBackend : public MmuBackend {
 
   KWebSocketClient &ws;
 
-  // HH publishes gate_spool_id but never grams; weights come from spoolman
+  // HH publishes gate_spool_id but never grams or a brand; they come from spoolman
   struct SpoolWeight {
     int remaining = 0;
     int full = 0;
+    std::string vendor;
   };
   std::map<int, SpoolWeight> spool_weights;  // by spool id
   std::vector<int> fetched_spool_ids;    // ids covered by the last fetch

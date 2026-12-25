@@ -8,6 +8,7 @@
 // no display, no config file and no moonraker.
 
 #include <cassert>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -24,6 +25,12 @@
 // stand-ins for the parts of the app a backend talks to
 // ---------------------------------------------------------------------------
 static std::vector<std::string> sent;   // gcode the backend handed to moonraker
+struct Asked {
+  std::string method;
+  json params;
+  std::function<void(json &)> answer;
+};
+static std::vector<Asked> asked;        // what else it asked moonraker
 
 State *State::instance = NULL;
 std::mutex State::lock;
@@ -55,8 +62,9 @@ int KWebSocketClient::gcode_script(const std::string &gcode) {
   return 0;
 }
 
-int KWebSocketClient::send_jsonrpc(const std::string &, const json &,
-                                   std::function<void(json&)>) {
+int KWebSocketClient::send_jsonrpc(const std::string &method, const json &params,
+                                   std::function<void(json&)> cb) {
+  asked.push_back({method, params, cb});
   return 0;
 }
 
@@ -527,6 +535,67 @@ static void test_brands(KWebSocketClient &ws) {
   CHECK(sent.empty());
 }
 
+// AFC has no brand for a spool that got one in Spoolman after it was assigned
+static void test_spoolman_brands(KWebSocketClient &ws) {
+  json j = afc_status();
+  j["printer_state"]["AFC"]["spoolman"] = true;
+  j["printer_state"]["AFC_lane lane1"]["spool_id"] = 12;
+  j["printer_state"]["AFC_lane lane1"]["spool_vendor"] = "";
+  j["printer_state"]["AFC_lane lane2"]["spool_id"] = 13;
+  j["printer_state"]["AFC_lane lane2"]["spool_vendor"] = "Polymaker";
+  j["printer_state"]["AFC_lane lane3"]["spool_id"] = nullptr;
+  load_state(j);
+  AfcBackend afc(ws);
+  int redraws = 0;
+  afc.changed = [&] { redraws++; };
+  asked.clear();
+  afc.refresh();
+  afc.refresh();
+  // only the one without, and once
+  CHECK_EQ(asked.size(), (size_t)1);
+  CHECK_EQ(asked[0].method, std::string("server.spoolman.proxy"));
+  CHECK_EQ(asked[0].params["path"], std::string("/v1/spool/12"));
+  CHECK_EQ(afc.slots[0].vendor, std::string(""));
+  CHECK_EQ(afc.slots[1].vendor, std::string("Polymaker"));
+  json spool = {{"result", {{"id", 12}, {"filament", {{"name", "Orange"}, {"vendor", {{"id", 1}, {"name", "Sunlu"}}}}}}}};
+  asked[0].answer(spool);
+  CHECK_EQ(redraws, 1);
+  afc.refresh();
+  CHECK_EQ(afc.slots[0].vendor, std::string("Sunlu"));
+  CHECK_EQ(asked.size(), (size_t)1);
+  // AFC's own word goes first
+  j["printer_state"]["AFC_lane lane1"]["spool_vendor"] = "eSun";
+  load_state(j);
+  afc.refresh();
+  CHECK_EQ(afc.slots[0].vendor, std::string("eSun"));
+
+  // no manufacturer, or no answer
+  j["printer_state"]["AFC_lane lane1"]["spool_vendor"] = nullptr;
+  load_state(j);
+  for (json answer : {json{{"result", {{"id", 12}, {"filament", {{"vendor", nullptr}}}}}}, json{{"result", {{"id", 12}}}},
+                      json{{"result", {{"filament", {{"vendor", {{"name", 5}}}}}}}}, json{{"result", nullptr}},
+                      json{{"error", {{"message", "Spoolman is not connected"}}}}}) {
+    AfcBackend other(ws);
+    redraws = 0;
+    other.changed = [&] { redraws++; };
+    asked.clear();
+    other.refresh();
+    CHECK_EQ(asked.size(), (size_t)1);
+    asked[0].answer(answer);
+    other.refresh();
+    CHECK_EQ(other.slots[0].vendor, std::string(""));
+    CHECK_EQ(asked.size(), (size_t)1);  // not with every update
+    CHECK_EQ(redraws, 0);
+  }
+  // not linked: nobody to ask
+  j["printer_state"]["AFC"]["spoolman"] = false;
+  load_state(j);
+  AfcBackend off(ws);
+  asked.clear();
+  off.refresh();
+  CHECK(asked.empty());
+}
+
 static void test_hostile_status(KWebSocketClient &ws) {
   const char *lane_fields[] = {"map", "color", "material", "prep", "load",
                                "tool_loaded", "loaded_to_hub", "weight",
@@ -771,6 +840,27 @@ static void test_hh_spools(KWebSocketClient &ws) {
     CHECK(!hh.can_assign_spool());
     CHECK_EQ(std::string(hh.assign_spool_refusal()), std::string("is disabled"));
   }
+}
+
+static void test_hh_brands(KWebSocketClient &ws) {
+  json j = hh_status();
+  j["printer_state"]["mmu"]["spoolman_support"] = "push";
+  j["printer_state"]["mmu"]["gate_spool_id"] = {12, 13, -1, -1};
+  load_state(j);
+  HhBackend hh(ws);
+  asked.clear();
+  hh.refresh();
+  CHECK_EQ(asked.size(), (size_t)1);
+  json spools = {{"result", json::array({
+      {{"id", 12}, {"remaining_weight", 300.0}, {"filament", {{"weight", 1000.0}, {"vendor", {{"name", "Sunlu"}}}}}},
+      {{"id", 13}, {"remaining_weight", 500.0}, {"filament", {{"weight", 1000.0}, {"vendor", nullptr}}}}})}};
+  asked[0].answer(spools);
+  hh.refresh();
+  CHECK_EQ(hh.slots[0].vendor, std::string("Sunlu"));
+  CHECK_EQ(hh.slots[0].weight, 300);
+  CHECK_EQ(hh.slots[1].vendor, std::string(""));
+  CHECK_EQ(hh.slots[1].weight, 500);
+  CHECK_EQ(hh.slots[2].vendor, std::string(""));
 }
 
 static void test_hh_activity(KWebSocketClient &ws) {
@@ -1294,6 +1384,7 @@ int main() {
   test_permissions(ws);
   test_verbs(ws);
   test_brands(ws);
+  test_spoolman_brands(ws);
   test_hostile_status(ws);
   test_tool_helpers();
   test_creator5(ws);
@@ -1302,6 +1393,7 @@ int main() {
 #ifdef MMU_BACKEND_HH
   test_hh_gate_mapping(ws);
   test_hh_spools(ws);
+  test_hh_brands(ws);
   test_hh_activity(ws);
   test_hh_faults(ws);
   test_hh_verbs(ws);

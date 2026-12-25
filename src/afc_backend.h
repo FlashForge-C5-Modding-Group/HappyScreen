@@ -4,6 +4,9 @@
 #include "mmu_backend.h"
 #include "websocket_client.h"
 
+#include <chrono>
+#include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -69,6 +72,16 @@ class AfcBackend : public MmuBackend {
   }
 
   bool motion_ok() const { return !busy() && !printing && !bypass; }
+
+  // AFC copies a spool's brand when it is assigned and when Klipper starts: one
+  // that Spoolman got later, or an AFC that does not copy it, leaves it empty
+  std::string spoolman_brand(int spool_id);
+  struct Brand {
+    std::string name;  // "" while not answered, or when Spoolman has none
+    std::chrono::steady_clock::time_point asked;
+  };
+  std::map<int, Brand> brands;  // by spool id
+  std::mutex brands_lock;       // the answers come on the network thread
 
   KWebSocketClient &ws;
   std::vector<std::string> lane_ids;

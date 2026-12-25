@@ -397,7 +397,8 @@ async def handle_afc(cmd):
         spool = spoolman.find(int(sid)) if sid.isdigit() else None
         lane["spool_id"] = spool["id"] if spool else None
         if spool:
-            lane.update(material=spool["material"], color="#" + spool["color"], weight=spool["remaining"])
+            lane.update(material=spool["material"], color="#" + spool["color"], weight=spool["remaining"],
+                        spool_vendor=spool["vendor"])
         mark(lane_key(lane["name"]))
     elif cmd.name == "SET_RUNOUT":
         lane = STATE[lane_key(cmd.get("LANE"))]

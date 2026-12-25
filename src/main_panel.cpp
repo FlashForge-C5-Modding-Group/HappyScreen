@@ -365,6 +365,11 @@ void MainPanel::update_status_bar() {
   for (auto *button : {delete_page_btn, done_btn}) {
     show_if(button, editing);
   }
+  if (tall()) {
+    // the state needs more than the half before the middle: beside the clock,
+    // but between the editor's buttons
+    lv_obj_align(dots, editing ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, editing ? 0 : -scale_r(48), 0);
+  }
 
   const int pages = home.page_count();
   while (static_cast<int>(lv_obj_get_child_cnt(dots)) > pages) {
@@ -1091,7 +1096,7 @@ void MainPanel::create_main(lv_obj_t * parent) {
   lv_obj_align(delete_page_btn, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_align(done_btn, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_set_style_text_font(state_label, scale_font(14), 0);
-  lv_obj_set_width(state_label, LV_PCT(41));  // up to the page dots
+  lv_obj_set_width(state_label, tall() ? LV_PCT(54) : LV_PCT(41));  // up to the page dots
   lv_label_set_recolor(state_label, true);
   fit_text(state_label);
   lv_obj_align(state_label, LV_ALIGN_LEFT_MID, gap() / 2, 0);
@@ -1399,8 +1404,9 @@ void MainPanel::create_home_widgets() {
     self->last_print.clear();
     self->show_last_print();
   }, this);
-  lv_obj_set_size(forget_btn, scale_r(30), scale_r(30));
-  lv_obj_set_ext_click_area(forget_btn, 2 * gap());
+  // tall: the buttons are right below it
+  lv_obj_set_size(forget_btn, scale_r(tall() ? 24 : 30), scale_r(tall() ? 24 : 30));
+  lv_obj_set_ext_click_area(forget_btn, tall() ? gap() / 3 : 2 * gap());
   lv_obj_align(forget_btn, LV_ALIGN_TOP_RIGHT, 0, 0);
   auto *picture = print_icon = lv_img_create(ready);
   lv_img_set_src(picture, Icons::PRINT);

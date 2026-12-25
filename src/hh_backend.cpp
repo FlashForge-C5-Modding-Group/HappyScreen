@@ -234,6 +234,7 @@ void HhBackend::refresh() {
       if (w != spool_weights.end()) {
         slot.weight = w->second.remaining;
         slot.full_weight = w->second.full;
+        slot.vendor = w->second.vendor;
       }
     }
 
@@ -345,6 +346,10 @@ void HhBackend::fetch_spoolman_weights() {
           weight.full = (int)std::lround(initial.template get<double>());
         } else if (net.is_number()) {
           weight.full = (int)std::lround(net.template get<double>());
+        }
+        const json vendor = s.value("/filament/vendor/name"_json_pointer, json());
+        if (vendor.is_string()) {
+          weight.vendor = vendor.template get<std::string>();
         }
         spool_weights[s["id"].template get<int>()] = weight;
       }
