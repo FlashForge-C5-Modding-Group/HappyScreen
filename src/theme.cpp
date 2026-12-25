@@ -19,11 +19,9 @@ LV_FONT_DECLARE(lang_accents_16);
 LV_FONT_DECLARE(lang_accents_18);
 LV_FONT_DECLARE(lang_accents_20);
 LV_FONT_DECLARE(lang_accents_22);
-#if LV_FONT_MONTSERRAT_24
 LV_FONT_DECLARE(lang_accents_24);
 LV_FONT_DECLARE(lang_accents_26);
 LV_FONT_DECLARE(lang_accents_28);
-#endif
 #endif
 
 LV_FONT_DECLARE(montserrat_extended_12);
@@ -36,9 +34,7 @@ LV_FONT_DECLARE(montserrat_extended_24);
 LV_FONT_DECLARE(montserrat_extended_26);
 LV_FONT_DECLARE(montserrat_extended_28);
 
-#ifndef GUPPY_SMALL_SCREEN
 LV_FONT_DECLARE(digits_40);
-#endif
 
 namespace Theme {
 
@@ -153,11 +149,9 @@ void paint_exact(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
 }
 
 const lv_font_t *figure_font() {
-#ifndef GUPPY_SMALL_SCREEN
   if (scale_r(24) >= 40) {
     return &digits_40;
   }
-#endif
   return scale_font(24);
 }
 
@@ -194,31 +188,15 @@ static std::vector<SizedFont> &text_fonts() {
 #endif
   static std::vector<SizedFont> fonts = [&] {
     std::vector<SizedFont> built = {
-#if LV_FONT_MONTSERRAT_12
         {12, LANG_FONT(12)},
-#endif
-#if LV_FONT_MONTSERRAT_14
         {14, LANG_FONT(14)},
-#endif
         {16, LANG_FONT(16)},
-#if LV_FONT_MONTSERRAT_18
         {18, LANG_FONT(18)},
-#endif
-#if LV_FONT_MONTSERRAT_20
         {20, LANG_FONT(20)},
-#endif
-#if LV_FONT_MONTSERRAT_22
         {22, LANG_FONT(22)},
-#endif
-#if LV_FONT_MONTSERRAT_24
         {24, LANG_FONT(24)},
-#endif
-#if LV_FONT_MONTSERRAT_26
         {26, LANG_FONT(26)},
-#endif
-#if LV_FONT_MONTSERRAT_28
         {28, LANG_FONT(28)},
-#endif
     };
     for (SizedFont &f : built) {
       f.font.fallback = &f.cyrillic;
@@ -264,14 +242,16 @@ const lv_font_t *scale_font(int px) {
   return &text_fonts().back().font;
 }
 
-// the next size down, nullptr below the smallest and for fonts of another kind
+// the next size down, nullptr below what can be read and for fonts of another kind
 static const lv_font_t *smaller_font(const lv_font_t *font) {
   const lv_font_t *smaller = nullptr;
   for (const auto &f : text_fonts()) {
     if (&f.font == font) {
       return smaller;
     }
-    smaller = &f.font;
+    if (f.size >= scale_r(8)) {
+      smaller = &f.font;
+    }
   }
   if (font == figure_font()) {
     return smaller;  // the figures are a size of their own, above all these
@@ -287,9 +267,10 @@ struct FitText {
   bool busy = false;
 };
 
-lv_coord_t text_width(const char *text, const lv_font_t *font, lv_coord_t letter_space) {
+lv_coord_t text_width(const char *text, const lv_font_t *font, lv_coord_t letter_space, bool recolour) {
   lv_point_t size;
-  lv_txt_get_size(&size, text, font, letter_space, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_txt_get_size(&size, text, font, letter_space, 0, LV_COORD_MAX,
+                  recolour ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
   return size.x;
 }
 
@@ -336,8 +317,9 @@ void fit_text_event(lv_event_t *e) {
   }
   const char *text = lv_label_get_text(label);
   const lv_coord_t space = lv_obj_get_style_text_letter_space(label, LV_PART_MAIN);
-  const lv_font_t *font = fit_font(text, fit->base, room, space);
-  const bool cut = text_width(text, font, space) > room;
+  const bool recolour = lv_label_get_recolor(label);
+  const lv_font_t *font = fit_font(text, fit->base, room, space, recolour);
+  const bool cut = text_width(text, font, space, recolour) > room;
   fit->applied = font;
   if (font != now) {
     lv_obj_set_style_text_font(label, font, 0);
@@ -362,8 +344,9 @@ void fit_text_event(lv_event_t *e) {
 }
 }  // namespace
 
-const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space) {
-  while (text_width(text, font, letter_space) > width) {
+const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space,
+                          bool recolour) {
+  while (text_width(text, font, letter_space, recolour) > width) {
     const lv_font_t *next = smaller_font(font);
     if (next == nullptr) {
       break;
@@ -839,7 +822,8 @@ int action_tile_h() { return scale_r(76); }
 int slider_h() { return scale_r(16); }
 int knob_overhang(int track_h) { return track_h / 2 + knob_pad(); }
 
-std::string recolor(Colour c) { return fmt::format("#{:06x} ", lv_color_to32(col(c)) & 0xffffff); }
+std::string recolor(Colour c) { return recolor(col(c)); }
+std::string recolor(lv_color_t c) { return fmt::format("#{:06x} ", lv_color_to32(c) & 0xffffff); }
 
 lv_obj_t *create_row(lv_obj_t *parent) {
   lv_obj_t *row = lv_obj_create(parent);

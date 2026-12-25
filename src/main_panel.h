@@ -25,6 +25,7 @@
 #include "macro_editor.h"
 #include "history_page.h"
 #include "tile_colours.h"
+#include "setup_wizard.h"
 #include "dryer_panel.h"
 #include "screensaver.h"
 #include "lvgl/lvgl.h"
@@ -51,6 +52,7 @@ class MainPanel : public NotifyConsumer {
   void disable_mmu();
   void set_firmware_restart_available(bool available);
   void set_klipper_ready(bool ready);
+  SetupWizard setup;
   void follow_web_language();
   void moonraker_connected();
   void append_console_output(const std::string &text);

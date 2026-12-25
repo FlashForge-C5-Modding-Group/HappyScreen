@@ -97,7 +97,7 @@ void fit_text(lv_obj_t *label);
 // missed when it is the one the label had taken by itself.
 void set_fit_font(lv_obj_t *label, const lv_font_t *font);
 // The same for text that is drawn without a label: font, or the smaller size that fits width.
-const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space = 0);
+const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space = 0, bool recolour = false);
 
 // One column, always as wide as the table. Before anything that lays it out:
 // a size it already has does not change again.
@@ -206,6 +206,7 @@ Styles &styles();
 // "#rrggbb " -- the caller closes it with '#'. Captions in the dim text colour
 // over their values, for one label that reads as a form.
 std::string recolor(Colour c);
+std::string recolor(lv_color_t c);
 
 // Only dropdown lists draw a scrollbar; other lists are swiped. What is left to
 // manage is the bounce: an object that is scrollable but has nothing to scroll

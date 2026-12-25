@@ -190,7 +190,7 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_set_width(hero_name, LV_PCT(68));
   lv_obj_set_style_text_font(hero_name, Theme::scale_font(14), 0);
   Theme::fit_text(hero_name);
-  lv_obj_set_style_text_font(hero_status, Theme::scale_font(10), 0);
+  lv_obj_set_style_text_font(hero_status, Theme::scale_font(11), 0);
   lv_obj_align(hero_name, LV_ALIGN_TOP_LEFT, 0, 0);
   lv_obj_align(hero_status, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   lv_obj_set_size(hero_forget, LV_PCT(28), Theme::scale_r(28));

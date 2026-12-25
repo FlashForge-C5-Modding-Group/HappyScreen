@@ -256,7 +256,7 @@ void FilamentSetup::add_recent() {
     lv_obj_align(material, LV_ALIGN_RIGHT_MID, 0, -half);
     lv_obj_t *brand = lv_label_create(tile);
     Theme::fit_text(brand);
-    lv_obj_set_style_text_font(brand, scale_font(10), 0);
+    lv_obj_set_style_text_font(brand, scale_font(11), 0);
     lv_obj_add_style(brand, &styles().dim_label, 0);
     lv_obj_set_style_text_align(brand, lv_obj_get_style_text_align(material, 0), 0);
     lv_obj_set_width(brand, lv_obj_get_style_width(material, 0));

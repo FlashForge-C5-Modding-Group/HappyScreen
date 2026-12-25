@@ -158,7 +158,8 @@ std::vector<std::string> State::get_leds() {
   if (!objects.is_null()) {
     for (auto &o : objects) {
       const std::string &obj_name = o.template get<std::string>();
-      if (obj_name.rfind("led ", 0) == 0) {
+      if (obj_name.rfind("led ", 0) == 0 || obj_name.rfind("neopixel ", 0) == 0 || obj_name.rfind("dotstar ", 0) == 0 ||
+          obj_name.rfind("pca9533 ", 0) == 0 || obj_name.rfind("pca9632 ", 0) == 0) {
 	      leds.push_back(obj_name);
       }
     }

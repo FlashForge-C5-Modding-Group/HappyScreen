@@ -224,5 +224,7 @@ void PrintersPage::save() {
   if (text(conf->printer(conf->printer_in_use())) != old) {
     SelfUpdate().restart();  // it was the one on the screen
   }
-  build();
+  if (page != nullptr) {
+    build();
+  }
 }

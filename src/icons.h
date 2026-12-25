@@ -5,9 +5,8 @@
 
 // Every image the UI can draw, declared once.
 //
-// The bitmaps are compiled in from assets/ (assets/material at full size,
-// assets/material_46 on small screens -- the Makefile picks the directory, the
-// symbols are identical either way). Panels refer to them through the named
+// The bitmaps are compiled in from assets/material, 64 pixels each; fit_img()
+// gives them the size a screen needs. Panels refer to them through the named
 // constants below rather than declaring `back` for the eleventh time, so
 // swapping an icon set is an edit here and nowhere else.
 //

@@ -335,16 +335,27 @@ void MainPanel::enable_home_tile(const char *id, bool enabled) {
 
 void MainPanel::update_status_bar() {
   const bool editing = home.editing();
-  const char *text = !klipper_ready ? "Not connected"
-                     : print_state == "printing" ? "Printing"
-                     : print_state == "paused" ? "Paused"
-                     : print_state == "complete" ? "Print complete" : "Ready";
-  if (printer_name.empty()) {
-    lv_label_set_text(state_label, text);
-  } else {
-    // its own name first, never a word to translate
-    lv_label_set_text(state_label, fmt::format("{}  " LV_SYMBOL_BULLET "  {}", printer_name, I18n::tr(text)).c_str());
+  const char *text = "Ready";
+  lv_color_t colour = col(SUCCESS);
+  if (!klipper_ready) {
+    text = "Not connected";
+    colour = col(DANGER);
+  } else if (print_state == "printing") {
+    text = "Printing";
+    colour = theme_primary();
+  } else if (print_state == "paused") {
+    text = "Paused";
+    colour = col(WARNING);
+  } else if (print_state == "complete") {
+    text = "Print complete";
   }
+  // its own name first, never a word to translate
+  std::string line;
+  for (const char c : printer_name) {
+    line += c == '#' ? "##" : std::string(1, c);
+  }
+  line += (line.empty() ? "" : "  " LV_SYMBOL_BULLET "  ") + recolor(colour) + I18n::tr(text) + "#";
+  lv_label_set_text(state_label, line.c_str());
   // the editor's buttons take the bar over, at a height a finger can hit
   lv_obj_set_height(status_bar, scale_r(editing ? 34 : 18));
   for (auto *label : {state_label, network_label}) {
@@ -1080,6 +1091,7 @@ void MainPanel::create_main(lv_obj_t * parent) {
   lv_obj_align(done_btn, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_set_style_text_font(state_label, scale_font(14), 0);
   lv_obj_set_width(state_label, LV_PCT(41));  // up to the page dots
+  lv_label_set_recolor(state_label, true);
   fit_text(state_label);
   lv_obj_align(state_label, LV_ALIGN_LEFT_MID, gap() / 2, 0);
   lv_obj_set_style_text_color(network_label, col(TEXT_DIM), 0);
@@ -1395,9 +1407,7 @@ void MainPanel::create_home_widgets() {
   lv_img_set_src(picture, Icons::PRINT);
   lv_obj_set_style_img_recolor_opa(picture, LV_OPA_COVER, 0);
   lv_obj_set_style_img_recolor(picture, col(RAISED), 0);
-  if (tall()) {
-    fit_img(picture, scale_r(24), scale_r(24));
-  }
+  fit_img(picture, scale_r(tall() ? 24 : 42), scale_r(tall() ? 24 : 42));
   lv_obj_align(picture, LV_ALIGN_TOP_RIGHT, -gap(), 0);  // clear of the buttons
   print_status_panel.set_idle_card(card);
   show_last_print();
@@ -1633,7 +1643,7 @@ void MainPanel::open_graph() {
     auto *target = lv_label_create(numbers);
     lv_label_set_text(target, "");
     lv_obj_add_style(target, &styles().dim_label, 0);
-    lv_obj_set_style_text_font(target, scale_font(10), 0);
+    lv_obj_set_style_text_font(target, scale_font(11), 0);
     graph_values[entry.first] = value;
     lv_obj_set_user_data(item, series);
     lv_obj_add_event_cb(item, [](lv_event_t *e) {

@@ -10,11 +10,12 @@ Two fakes stand in for the printer, so the screen can be developed and checked w
 ## With a local build
 
 ```
-./build.sh sdl --small
+./build.sh sdl
 ./sim.sh
 ```
 
-`sim.sh` starts both fakes and the first of `build/sdl-small`, `build/sdl`, `build` that exists, and stops them when the screen exits.
+`sim.sh` starts both fakes and `build/sdl`, or `build` without it, and stops them when the screen exits.
+`SDL_RES=480x272 ./sim.sh` opens a window of another size than 800x480.
 
 Screen stdout, stderr and the exit status are saved in a timestamped
 `screen-*.log` in the session directory, with the path printed at startup.
@@ -84,18 +85,15 @@ Useful `SIM_ARGS` flags (`python3 tools/fake_moonraker.py --help` lists all):
 The Network tab decodes WPA's escaped UTF-8 names for display and keeps the
 original SSID bytes when selecting or connecting. Non-text SSIDs keep their
 escaped display form. Cyrillic fallback glyphs are applied only to Wi-Fi
-network names in the list, connection title and delete confirmation: sizes
-12/16/18 on small screens and 20/26/28 on normal screens. Each build includes
-only its three Cyrillic font sizes. Other scripts still need matching font
+network names in the list, connection title and delete confirmation. Other
+scripts still need matching font
 glyphs. Regenerate these assets with `python3 tools/make_ui_fonts.py`
 (`lv_font_conv@1.5.3`), using the Montserrat Medium TTF in the LVGL submodule.
 The generated files record its SHA256; `assets/LICENSE-Montserrat.txt` contains
 the font licence. The normal application build needs no font converter.
 
-Ordinary UI fonts are also selected per build: 12/14/16/18/22 for small
-printers and 16/20/24/26/28 for normal printers. The 16px normal-screen font
-is used by the compact print-card footer. Simulator builds with an explicit `SDL_RES` keep the full 12–28px range for other display sizes.
-The fixed 14px console font is shared by both printer sizes.
+Every build has the text sizes from 12 to 28px and picks from them for the
+screen it runs on. The console's font is 14px on all of them.
 
 ### Wi-Fi scan timeouts
 

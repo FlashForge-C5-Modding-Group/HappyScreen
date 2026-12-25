@@ -34,17 +34,18 @@ INGENIC_SDK=/path/to/mips-xburst2-linux-toolchain-r6.0.0 ./build.sh c5
 ### Build for Creality OS (K1, K1M, Ender 3 V3 KE, etc) 
 
 ```
-./build.sh mips [--small]
-./build.sh mips [--small] --printer IP_ADDRESS_OF_PRINTER --password PRINTER_PASSWORD
+./build.sh mips [--calibrate]
+./build.sh mips [--calibrate] --printer IP_ADDRESS_OF_PRINTER --password PRINTER_PASSWORD
 ```
 
 The second form directly deploys it to your printer or dev box.
+`--calibrate` asks for a touch calibration on the first start.
 
 ### Build for RPI
 
 ```
-./build.sh rpi [--small]
-./build.sh rpi [--small] --printer IP_ADDRESS_OF_PRINTER [--username USERNAME]
+./build.sh rpi
+./build.sh rpi --printer IP_ADDRESS_OF_PRINTER [--username USERNAME]
 ```
 
 The second form directly deploys it to your rpi based printer or dev box.
@@ -67,11 +68,13 @@ For arm32 the prefix is `arm-buildroot-linux-musleabihf-`, and the name
 Mostly this is about getting good screenshots for the moment but you can build HappyScreen locally with SDL2.
 
 ```
-./build.sh sdl [--small]
+./build.sh sdl
 build/sdl/bin/happyscreen
 ```
 
-Add `--setup` before the target when you want to clean that target before building, for example `./build.sh --setup mips-small`.
+The same build fits every screen. `SDL_RES=480x272` in front of it opens a window of another size than 800x480.
+
+Add `--setup` before the target when you want to clean that target before building, for example `./build.sh --setup mips`.
 
 ## Testing Without a Printer
 
@@ -80,7 +83,7 @@ Add `--setup` before the target when you want to clean that target before buildi
 `sim.sh` runs both with a local build:
 
 ```
-./build.sh sdl --small
+./build.sh sdl
 ./sim.sh
 SIM_BACKEND=hh SIM_LANES=8 ./sim.sh
 ```

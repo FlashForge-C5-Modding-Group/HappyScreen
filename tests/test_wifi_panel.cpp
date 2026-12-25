@@ -361,7 +361,8 @@ static void test_fit_text() {
   auto *label = lv_label_create(box);
   const auto *base = Theme::scale_font(18);
   lv_obj_set_style_text_font(label, base, 0);
-  lv_obj_set_width(label, Theme::scale_w(90));
+  const std::string longer = "Firmware Restart";  // fits in a smaller size
+  lv_obj_set_width(label, lv_txt_get_width(longer.c_str(), longer.size(), Theme::scale_font(14), 0, LV_TEXT_FLAG_NONE) + 2);
   Theme::fit_text(label);
   const auto font = [&] {
     lv_obj_update_layout(box);
@@ -370,9 +371,9 @@ static void test_fit_text() {
   lv_label_set_text(label, "Fans");
   assert(font() == base);
   const auto height = lv_obj_get_height(label);
-  lv_label_set_text(label, "Firmware Restart");
+  lv_label_set_text(label, longer.c_str());
   assert(font()->line_height < base->line_height && lv_obj_get_height(label) == height);
-  assert(std::strcmp(lv_label_get_text(label), "Firmware Restart") == 0);
+  assert(longer == lv_label_get_text(label));
   const std::string endless(80, 'w');
   lv_label_set_text(label, endless.c_str());
   font();
@@ -579,7 +580,8 @@ static void test_ethernet_without_wifi(std::mutex &lock) {
   interface_ips.clear();
 }
 
-int main() {
+int main(int argc, char **argv) {
+  const bool small = argc > 1 && std::strcmp(argv[1], "--small") == 0;
   assert(Config::get_instance()->load("happyscreen.cfg"));
   lv_init();
   static lv_color_t pixels[800];
@@ -587,11 +589,6 @@ int main() {
   lv_disp_draw_buf_init(&buffer, pixels, nullptr, 800);
   lv_disp_drv_t driver;
   lv_disp_drv_init(&driver);
-#ifdef GUPPY_SMALL_SCREEN
-  const bool small = true;
-#else
-  const bool small = false;
-#endif
   driver.hor_res = small ? 480 : 800;
   driver.ver_res = small ? 272 : 480;
   driver.dpi = LV_DPI_DEF * driver.hor_res / 480;

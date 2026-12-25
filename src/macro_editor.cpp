@@ -119,7 +119,7 @@ void MacroEditor::draw_row(lv_event_t *e) {
   draw_text(ctx, inside, on ? LV_SYMBOL_OK : LV_SYMBOL_PLUS, symbol, on ? col(ON_PRIMARY) : col(TEXT), LV_TEXT_ALIGN_CENTER);
 
   const lv_font_t *big = scale_font(14);
-  const lv_font_t *small = scale_font(10);
+  const lv_font_t *small = scale_font(11);
   const lv_coord_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small)) / 2;
   const lv_coord_t left = row.x1 + 2 * gap();
   const lv_coord_t right = mark.x1 - 2 * gap();

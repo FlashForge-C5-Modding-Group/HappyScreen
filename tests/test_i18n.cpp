@@ -28,9 +28,10 @@ int main() {
 
     // English is always first, broken files are not offered
     const auto languages = I18n::available(dir.string());
-    assert(languages.size() == 3);
-    assert(languages[0].code == "en" && languages[1].name == "Deutsch" && languages[2].name == "Italiano");
-    assert(I18n::available((dir / "missing").string()).size() == 1);
+    assert(languages.size() == 4);
+    assert(languages[0].code == "en" && languages[1].code == "en-CA");
+    assert(languages[2].name == "Deutsch" && languages[3].name == "Italiano");
+    assert(I18n::available((dir / "missing").string()).size() == 2);
 
     // a button map keeps its address and follows the language
     const char *english_buttons[] = {"Back", "Other", ""};
@@ -67,8 +68,11 @@ int main() {
 
     // English needs no file and frees the table
     assert(I18n::load(dir.string(), "en"));
-    assert(I18n::loaded_strings() == 0);
-    assert(std::strcmp(buttons[0], "Back") == 0);
+    assert(std::strcmp(buttons[0], "Back") == 0 && std::strcmp(I18n::tr("Stop"), "Stop") == 0);
+    // and is spelt as its country does
+    assert(std::strcmp(I18n::tr("Colour"), "Color") == 0 && std::strcmp(I18n::tr("Center"), "Center") == 0);
+    assert(I18n::load(dir.string(), "en-CA") && I18n::current() == "en-CA");
+    assert(std::strcmp(I18n::tr("Colour"), "Colour") == 0 && std::strcmp(I18n::tr("Center"), "Centre") == 0);
 
     fs::remove_all(dir);
     // Fluidd's and Mainsail's names for our languages

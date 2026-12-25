@@ -418,7 +418,7 @@ void ExcludeObjectPanel::draw_row(lv_event_t *e) {
               colour, object.excluded);
 
   const lv_font_t *big = scale_font(14);
-  const lv_font_t *small = scale_font(10);
+  const lv_font_t *small = scale_font(11);
   const char *note = object.excluded ? "Excluded" : object.printing ? "Printing now" : nullptr;
   const int height = lv_font_get_line_height(big) + (note == nullptr ? 0 : lv_font_get_line_height(small));
   lv_area_t line = {(lv_coord_t)(row.x1 + 2 * gap() + size), (lv_coord_t)(middle - height / 2),

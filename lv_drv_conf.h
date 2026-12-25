@@ -99,12 +99,23 @@
 #endif
 
 #if USE_SDL || USE_SDL_GPU
-#  ifndef SDL_HOR_RES
-#    define SDL_HOR_RES     480
-#  endif
-#  ifndef SDL_VER_RES
-#    define SDL_VER_RES     272
-#  endif
+/* The window's size: SDL_RES=480x272 in the environment, or 800x480 */
+#include <stdio.h>
+#include <stdlib.h>
+static inline int sdl_res(int down)
+{
+    static int size[2];
+    if(size[0] == 0) {
+        const char * res = getenv("SDL_RES");
+        if(res == NULL || sscanf(res, "%dx%d", &size[0], &size[1]) != 2 || size[0] <= 0 || size[1] <= 0) {
+            size[0] = 800;
+            size[1] = 480;
+        }
+    }
+    return size[down];
+}
+#  define SDL_HOR_RES     sdl_res(0)
+#  define SDL_VER_RES     sdl_res(1)
 
 /* Scale window by this factor (useful when simulating small screens) */
 #  define SDL_ZOOM        1

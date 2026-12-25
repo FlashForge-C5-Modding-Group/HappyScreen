@@ -272,7 +272,7 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   lv_obj_set_style_pad_ver(heat_btn, 0, 0);
   auto *why = lv_label_create(heat_btn);
   lv_label_set_text(why, "Too cold to move filament");
-  lv_obj_set_style_text_font(why, scale_font(10), 0);
+  lv_obj_set_style_text_font(why, scale_font(11), 0);
   lv_obj_set_style_text_opa(why, LV_OPA_80, 0);
   lv_obj_add_flag(heat_btn, LV_OBJ_FLAG_HIDDEN);
   show_heat();
@@ -604,8 +604,11 @@ void ExtruderPanel::show_tools() {
     }
   };
   // a head's own path has the macros, which work whatever is in it
-  allow(load_btn, slot < 0 || (can_load && can_load(slot)));
-  allow(unload_btn, slot < 0 || (can_unload && can_unload(slot)));
+  const auto has_macro = [](const char *name) {
+    return !Config::get_instance()->get<std::string>(std::string("/default_macros/") + name).empty();
+  };
+  allow(load_btn, slot < 0 ? has_macro("load_filament") : can_load && can_load(slot));
+  allow(unload_btn, slot < 0 ? has_macro("unload_filament") : can_unload && can_unload(slot));
   show_material();
   show_move();
 }
@@ -746,6 +749,14 @@ void ExtruderPanel::handle_callback(lv_event_t *e) {
     };
     const std::string macro = conf->get<std::string>(btn == extrude_btn ? "/default_macros/extrude"
                                                                        : "/default_macros/retract");
-    ws.gcode_script(fmt::format(macro, heat, selected(length_selector), std::stoi(selected(speed_selector)) * 60));
+    const char *length = selected(length_selector);
+    const int speed = std::stoi(selected(speed_selector)) * 60;
+    if (macro.empty()) {  // the printer has none for it
+      ws.gcode_script(fmt::format("SAVE_GCODE_STATE NAME=_happyscreen\nM109 S{}\nM83\nG1 E{}{} F{}\n"
+                                  "RESTORE_GCODE_STATE NAME=_happyscreen",
+                                  heat, btn == extrude_btn ? "" : "-", length, speed));
+    } else {
+      ws.gcode_script(fmt::format(macro, heat, length, speed));
+    }
   }
 }

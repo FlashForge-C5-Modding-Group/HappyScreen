@@ -22,6 +22,25 @@ using Table = std::unordered_map<std::string, std::string>;
 
 constexpr const char *NAME_KEY = "_language";
 
+// The code is written in English with some Canadian spelling: what is spelt
+// another way, for the English of each country. tools/check_languages.py looks
+// for what is missing here.
+constexpr const char *AMERICAN[][2] = {
+  {"Colour", "Color"},
+  {"Colour: {}", "Color: {}"},
+  {"Tile colours", "Tile colors"},
+  {"Match colours", "Match colors"},
+  {"Choose material and colour", "Choose material and color"},
+  {"{}: which colour is the {}?", "{}: which color is the {}?"},
+  {"No colour", "No color"},
+  {"Different colour", "Different color"},
+  {"Grey", "Gray"},
+  {"Cancelled {}", "Canceled {}"},
+};
+constexpr const char *CANADIAN[][2] = {
+  {"Center", "Centre"},
+};
+
 Table table;
 std::string active = "en";
 
@@ -105,7 +124,7 @@ std::vector<Language> available(const std::string &dir) {
     }
     const std::string code = entry.path().stem().string();
     json file;
-    if (code == "en" || !read_json(entry.path().string(), file)) {
+    if (code == "en" || code == "en-CA" || !read_json(entry.path().string(), file)) {
       continue;
     }
     const auto name = file.find(NAME_KEY);
@@ -115,7 +134,7 @@ std::vector<Language> available(const std::string &dir) {
   }
   std::sort(languages.begin(), languages.end(),
             [](const Language &a, const Language &b) { return a.name < b.name; });
-  languages.insert(languages.begin(), {"en", "English"});
+  languages.insert(languages.begin(), {{"en", "English (US)"}, {"en-CA", "English (Canada)"}});
   return languages;
 }
 
@@ -143,8 +162,16 @@ bool load(const std::string &dir, const std::string &code) {
   {
     json file;
     if (!read_json((fs::path(dir) / (code + ".json")).string(), file)) {
-      // English is the text in the code, so it works without its file
-      if (code != "en") {
+      // English is the text in the code, so it works without a file
+      if (code == "en") {
+        for (const auto &text : AMERICAN) {
+          next.emplace(text[0], text[1]);
+        }
+      } else if (code == "en-CA") {
+        for (const auto &text : CANADIAN) {
+          next.emplace(text[0], text[1]);
+        }
+      } else {
         return false;
       }
       file = json::object();

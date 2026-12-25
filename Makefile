@@ -93,13 +93,7 @@ DEFINES += -D GUPPY_CALIBRATE
 DEFINES += -D EVDEV_CALIBRATE
 endif
 
-ASSET_DIR		= material
-ifdef GUPPY_SMALL_SCREEN
-ASSET_DIR		= material_46
-DEFINES			+= -D GUPPY_SMALL_SCREEN
-endif
-
-CSRCS 			+= $(wildcard $(LVGL_DIR)/assets/$(ASSET_DIR)/*.c)
+CSRCS 			+= $(wildcard $(LVGL_DIR)/assets/material/*.c)
 
 ifdef GUPPYSCREEN_VERSION
 DEFINES			+= -D GUPPYSCREEN_VERSION=\"$(GUPPYSCREEN_VERSION)\"
@@ -160,7 +154,7 @@ DEPS                    = $(addprefix $(BUILD_OBJ_DIR)/, $(patsubst %.o, %.d, $(
 OBJS 			= $(AOBJS) $(COBJS) $(MAINOBJ)
 TARGET 			= $(addprefix $(BUILD_OBJ_DIR)/, $(patsubst ./%, %, $(OBJS)))
 
-INC 				:= -I./ -I./lvgl/ -I./lv_touch_calibration -I./fmt/include -I$(DEPS_DIR)/include -I./wpa_supplicant/src/common
+INC 				:= -I$(BUILD_DIR)/gen -I./ -I./lvgl/ -I./lv_touch_calibration -I./fmt/include -I$(DEPS_DIR)/include -I./wpa_supplicant/src/common
 LDLIBS	 			:= -lm
 
 DEFINES				+= -D _GNU_SOURCE -DSPDLOG_COMPILED_LIB
@@ -175,16 +169,6 @@ LDFLAGS				:= $(filter-out -static,$(LDFLAGS))
 INC					+= $(SDL_CFLAGS)
 LDFLAGS				+= $(SDL_LIBS)
 DEFINES				+= -D GUPPY_SDL -D USE_SDL=1
-# SDL_RES=<w>x<h> sizes the desktop window explicitly, for checking a layout at
-# a resolution no board ships yet; without it the window is the panel the build
-# is for.
-ifdef SDL_RES
-DEFINES				+= -D GUPPY_CUSTOM_SCREEN -D SDL_HOR_RES=$(word 1,$(subst x, ,$(SDL_RES))) -D SDL_VER_RES=$(word 2,$(subst x, ,$(SDL_RES)))
-else ifdef GUPPY_SMALL_SCREEN
-DEFINES				+= -D SDL_HOR_RES=480 -D SDL_VER_RES=272
-else
-DEFINES				+= -D SDL_HOR_RES=800 -D SDL_VER_RES=480
-endif
 else
 # the framebuffer drives the display and blanks it for the screen timeout
 # wherever there is no SDL window
@@ -230,6 +214,12 @@ $(BUILD_OBJ_DIR)/%.o: %.c | $(LIBHV_A)
 	@$(COMPILE_CC)  $(CFLAGS) -c $< -o $@
 	@echo "CC $<"
 
+# happyscreen.cfg as a string, for a printer that has none yet
+$(BUILD_DIR)/gen/default_config.inc: happyscreen.cfg
+	@mkdir -p $(dir $@)
+	@{ printf 'R"CFG('; cat $<; printf ')CFG"\n'; } > $@
+$(BUILD_OBJ_DIR)/src/first_config.o: $(BUILD_DIR)/gen/default_config.inc
+
 default: libhv.a wpaclient $(TARGET)
 	@mkdir -p $(dir $(BUILD_BIN_DIR)/)
 	$(CXX) -o $(BUILD_BIN_DIR)/$(BIN) $(TARGET) $(LDFLAGS) $(LDLIBS)
@@ -266,6 +256,7 @@ LVGL_TEST_OBJS = $(filter-out $(BUILD_OBJ_DIR)/lv_drivers/%.o,$(filter $(BUILD_O
 test-notification-banner: $(LVGL_TEST_OBJS) $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/message_log.o $(BUILD_OBJ_DIR)/src/error_help.o $(BUILD_OBJ_DIR)/src/i18n.o
 	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_notification_banner.cpp $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/message_log.o $(BUILD_OBJ_DIR)/src/error_help.o $(BUILD_OBJ_DIR)/src/i18n.o $(LVGL_TEST_OBJS) -lm -lstdc++fs -o $(BUILD_DIR)/test_notification_banner
 	$(BUILD_DIR)/test_notification_banner
+	$(BUILD_DIR)/test_notification_banner --small
 
 MMU_TEST_OBJS = $(filter-out $(BUILD_OBJ_DIR)/src/main.o,$(TARGET))
 .PHONY: test-mmu-lifecycle
@@ -295,11 +286,10 @@ test-print-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	$(BUILD_DIR)/test_print_panel --small
 
 .PHONY: test-wifi-panel
-# Wi-Fi font sizes are selected at compile time. Run a separate
-# GUPPY_SMALL_SCREEN=true build to exercise the small-screen variant.
 test-wifi-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_wifi_panel.cpp $(filter-out $(BUILD_OBJ_DIR)/src/wpa_event.o $(BUILD_OBJ_DIR)/src/net_utils.o,$(MMU_TEST_OBJS)) $(LDFLAGS) $(LDLIBS) -o $(BUILD_DIR)/test_wifi_panel
 	$(BUILD_DIR)/test_wifi_panel
+	$(BUILD_DIR)/test_wifi_panel --small
 
 test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu-lifecycle test-prompt-panel test-print-panel test-wifi-panel
 	@mkdir -p $(BUILD_DIR)

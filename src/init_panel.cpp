@@ -1,5 +1,6 @@
 #include "init_panel.h"
 #include "error_help.h"
+#include "first_config.h"
 #include "utils.h"
 #include "state.h"
 #include "config.h"
@@ -158,6 +159,7 @@ InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
   }, 2000, this);
 
   main_panel.add_tab_change_cb(&InitPanel::_tabview_event_cb, this);
+  main_panel.setup.closed = [this] { update_visibility(); };
   update_visibility();
 }
 
@@ -239,6 +241,11 @@ void InitPanel::start_initialization(KWebSocketClient &ws) {
     this->main_panel.subscribe();
     this->main_panel.follow_web_language();
 
+    if (FirstConfig::pending()) {
+      const auto found = d.value("/result/objects"_json_pointer, std::vector<std::string>());
+      std::lock_guard<std::mutex> lock(lv_lock);
+      main_panel.setup.found(found);
+    }
     auto display_sensors = state->get_display_sensors();
     this->main_panel.create_sensors(display_sensors);
 
@@ -391,6 +398,7 @@ void InitPanel::show_error(const std::string &heading, const std::string &messag
   if (error == message) {
     return;  // the same one, perhaps scrolled or behind the console by now
   }
+  main_panel.setup.status(heading, true);
   error = message;
   step = nullptr;
   lv_label_set_text(title, fmt::format(LV_SYMBOL_WARNING "  {}", I18n::tr(heading.c_str())).c_str());
@@ -427,6 +435,7 @@ void InitPanel::ask_klippy_state() {
       if (host != "127.0.0.1" && host != "localhost") {  // the printer this screen is in is on
         lv_label_set_text(label, fmt::format(I18n::tr("No answer from {} yet. Is it switched on?"), host).c_str());
       }
+      main_panel.setup.status(fmt::format(I18n::tr("No answer from {} yet. Is it switched on?"), host), true);
     }
     return;
   }
@@ -527,6 +536,7 @@ void InitPanel::set_message(const char *what, const char *detail) {
     return;  // each failed attempt to connect says so again
   }
   step = what;
+  main_panel.setup.status(what, false);
   step_since = lv_tick_get();
   hinted = false;
   error.clear();
@@ -541,7 +551,7 @@ void InitPanel::set_message(const char *what, const char *detail) {
 }
 
 void InitPanel::update_visibility() {
-  if (waiting && main_panel.home_active()) {
+  if (waiting && main_panel.home_active() && !main_panel.setup.is_open()) {
     lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(cont);
   } else {

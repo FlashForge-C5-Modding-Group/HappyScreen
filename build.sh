@@ -22,20 +22,14 @@ function docker_make() {
 
     MISC_ARGS+=" BUILD_DIR=$BUILD_DIR"
 
-    if [ "$TARGET_BASE" = "mips" ] || [ "$TARGET_BASE" = "rpi" ]; then
+    if [ "$TARGET" = "mips" ] || [ "$TARGET" = "rpi" ]; then
       MISC_ARGS+=" CROSS_COMPILE=$CROSS_COMPILE"
 
-      if [ "$GUPPY_SMALL_SCREEN" = "true" ]; then
-          MISC_ARGS+=" GUPPY_SMALL_SCREEN=true GUPPY_CALIBRATE=true"
-      elif [ "$TARGET_BASE" = "rpi" ]; then
+      if [ "$CALIBRATE" = "true" ] || [ "$TARGET" = "rpi" ]; then
           MISC_ARGS+=" GUPPY_CALIBRATE=true"
       fi
     else
       MISC_ARGS+=" GUPPY_SDL=true"
-
-      if [ "$GUPPY_SMALL_SCREEN" = "true" ]; then
-        MISC_ARGS+=" GUPPY_SMALL_SCREEN=true"
-      fi
     fi
 
     if [ "$COSMOS" = "true" ]; then
@@ -43,7 +37,7 @@ function docker_make() {
     fi
 
     # Ingenic's SDK is only for x86 Linux and needs no container
-    if [ "$TARGET_BASE" = "c5" ]; then
+    if [ "$TARGET" = "c5" ]; then
       make -j"$(nproc)" INGENIC_SDK="$INGENIC_SDK" BUILD_DIR="$BUILD_DIR" GUPPYSCREEN_VERSION="$GIT_REVISION" GUPPYSCREEN_BRANCH="$GIT_BRANCH" "$@"
       return
     fi
@@ -53,42 +47,15 @@ function docker_make() {
 }
 
 TARGET=
-GUPPY_SMALL_SCREEN=false
+CALIBRATE=false
 COSMOS=false
 SETUP=false
 PI_USERNAME=pi
 PASSWORD=
 MAKE_ARGS=()
 
-function target_base() {
-    local target="${1%-small}"
-    if [ "$target" = "wayland" ]; then
-      echo "sdl"
-    else
-      echo "$target"
-    fi
-}
-
-function target_is_small() {
-    [ "${1%-small}" != "$1" ]
-}
-
-function normalize_build_target() {
-    local target=$1
-    if [ "${target%-small}" = "wayland" ]; then
-      target="sdl${target#wayland}"
-    fi
-    if [ "$GUPPY_SMALL_SCREEN" = "true" ] && [ "${target%-small}" = "$target" ]; then
-      echo "${target}-small"
-    else
-      echo "$target"
-    fi
-}
-
 function is_build_target() {
-    local base
-    base=$(target_base "$1")
-    [ "$base" = "c5" ] || [ "$base" = "mips" ] || [ "$base" = "rpi" ] || [ "$base" = "sdl" ]
+    [ "$1" = "c5" ] || [ "$1" = "mips" ] || [ "$1" = "rpi" ] || [ "$1" = "sdl" ]
 }
 
 while [ $# -gt 0 ]; do
@@ -100,17 +67,9 @@ while [ $# -gt 0 ]; do
         fi
         SETUP=true
         TARGET=$1
-        TARGET_BASE=$(target_base "$TARGET")
-        if [ "$TARGET_BASE" != "c5" ] && [ "$TARGET_BASE" != "mips" ] && [ "$TARGET_BASE" != "rpi" ] && [ "$TARGET_BASE" != "sdl" ]; then
-          echo "ERROR: c5, mips, mips-small, rpi, rpi-small, sdl or sdl-small target must be specified"
-          exit 1
-        fi
-        if target_is_small "$TARGET"; then
-          export GUPPY_SMALL_SCREEN=true
-        fi
         shift
-    elif [ "$1" = "--small" ]; then
-        export GUPPY_SMALL_SCREEN=true
+    elif [ "$1" = "--calibrate" ]; then
+        CALIBRATE=true
         shift
     elif [ "$1" = "--cosmos" ]; then
         export COSMOS=true
@@ -141,9 +100,6 @@ while [ $# -gt 0 ]; do
         shift
     elif is_build_target "$1"; then
         TARGET=$1
-        if target_is_small "$TARGET"; then
-          export GUPPY_SMALL_SCREEN=true
-        fi
         shift
     else
         MAKE_ARGS+=("$1")
@@ -152,7 +108,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -n "$TARGET" ] && ! is_build_target "$TARGET"; then
-  echo "ERROR: c5, mips, mips-small, rpi, rpi-small, sdl or sdl-small target must be specified"
+  echo "ERROR: c5, mips, rpi or sdl target must be specified"
   exit 1
 fi
 
@@ -160,20 +116,18 @@ if [ -z "$TARGET" ]; then
   TARGET=sdl
 fi
 
-TARGET=$(normalize_build_target "$TARGET")
-TARGET_BASE=$(target_base "$TARGET")
 BUILD_DIR=build/$TARGET
 
-if [ "$TARGET_BASE" = "c5" ] && [ ! -x "$INGENIC_SDK/bin/mips-xburst2-linux-gnu-g++" ]; then
+if [ "$TARGET" = "c5" ] && [ ! -x "$INGENIC_SDK/bin/mips-xburst2-linux-gnu-g++" ]; then
   echo "ERROR: set INGENIC_SDK to where mips-xburst2-linux-toolchain-r6.0.0 is"
   exit 1
-elif [ "$TARGET_BASE" = "rpi" ]; then
+elif [ "$TARGET" = "rpi" ]; then
   export CROSS_COMPILE=armv8-rpi3-linux-gnueabihf-
-elif [ "$TARGET_BASE" = "mips" ]; then
+elif [ "$TARGET" = "mips" ]; then
   export CROSS_COMPILE=mipsel-buildroot-linux-musl-
 fi
 
-if [ -n "$PRINTER_IP" ] && [ "$TARGET_BASE" = "mips" ] && [ -z "$PASSWORD" ]; then
+if [ -n "$PRINTER_IP" ] && [ "$TARGET" = "mips" ] && [ -z "$PASSWORD" ]; then
   echo "ERROR: --password is required when deploying to a mips printer"
   exit 1
 fi
@@ -191,8 +145,8 @@ docker_make "${MAKE_ARGS[@]}" || exit $?
 
 cp $CURRENT_DIR/happyscreen.cfg "$BUILD_DIR/bin/"
 
-if [ -n "$PRINTER_IP" ] && [ -f "$BUILD_DIR/bin/happyscreen" ] && { [ "$TARGET_BASE" = "mips" ] || [ "$TARGET_BASE" = "rpi" ]; }; then
-  if [ "$TARGET_BASE" = "mips" ]; then
+if [ -n "$PRINTER_IP" ] && [ -f "$BUILD_DIR/bin/happyscreen" ] && { [ "$TARGET" = "mips" ] || [ "$TARGET" = "rpi" ]; }; then
+  if [ "$TARGET" = "mips" ]; then
     echo "Copying to root@$PRINTER_IP (Password is $PASSWORD) ..."
     sshpass -p $PASSWORD scp "$BUILD_DIR/bin/happyscreen" root@$PRINTER_IP:
     sshpass -p $PASSWORD ssh root@$PRINTER_IP "mv /root/happyscreen /usr/data/grumpyscreen/grumpyscreen"

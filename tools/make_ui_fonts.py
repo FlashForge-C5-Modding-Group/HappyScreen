@@ -29,7 +29,7 @@ JAPANESE_SIZES = [14, 18, 22, 26]
 JAPANESE_NAME = "0x65E5,0x672C,0x8A9E"
 # digits, "%", "-", ".", "/", ":", "C" and the degree sign
 FIGURES = ("digits_40", 40, "0x25,0x2D-0x3A,0x43,0xB0", "The figures on the home and print screens' cards.",
-           "!defined(GUPPY_SMALL_SCREEN)")
+           "DIGITS_40")
 
 
 def make_japanese(converter, font):

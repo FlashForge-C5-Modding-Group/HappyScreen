@@ -754,7 +754,7 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_obj_center(preview);
   auto *mark = lv_label_create(preview_box);
   const int mark_size = scale_r(16);
-  const auto *mark_font = scale_font(10);
+  const auto *mark_font = scale_font(11);
   lv_obj_set_size(mark, mark_size, mark_size);
   lv_obj_set_style_text_font(mark, mark_font, 0);
   lv_obj_set_style_text_align(mark, LV_TEXT_ALIGN_CENTER, 0);
@@ -768,7 +768,7 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_obj_set_style_pad_hor(name, scale_r(4), 0);
   fit_text(name);
   auto *footer = create_row(tile);
-  const auto *footer_font = scale_font(10);
+  const auto *footer_font = scale_font(11);
   lv_obj_clear_flag(footer, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_size(footer, LV_PCT(100), lv_font_get_line_height(footer_font) + gap());
   lv_obj_set_style_pad_hor(footer, scale_r(4), 0);

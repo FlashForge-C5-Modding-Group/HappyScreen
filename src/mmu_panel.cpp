@@ -615,12 +615,12 @@ void MmuPanel::rebuild_grid(size_t page_count) {
       lv_obj_set_width(card.vendor, LV_PCT(100));
       lv_obj_set_style_text_align(card.vendor, LV_TEXT_ALIGN_CENTER, 0);
       lv_obj_add_style(card.vendor, &styles().dim_label, 0);
-      lv_obj_set_style_text_font(card.vendor, scale_font(10), 0);
+      lv_obj_set_style_text_font(card.vendor, scale_font(11), 0);
       (lv_label_set_text)(card.vendor, "");
     }
 
     lv_obj_t *foot = create_row(card.cont);
-    lv_obj_set_size(foot, LV_PCT(100), lv_font_get_line_height(scale_font(10)));
+    lv_obj_set_size(foot, LV_PCT(100), lv_font_get_line_height(scale_font(11)));
     lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(foot, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(foot, LV_OBJ_FLAG_CLICKABLE);
@@ -633,7 +633,7 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     lv_obj_set_style_bg_grad_dir(card.left, LV_GRAD_DIR_NONE, LV_PART_INDICATOR);
     card.left_text = lv_label_create(foot);
     lv_obj_add_style(card.left_text, &styles().dim_label, 0);
-    lv_obj_set_style_text_font(card.left_text, scale_font(10), 0);
+    lv_obj_set_style_text_font(card.left_text, scale_font(11), 0);
     paint(card.left_text, col(DANGER));  // seen once it runs low
     lv_obj_set_style_radius(card.left_text, radius_sm() / 2, 0);
     lv_label_set_text(card.left_text, "");

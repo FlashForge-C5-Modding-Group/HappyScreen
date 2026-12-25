@@ -58,7 +58,7 @@ def image_source(name, size, alpha):
 
 def main():
     for svg in sorted((ROOT / "assets/material_svg").glob("nav_*.svg")):
-        for directory, size in [("material", 64), ("material_46", 46)]:
+        for directory, size in [("material", 64)]:
             output = ROOT / "assets" / directory / f"{svg.stem}.c"
             output.write_text(image_source(svg.stem, size, bitmap(svg, size)))
             print(output.relative_to(ROOT))

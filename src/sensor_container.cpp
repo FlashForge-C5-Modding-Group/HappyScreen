@@ -67,13 +67,11 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
     lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
     lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
 
-    // The icon is drawn at a shade under three fifths of the bitmap, the size
-    // these rows have always shown, and it stays there: fitting it to the row
-    // instead leaves it at whatever height the row happened to have when it was
+    // The icon has a size of its own: fitting it to the row instead leaves it at whatever height the row happened to have when it was
     // first laid out, which is the minimum, not the height it ends up with.
     lv_img_set_src(sensor_img, img);
     style_icon(sensor_img);
-    fit_img(sensor_img, 0, 0, 150);
+    fit_img(sensor_img, scale_r(26), scale_r(26));
 
     lv_label_set_text(sensor_label, text);
     lv_obj_set_flex_grow(sensor_label, 1);

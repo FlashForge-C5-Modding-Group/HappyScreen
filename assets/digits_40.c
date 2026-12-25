@@ -14,7 +14,7 @@
 #define DIGITS_40 1
 #endif
 
-#if !defined(GUPPY_SMALL_SCREEN)
+#if DIGITS_40
 
 /*-----------------
  *    BITMAPS

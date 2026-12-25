@@ -258,7 +258,7 @@ void HistoryPage::draw_row(lv_event_t *e) {
   draw_text(ctx, inside, look.symbol, symbol, text_on(col(look.colour)), LV_TEXT_ALIGN_CENTER);
 
   const lv_font_t *big = scale_font(14);
-  const lv_font_t *small = scale_font(10);
+  const lv_font_t *small = scale_font(11);
   const lv_coord_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small)) / 2;
   const lv_coord_t left = mark.x2 + 2 * gap();
   const lv_coord_t right = row.x2 - 2 * gap();

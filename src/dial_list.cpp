@@ -2,6 +2,7 @@
 #include "logger.h"
 #include "theme.h"
 
+#include <sstream>
 #include <algorithm>
 
 using namespace Theme;
@@ -155,10 +156,28 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
   auto *label = lv_label_create(row);
   lv_label_set_text(label, name.c_str());
   lv_obj_set_flex_grow(label, 1);
-  fit_text(label);
+  // a long name takes two lines before it gets hard to read
+  lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_max_height(label, 2 * lv_font_get_line_height(scale_font(12)), 0);
+  lv_obj_add_event_cb(label, [](lv_event_t *e) {
+    auto *name = lv_event_get_target(e);
+    const std::string text = lv_label_get_text(name);
+    const lv_coord_t width = lv_obj_get_content_width(name);
+    const auto *font = fit_font(text.c_str(), scale_font(14), width);
+    if (font->line_height < scale_font(12)->line_height) {
+      font = scale_font(12);
+      std::istringstream words(text);
+      for (std::string word; words >> word;) {  // each whole, with the space after it
+        font = fit_font((word + " ").c_str(), font, width);
+      }
+    }
+    if (font != lv_obj_get_style_text_font(name, LV_PART_MAIN)) {
+      lv_obj_set_style_text_font(name, font, 0);
+    }
+  }, LV_EVENT_SIZE_CHANGED, nullptr);
   auto *value = lv_label_create(row);
   lv_label_set_text(value, "");
-  lv_obj_set_style_text_font(value, scale_font(18), 0);
+  lv_obj_set_style_text_font(value, scale_font(14), 0);
   lv_obj_add_event_cb(row, [](lv_event_t *e) {
     auto *self = static_cast<DialList *>(lv_event_get_user_data(e));
     for (const auto &item : self->items) {

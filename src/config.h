@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 #include <fstream>
+#include <sstream>
 #include <cctype>
 #include <algorithm>
 #include <type_traits>
@@ -38,6 +39,16 @@ public:
             }
         }
         return true;
+    }
+
+    // More sections, at the end of the file. Used even if that fails.
+    bool append(const std::string& text) {
+        std::istringstream in(text);
+        read_ini(in, j_);
+        std::ofstream file(path_, std::ios::app);
+        file << text;
+        file.close();
+        return !file.fail();
     }
 
     void set_override_path(const std::string& ini_path) { override_path_ = ini_path; }
@@ -97,6 +108,14 @@ public:
             return false;
         }
         j_["moonraker"]["use"] = number;
+        return true;
+    }
+
+    bool set_default_macro(const std::string& key, const std::string& value) {
+        if (!ConfigOverride(writable_path()).set_default_macro(key, value)) {
+            return false;
+        }
+        j_["default_macros"][key] = value;
         return true;
     }
 
@@ -171,7 +190,7 @@ public:
 private:
     static constexpr const char* SAVED_KEYS[] = {
         "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar",
-        "/ui/macros", "/ui/calibrations", "/ui/tile_colours", "/ui/clock_utc_offset_min", "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete",
+        "/ui/macros", "/ui/calibrations", "/ui/tile_colours", "/ui/first_setup", "/ui/clock_utc_offset_min", "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete",
         "/ui/light_off_sec", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays",
         "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/snake_best",
         "/ui/recent_filaments", "/ui/cleared_print", "/ui/files_by_name", "/ui/preheat_presets",
@@ -314,7 +333,11 @@ private:
         if (!in.is_open()) {
             return false;
         }
+        read_ini(in, out);
+        return true;
+    }
 
+    static void read_ini(std::istream& in, json& out) {
         std::string line;
         std::string cur_section; // for [section]
         std::string cur_group;   // for [group "id"]
@@ -386,7 +409,6 @@ private:
             }
         }
         flush_group();
-        return true;
     }
 
     std::string path_;

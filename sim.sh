@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs a local build against the fake printer:
 #
-#   ./build.sh sdl --small        # a local build, once
+#   ./build.sh sdl                # a local build, once
 #   ./sim.sh
 #
 # Starts tools/fake_moonraker.py and tools/fake_wpa_supplicant.py, then the
@@ -10,6 +10,7 @@
 #
 #   SIM_BACKEND=hh SIM_LANES=8 ./sim.sh
 #   SIM_USB=1 ./sim.sh
+#   SDL_RES=480x272 ./sim.sh      # another screen size
 #   SIM_CFG_OVERRIDE=/path/to/happyscreen.cfg ./sim.sh
 #   SIM_ARGS="--extruders 2 --rgb-led --update nightly" ./sim.sh
 #   SIM_WIFI_ARGS="--scan-mode no-results" ./sim.sh
@@ -20,12 +21,12 @@ PORT="${SIM_PORT:-7125}"
 SESSION=/tmp/happy-sim-$PORT
 
 if [ -z "${SIM_BUILD:-}" ]; then
-    for d in build/sdl-small build/sdl build; do
+    for d in build/sdl build; do
         [ -x "$d/bin/happyscreen" ] && SIM_BUILD=$d && break
     done
 fi
-BIN="${SIM_BUILD:-build/sdl-small}/bin/happyscreen"
-[ -x "$BIN" ] || { echo "ERROR: no build at $BIN; build one (./build.sh sdl --small) or set SIM_BUILD"; exit 1; }
+BIN="${SIM_BUILD:-build/sdl}/bin/happyscreen"
+[ -x "$BIN" ] || { echo "ERROR: no build at $BIN; build one (./build.sh sdl) or set SIM_BUILD"; exit 1; }
 
 ARGS=(--port "$PORT" --lanes "${SIM_LANES:-4}" --backend "${SIM_BACKEND:-afc}"
       --fans "${SIM_FANS:-1}" --leds "${SIM_LEDS:-1}" --spoolman "${SIM_SPOOLMAN:-push}")

@@ -9,6 +9,8 @@
 #include "macro_editor.h"
 #include "calibration_page.h"
 #include "history_page.h"
+#include "first_config.h"
+#include "setup_wizard.h"
 #include "printers_page.h"
 #include "dial_list.h"
 #include "icons.h"
@@ -2800,6 +2802,136 @@ static void test_calibrations() {
   std::puts("calibration page tests passed");
 }
 
+static void test_first_config() {
+  const std::string path = "/tmp/happyscreen-first-" + std::to_string(getpid()) + ".cfg";
+  auto *conf = Config::get_instance();
+  const std::string before = conf->get_path();
+  auto *wizard = new SetupWizard;
+  const uint32_t pages = lv_obj_get_child_cnt(lv_scr_act());
+  // with a config there is no setup
+  std::ofstream(path) << "[ui]\nlanguage: en\n";
+  assert(conf->load(path) && !FirstConfig::pending());
+  wizard->open();
+  assert(!wizard->is_open());
+  // one that is set up is known by what is in it, whatever the option says
+  for (const char *section : {"[monitored_sensor \"extruder\"]\ndisplay_name: E\ncolor: red\ncontrollable: true\n",
+                              "[fan \"fan\"]\ndisplay_name: F\n", "[led \"led x\"]\ndisplay_name: L\n",
+                              "[macro \"M\"]\ndisplay_name: M\n"}) {
+    std::ofstream(path) << "[ui]\nfirst_setup: true\n" << section;
+    assert(conf->load(path) && !FirstConfig::pending());
+    wizard->found({"extruder"});
+    assert(!wizard->is_open());
+  }
+  wizard->status("Connecting to the printer", false);
+  // without one: the defaults, but for the hardware and the commands of others
+  assert(FirstConfig::write(path) && conf->load(path) && FirstConfig::pending());
+  assert(conf->get_objects("/monitored_sensor").empty() && conf->get_objects("/fan").empty() && conf->get_objects("/led").empty());
+  assert(conf->get<std::string>("/theme/primary_colour") == "0x3B93C4" && conf->get<uint32_t>("/moonraker/port") == 7125);
+  for (const char *macro : {"extrude", "retract", "load_filament", "unload_filament"}) {
+    assert(conf->get<std::string>(std::string("/default_macros/") + macro).empty());
+  }
+  assert(conf->get<std::string>("/commands/factory_reset_cmd").empty() && conf->get<int32_t>("/ui/display_rotate", 9) == 0);
+  const std::vector<std::string> objects = {"extruder", "extruder1", "extruder_stepper x", "fan_generic side_fan", "heater_bed",
+                                            "fan", "heater_generic box", "fan_generic fanM106", "heater_fan hotend",
+                                            "gcode_macro LOAD_FILAMENT", "led chamber_led", "output_pin disabled",
+                                            "output_pin case_light", "neopixel strip", "output_pin LED2"};
+  auto parts = FirstConfig::parts(objects);
+  std::string found;
+  for (const auto &part : parts) {
+    found += part.id + "=" + part.name + (part.kind == FirstConfig::Kind::FAN ? "*;" : ";");
+  }
+  assert(found == "extruder=Extruder;extruder1=Extruder 1;heater_bed=Bed;fan_generic side_fan=Side Fan*;fan=Part Cooling*;"
+                  "fan_generic fanM106=Part Cooling*;led chamber_led=Chamber Light;output_pin case_light=Case Light;"
+                  "neopixel strip=Strip;output_pin LED2=Led2;");
+  assert(FirstConfig::parts({}).empty());
+  assert(FirstConfig::changer(objects).empty() && FirstConfig::changer({"extruder", "AFC", "AFC_lane lane1"}) == "AFC");
+  assert(FirstConfig::changer({"mmu", "mmu_machine"}) == "Happy Hare" && FirstConfig::changer({"mcu", "AFC_hub x"}).empty());
+
+  // step by step: nothing past the printer until it has said what it has
+  wizard->open();
+  auto *page = lv_obj_get_child(lv_scr_act(), -1);
+  assert(wizard->is_open() && find_label(page, "Choose your language"));
+  wizard->back();
+  wizard->next();
+  assert(find_label(page, "Your printer") && find_label(page, "127.0.0.1"));
+  wizard->next();
+  assert(find_label(page, "Your printer"));
+  wizard->status("Klipper could not start", true);
+  assert(find_label(page, "Klipper could not start"));
+  wizard->found(objects);
+  assert(find_label(page, "Connected"));
+  wizard->next();
+  assert(find_label(page, "Nozzles and bed") && find_label(page, "Extruder 1") && !find_label(page, "Side Fan"));
+  wizard->next();
+  assert(find_label(page, "Side Fan") && find_label(page, "Chamber Light") && !find_label(page, "Extruder 1"));
+  auto *control = lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(find_label(page, "Side Fan"))), -1);
+  lv_obj_clear_state(control, LV_STATE_CHECKED);
+  lv_event_send(control, LV_EVENT_VALUE_CHANGED, nullptr);
+  wizard->found(objects);  // Klipper restarted: what was turned off stays off
+  wizard->next();
+  assert(find_label(page, "All set") && find_label(page, "Extruder, Extruder 1, Bed, Part Cooling, Part Cooling, Chamber Light, Case Light, Strip, Led2"));
+  assert(find_label(page, "5 / 5"));
+  wizard->back();
+  assert(find_label(page, "Side Fan"));
+  // a filament changer has a step of its own
+  auto more = objects;
+  more.push_back("mmu");
+  wizard->found(more);
+  wizard->next();
+  assert(find_label(page, "Filament changer") && find_label(page, "Happy Hare") && find_label(page, "5 / 6"));
+  wizard->next();
+  assert(find_label(page, "All set") && find_label(page, "6 / 6"));
+  wizard->back();
+  wizard->found(objects);  // and no more when it is gone
+  assert(find_label(page, "Side Fan"));
+  wizard->status("The printer is starting", false);
+  wizard->skip();  // no printer: put off, not done
+  lv_timer_handler();
+  assert(!wizard->is_open() && FirstConfig::pending() && lv_obj_get_child_cnt(lv_scr_act()) == pages);
+  wizard->found({"extruder"});
+  assert(wizard->is_open());
+  delete wizard;
+  lv_timer_handler();
+  unsetenv("HAPPYSCREEN_SETUP_STEP");
+
+  // what is on is in the file, once
+  parts[3].on = false;
+  assert(FirstConfig::finish(parts, objects) && !FirstConfig::pending());
+  json printer = {{"objects", objects}};
+  auto *state = State::get_instance();
+  state->reset();
+  state->set_data("printer_objs", printer, "");
+  for (int i = 0; i < 2; i++) {  // now, and read back from the file
+    assert(conf->get<std::string>("/default_macros/load_filament") == "LOAD_FILAMENT EXTRUDER_TEMP={}" &&
+           conf->get<std::string>("/default_macros/unload_filament").empty());
+    assert(!FirstConfig::pending() && state->get_display_sensors().size() == 3 && state->get_display_fans().size() == 2);
+    assert(state->get_display_leds().size() == 4 && state->get_display_leds()[0]["display_name"] == "Chamber Light");
+    assert(state->get_display_sensors()["extruder1"]["color"] == 9 && !state->get_display_fans().contains("fan_generic side_fan"));
+    assert(conf->load(path));
+  }
+  assert(!FirstConfig::write("/nowhere/happyscreen.cfg"));
+  unlink(path.c_str());
+  assert(conf->load(before));
+  state->reset();
+  std::puts("first config and setup wizard tests passed");
+}
+
+static void test_found_lights() {
+  const std::string path = "/tmp/happyscreen-lights-" + std::to_string(getpid()) + ".cfg";
+  const std::string before = Config::get_instance()->get_path();
+  std::ofstream(path) << "[led \"neopixel case\"]\ndisplay_name: Case\n[led \"led bar\"]\ndisplay_name: Bar\n"
+                         "[led \"dotstar gone\"]\ndisplay_name: Gone\n";
+  assert(Config::get_instance()->load(path));
+  json printer = {{"objects", {"neopixel case", "neopixel other", "led bar"}}};
+  State::get_instance()->reset();
+  State::get_instance()->set_data("printer_objs", printer, "");
+  const json lights = State::get_instance()->get_display_leds();
+  assert(lights.size() == 2 && lights[0]["display_name"] == "Case" && lights[1]["display_name"] == "Bar");
+  unlink(path.c_str());
+  assert(Config::get_instance()->load(before));
+  State::get_instance()->reset();
+}
+
 static void test_history() {
   const auto job = [](int i, const char *status) {
     return json{{"filename", "dir/part_" + std::to_string(i) + ".gcode"}, {"status", status}, {"start_time", 1766577900.0},
@@ -3050,6 +3182,8 @@ int main(int argc, char **argv) {
   test_printers();
   test_macro_buttons();
   test_calibrations();
+  test_first_config();
+  test_found_lights();
   test_history();
   test_dryers();
   test_temperature_on_one_line();

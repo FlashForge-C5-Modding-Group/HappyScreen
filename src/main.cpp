@@ -28,6 +28,7 @@ static void hal_init(lv_color_t p, lv_color_t s);
 #include "logger.h"
 #include "hv/hlog.h"
 #include "config.h"
+#include "first_config.h"
 
 #include <algorithm>
 
@@ -61,13 +62,15 @@ int main(void) {
         : fs::canonical("/proc/self/exe").parent_path() / "happyscreen.cfg";
 
     Config *conf = Config::get_instance();
-    if (fs::exists(config_path)) {
-        if (!conf->load(config_path.string())) {
-            LOG_ERROR("Failed to load {}", config_path.string());
+    if (!fs::exists(config_path)) {
+        LOG_INFO("Config file {} not found, writing one", config_path.string());
+        if (!FirstConfig::write(config_path.string())) {
+            LOG_ERROR("Failed to write {}", config_path.string());
             return 1;
         }
-    } else {
-        LOG_ERROR("Config file {} not found", config_path.string());
+    }
+    if (!conf->load(config_path.string())) {
+        LOG_ERROR("Failed to load {}", config_path.string());
         return 1;
     }
 

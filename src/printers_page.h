@@ -14,6 +14,8 @@ class PrintersPage {
  public:
   ~PrintersPage();
   void open();
+  // only the address of one of them, without the page
+  void edit(int number);
 
   // "192.168.1.50", "printer.local:7125", or pasted with http:// and a slash.
   // false when it cannot be an address; nothing at all is an empty host.
@@ -24,7 +26,6 @@ class PrintersPage {
  private:
   void close();
   void build();
-  void edit(int number);
   void close_editor();
   void save();
   static void use(int number);

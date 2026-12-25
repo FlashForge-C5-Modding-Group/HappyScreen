@@ -263,11 +263,13 @@ void PromptPanel::update_manual_probe(json &mp) {
     // fluidd's offsets (1, 0.1 and its default z adjust distances) to pick
     // from, and a - and + that move by the one picked
     lv_obj_t *steps = create_table_row(table);
-#ifdef GUPPY_SMALL_SCREEN
-    // 480x272: - and + share the step row so it all fits without scrolling
+    // - and + get their own row if there is the height for it, as at 800x480;
+    // at 480x272 they share this one, so it all fits without scrolling
+    const bool own_row = scale_r(288) <= lv_disp_get_physical_ver_res(NULL);
     lv_obj_t *move = steps;
-    add_button(move, LV_SYMBOL_MINUS, "TESTZ Z=-{step}", "primary");
-#endif
+    if (!own_row) {
+      add_button(move, LV_SYMBOL_MINUS, "TESTZ Z=-{step}", "primary");
+    }
     for (const char *step : {"1", "0.1", "0.05", "0.025", "0.01", "0.005"}) {
       lv_obj_t *btn = add_button(steps, step, "", "none");
       lv_obj_remove_event_cb(btn, _handle_callback);
@@ -278,11 +280,10 @@ void PromptPanel::update_manual_probe(json &mp) {
         lv_obj_add_state(btn, LV_STATE_CHECKED);
       }
     }
-#ifndef GUPPY_SMALL_SCREEN
-    // 800x480: - and + get their own row
-    lv_obj_t *move = create_table_row(table);
-    add_button(move, LV_SYMBOL_MINUS, "TESTZ Z=-{step}", "primary");
-#endif
+    if (own_row) {
+      move = create_table_row(table);
+      add_button(move, LV_SYMBOL_MINUS, "TESTZ Z=-{step}", "primary");
+    }
     add_button(move, LV_SYMBOL_PLUS, "TESTZ Z=+{step}", "primary");
 
     add_button(footer_cont, "Abort", "ABORT", "none");

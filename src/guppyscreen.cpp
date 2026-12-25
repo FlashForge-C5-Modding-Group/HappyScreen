@@ -174,6 +174,8 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
 
   GuppyScreen *gs = GuppyScreen::get();
 
+  gs->main_panel.setup.open();
+
   screensaver = std::make_unique<Screensaver>();
   // Over all there is, dialogs and prompts too: the touch that wakes the screen
   // must not also press what it cannot see

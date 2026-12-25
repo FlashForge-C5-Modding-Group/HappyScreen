@@ -54,8 +54,7 @@ in `danger_colour` and cooldown in `info_colour`; the choice is made in
 shape), because the recolour replaces the colour outright -- a coloured bitmap
 would be flattened.
 
-Custom icons: replace the `.c` bitmaps in `assets/material` (and
-`assets/material_46` for the small-screen build) and rebuild. The symbol names
+Custom icons: replace the `.c` bitmaps in `assets/material` and rebuild. The symbol names
 are what `icons.h` declares, so keep them.
 
 ## The look
@@ -88,10 +87,9 @@ lv_obj_set_style_height(go, scale_r(44), 0);   // a size at the 480x272 baseline
 
 **Sizes.** `scale_w()`, `scale_h()` and `scale_r()` take a measurement at the
 480x272 design baseline and return it for the display that is actually
-attached; `scale_font()` does the same for text (montserrat 12 to 22 are always
-compiled in and 24 to 28 only when `GUPPY_SMALL_SCREEN` is off, so 12/14/16/18
-at 480 become 20/24/26/28 at 800 and the size hierarchy survives without the
-small build carrying fonts it cannot use). Lay a panel out once, at 480x272, and it renders at every
+attached; `scale_font()` does the same for text, with montserrat 12 to 28
+compiled in (12/14/16/18 at 480 become 20/24/28/28 at 800). An icon is 64px and
+gets its size from `fit_img()`. Lay a panel out once, at 480x272, and it renders at every
 resolution. `hal_init()` also scales the display's dpi from the same baseline,
 so LVGL's own default paddings on anything not given a shared style follow the
 screen too, and the simulator matches the device. The LVGL theme is created
@@ -103,13 +101,8 @@ before any style added with `lv_obj_add_style`. Write `pad_all 0` on an object
 and then add `card`, and the card's padding is gone. Never write a local
 property that a shared style you add also sets unless the override is the point.
 
-This is what replaced `#ifdef GUPPY_SMALL_SCREEN` in panel code, so do not add
-new ones. The define still exists, but it now lives only in the makefiles and
-means two build-time things: which directory of icon bitmaps is compiled in
-(`assets/material` at 64px, `assets/material_46` at 46px -- 16M against 7.9M of
-image data, so it is a real size saving and not a layout switch) and the size
-of the desktop SDL window, which has to be decided before any display exists.
-No source file branches on it.
+One build fits every screen: nothing about a screen's size is decided when
+compiling.
 
 There is deliberately **no** "is this a small screen" helper. One design
 baseline scales; two tuned size sets do not, and they rot as soon as a third

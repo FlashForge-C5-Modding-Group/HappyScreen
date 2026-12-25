@@ -12,11 +12,7 @@ namespace Theme {
 int scale_r(int px) { return px; }
 // Use a font distinct from LV_FONT_DEFAULT to catch unscaled overlay text.
 const lv_font_t *scale_font(int) {
-#ifdef GUPPY_SMALL_SCREEN
-  return &lv_font_montserrat_18;
-#else
   return &lv_font_montserrat_20;
-#endif
 }
 lv_color_t col(Colour colour) { return lv_color_hex(0x101010 * (int(colour) + 1)); }
 lv_color_t text_on(lv_color_t) { return lv_color_white(); }
@@ -83,20 +79,16 @@ static void test_tap(NotificationBanner &banner, lv_obj_t *overlay, lv_obj_t *te
   assert(MessageLog::size() == 2);
 }
 
-int main() {
+int main(int argc, char **argv) {
+  const bool small = argc > 1 && std::strcmp(argv[1], "--small") == 0;
   lv_init();
   static lv_color_t pixels[800];
   lv_disp_draw_buf_t buffer;
   lv_disp_draw_buf_init(&buffer, pixels, nullptr, 800);
   lv_disp_drv_t driver;
   lv_disp_drv_init(&driver);
-#ifdef GUPPY_SMALL_SCREEN
-  driver.hor_res = 480;
-  driver.ver_res = 272;
-#else
-  driver.hor_res = 800;
-  driver.ver_res = 480;
-#endif
+  driver.hor_res = small ? 480 : 800;
+  driver.ver_res = small ? 272 : 480;
   driver.draw_buf = &buffer;
   lv_disp_drv_register(&driver);
 

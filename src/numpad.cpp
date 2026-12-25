@@ -81,7 +81,7 @@ void Numpad::set_presets(const std::vector<std::pair<std::string, int>> &values)
     }, this);
     lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(value.second)));
     lv_obj_set_style_pad_hor(button, Theme::gap() / 2, 0);
-    lv_obj_set_style_text_font(lv_obj_get_child(button, 0), Theme::scale_font(10), 0);  // all one size
+    lv_obj_set_style_text_font(lv_obj_get_child(button, 0), Theme::scale_font(11), 0);  // all one size
     lv_obj_set_size(button, 0, Theme::scale_r(32));
     lv_obj_set_flex_grow(button, 1);
     if (index > 0 && index % 3 == 0) {
