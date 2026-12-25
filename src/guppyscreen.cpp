@@ -13,6 +13,7 @@
 #endif
 #include "logger.h"
 #include "self_update.h"
+#include "platform.h"
 #include "state.h"
 #if defined(GUPPY_CALIBRATE) || (defined(GUPPY_FBDEV) && !defined(COSMOS))
 #include <fstream>
@@ -20,7 +21,7 @@
 #ifdef GUPPY_SDL
 #include <cstdlib>
 #endif
-#ifndef GUPPY_SDL
+#if !defined(GUPPY_SDL) && !defined(OS_ANDROID)
 #include <poll.h>
 
 // lv_drivers' touch device; -1 when it could not be opened
@@ -125,7 +126,7 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
 
   /*LittlevGL init*/
   lv_init();
-#ifndef COSMOS
+#if !defined(COSMOS) && !defined(OS_ANDROID)
   Theme::load_language_font(I18n::default_dir(), I18n::current());
 #endif
 
@@ -328,6 +329,9 @@ void GuppyScreen::loop() {
           }
 #endif
 #endif
+#ifdef OS_ANDROID
+          android_set_display_sleep(true);
+#endif
           lv_obj_clear_flag(sleep_cover, LV_OBJ_FLAG_HIDDEN);
           // Draw the cover once, then stop drawing and animating until wake
           lv_refr_now(NULL);
@@ -351,6 +355,9 @@ void GuppyScreen::loop() {
           }
 #endif
 #endif
+#ifdef OS_ANDROID
+          android_set_display_sleep(false);
+#endif
           pause_while_asleep(false);
           saver.set_asleep(false);
           lv_obj_add_flag(sleep_cover, LV_OBJ_FLAG_HIDDEN);
@@ -360,7 +367,7 @@ void GuppyScreen::loop() {
       }
     }
     pause_animations(is_sleeping.load());
-#ifndef GUPPY_SDL
+#if !defined(GUPPY_SDL) && !defined(OS_ANDROID)
     const bool resting = is_sleeping.load() || !touch_active();
     if (resting) {
       pause_touch_reads(true);
@@ -382,13 +389,19 @@ void GuppyScreen::loop() {
 #endif
     const uint32_t max_wait = is_sleeping.load() ? 100 : awake_wait;
     uint32_t wait_ms = time_till_next;
+#ifdef OS_ANDROID
+    if (android_hidden()) {
+      usleep(250 * 1000);  // in the background: only what the network brings
+      continue;
+    }
+#endif
     if (wait_ms < 1) {
       wait_ms = 1;
     }
     else if (wait_ms > max_wait) {
       wait_ms = max_wait;
     }
-#ifndef GUPPY_SDL
+#if !defined(GUPPY_SDL) && !defined(OS_ANDROID)
     if (resting && evdev_fd >= 0) {
       if (time_till_next > wait_ms) {
         wait_ms = time_till_next < 100 ? time_till_next : 100;
@@ -462,7 +475,7 @@ bool GuppyScreen::touch_active() {
 // the touch device instead, and resuming reads it at once, so a
 // waking touch is seen pressed while the screen saver still catches it.
 void GuppyScreen::pause_touch_reads(bool pause) {
-#ifndef GUPPY_SDL
+#if !defined(GUPPY_SDL) && !defined(OS_ANDROID)
   if (evdev_fd < 0) {
     return; // nothing to wait on, so keep reading
   }
@@ -547,6 +560,20 @@ void GuppyScreen::new_theme_apply_cb(lv_theme_t *th, lv_obj_t *obj) {
   // the entry's look; its rows take the surface, and the chosen one the accent
   if (lv_obj_check_type(obj, &lv_dropdown_class)) {
     lv_obj_add_style(obj, &s.input, LV_PART_MAIN);
+#ifdef OS_ANDROID
+    // a list wider than its box starts further left rather than leave the screen
+    lv_obj_add_event_cb(obj, [](lv_event_t *e) {
+      lv_obj_t *box = lv_event_get_target(e);
+      lv_obj_t *list = lv_dropdown_get_list(box);
+      lv_point_t text;
+      lv_txt_get_size(&text, lv_dropdown_get_options(box), lv_obj_get_style_text_font(list, 0),
+                      lv_obj_get_style_text_letter_space(list, 0), 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+      const lv_coord_t width = text.x + lv_obj_get_style_pad_left(list, 0) + lv_obj_get_style_pad_right(list, 0) +
+                               2 * lv_obj_get_style_border_width(list, 0);
+      const lv_coord_t over = box->coords.x1 + width + Theme::gap() - lv_disp_get_hor_res(NULL);
+      lv_obj_set_style_translate_x(list, width > lv_obj_get_width(box) && over > 0 ? -over : 0, 0);
+    }, LV_EVENT_READY, nullptr);
+#endif
   }
   if (lv_obj_check_type(obj, &lv_dropdownlist_class)) {
     lv_obj_add_style(obj, &s.input, LV_PART_MAIN);
@@ -554,6 +581,10 @@ void GuppyScreen::new_theme_apply_cb(lv_theme_t *th, lv_obj_t *obj) {
     lv_obj_add_style(obj, &s.key_checked, LV_PART_SELECTED | LV_STATE_CHECKED);
     lv_obj_add_style(obj, &s.key_pressed, LV_PART_SELECTED | LV_STATE_PRESSED);
     lv_obj_add_style(obj, &s.list_scrollbar, LV_PART_SCROLLBAR);
+#ifdef OS_ANDROID
+    // LVGL's own limit is 180 pixels on any screen: one row where they are small
+    lv_obj_set_style_max_height(obj, Theme::scale_r(180), 0);
+#endif
     lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_ON);
     lv_obj_set_scroll_dir(obj, LV_DIR_VER);
   }

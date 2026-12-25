@@ -3,7 +3,10 @@
 
 #include "button_container.h"
 #include "preheat_popout.h"
+#include "platform.h"
+#ifndef OS_ANDROID
 #include "wifi_panel.h"
+#endif
 #include "websocket_client.h"
 #include "i18n.h"
 #ifdef COSMOS
@@ -149,7 +152,9 @@ class SettingPanel {
 
   SwitchesPage switches;
   CalibrationPage calibration;
-  WifiPanel wifi_panel;
+#ifndef OS_ANDROID
+  WifiPanel wifi_panel;  // Android looks after its own
+#endif
 #ifndef COSMOS
   UpdatesPage updates;
 #endif

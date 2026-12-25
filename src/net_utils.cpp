@@ -1,4 +1,6 @@
 #include "utils.h"
+#include "config.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -33,6 +35,11 @@ namespace KUtils {
   }
 
   std::string interface_ip(const std::string &interface) {
+#ifdef OS_ANDROID
+    // the printer's address is the one to know, not the phone's
+    const Config *conf = Config::get_instance();
+    return conf->printer(conf->printer_in_use()).host;
+#endif
     int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
 
     struct ifreq ifr{};
@@ -46,6 +53,9 @@ namespace KUtils {
   }
 
   std::string get_wifi_interface() {
+#ifdef OS_ANDROID
+    return "printer";
+#endif
     const char *p = std::getenv("WPA_SUPPLICANT_SOCKET");
     std::string wpa_socket = p ? p : "/var/run/wpa_supplicant";
     if (fs::is_directory(fs::status(wpa_socket))) {

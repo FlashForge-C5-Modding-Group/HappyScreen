@@ -1,4 +1,5 @@
 #include "main_panel.h"
+#include "platform.h"
 #include "background.h"
 #include "config.h"
 #include "state.h"
@@ -36,7 +37,11 @@ static constexpr int COMPACT_TAB_BAR_W = 50;
 // buttons on the normal screen; the compact strip is a little wider than its
 // rows so six touch targets still fit in 272px of height.
 static int nav_px() {
+#ifdef OS_ANDROID
+  return std::max(COMPACT_TAB_BAR_W, scale_r(48));  // a phone has far more pixels to the inch
+#else
   return std::clamp(scale_w(50), COMPACT_TAB_BAR_W, FULL_TAB_BAR_W);
+#endif
 }
 
 // Stop uses the shared action icon sizing, so the drawn tab icons share its cap.
@@ -339,6 +344,15 @@ void MainPanel::update_status_bar() {
                      : print_state == "printing" ? "Printing"
                      : print_state == "paused" ? "Paused"
                      : print_state == "complete" ? "Print complete" : "Ready";
+#ifdef OS_ANDROID
+  if (printer_name.empty()) {
+    printer_name = android_printer_name();  // known before the printer answers
+  }
+  if (!printer_name.empty() && android_printer_count() > 1) {
+    // the arrow says that a tap has more
+    lv_label_set_text(state_label, fmt::format("{} " LV_SYMBOL_DOWN "  " LV_SYMBOL_BULLET "  {}", printer_name, I18n::tr(text)).c_str());
+  } else
+#endif
   if (printer_name.empty()) {
     lv_label_set_text(state_label, text);
   } else {
@@ -1079,7 +1093,18 @@ void MainPanel::create_main(lv_obj_t * parent) {
   lv_obj_align(delete_page_btn, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_align(done_btn, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_set_style_text_font(state_label, scale_font(14), 0);
+#ifdef OS_ANDROID
+  lv_obj_set_width(state_label, LV_PCT(37));  // the printers have names of any length
+  lv_obj_add_flag(state_label, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(state_label, LV_OBJ_FLAG_EVENT_BUBBLE);  // held, it is the bar that is
+  lv_obj_set_ext_click_area(state_label, gap());
+  lv_obj_add_event_cb(state_label, [](lv_event_t *e) {
+    android_open_printer_menu(lv_event_get_current_target(e));
+  }, LV_EVENT_SHORT_CLICKED, nullptr);
+  android_on_printers_changed([this] { update_status_bar(); });
+#else
   lv_obj_set_width(state_label, LV_PCT(41));  // up to the page dots
+#endif
   fit_text(state_label);
   lv_obj_align(state_label, LV_ALIGN_LEFT_MID, gap() / 2, 0);
   lv_obj_set_style_text_color(network_label, col(TEXT_DIM), 0);
@@ -1988,6 +2013,11 @@ void MainPanel::follow_printer_name() {
       update_status_bar();
       return true;
     };
+#ifdef OS_ANDROID
+    if (use(android_printer_name())) {
+      return;
+    }
+#endif
     if (use(d.value("/result/value"_json_pointer, json()))) {
       return;
     }

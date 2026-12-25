@@ -9,6 +9,7 @@
 #include "print_panel.h"
 #include "icons.h"
 #include "theme.h"
+#include "platform.h"
 
 using namespace Theme;
 
@@ -46,7 +47,11 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   // entry. The mono face is the one fixed-width font compiled in and has no
   // scaled sizes, so it is the one unscaled font in the UI, worn by the log only.
   lv_obj_add_style(output, &styles().panel, 0);
+#ifdef OS_ANDROID
+  lv_obj_set_style_text_font(output, android_console_font(scale_r(9)), 0);
+#else
   lv_obj_set_style_text_font(output, &dejavusans_mono_14, 0);
+#endif
   lv_obj_set_size(output, LV_PCT(100), LV_PCT(100));
   lv_obj_set_style_border_width(output, 0, LV_STATE_FOCUSED | LV_PART_CURSOR);
   // a tap must not move the place the next line goes to

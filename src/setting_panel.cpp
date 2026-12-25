@@ -51,12 +51,14 @@ static int display_sleep_index(int32_t seconds) {
   return -1;
 }
 
+#ifndef OS_ANDROID
 static WifiPanelOptions embedded_wifi_options(lv_obj_t *parent) {
   WifiPanelOptions opts;
   opts.parent = parent;
   opts.flush = true;
   return opts;
 }
+#endif
 static int call_command(const std::string &cmd) {
     try {
         return sp::call(cmd);
@@ -197,7 +199,11 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   , calibration_cont(add_section("Calibration", Icons::FINE_TUNE_IMG))
   , display_cont(add_section("Display", Icons::GUI_IMG))
   , language_cont(add_section("Language", Icons::CLOCK_IMG))
+#ifdef OS_ANDROID
+  , wifi_cont(add_section("Printers", LV_SYMBOL_LIST))
+#else
   , wifi_cont(add_section("Network", LV_SYMBOL_WIFI))
+#endif
   , actions_cont(add_section("Tools", Icons::NAV_TOOLS))
 #ifndef COSMOS
   , updates_cont(add_section("Updates", LV_SYMBOL_DOWNLOAD))
@@ -215,7 +221,9 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
 #endif
   , switches(c, l, switches_cont)
   , calibration(c, l, calibration_cont)
+#ifndef OS_ANDROID
   , wifi_panel(l, embedded_wifi_options(wifi_cont))
+#endif
 #ifndef COSMOS
   , updates(c, l, updates_cont)
 #endif
@@ -263,14 +271,20 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   create_about();
 
   Config *conf = Config::get_instance();
+#ifdef OS_ANDROID
+  for (auto *page : {home_cont, wifi_cont, prints_cont, display_cont, language_cont}) {
+#else
   for (lv_obj_t *page : {home_cont, prints_cont, display_cont, language_cont}) {
+#endif
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
     manage_scroll(page);
   }
+#ifndef OS_ANDROID
   lv_obj_set_style_pad_all(wifi_cont, 0, 0);
   if (!tall()) {
     lv_obj_set_style_pad_left(wifi_cont, gap(), 0);  // in line with the other pages
   }
+#endif
 
   // a card per setting: its name, a line under it if it needs one, and the
   // control at the right
@@ -311,6 +325,9 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   add_button(add_setting(home_cont, "Restore the original home screen"), "Restore", [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->ask_reset_home();
   });
+#ifdef OS_ANDROID
+  android_fill_printers(wifi_cont);
+#else
   // which printer this is a screen of, over the networks
   lv_obj_set_flex_flow(wifi_cont, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(wifi_cont, 0, 0);
@@ -326,6 +343,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
              "Change", [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->printers.open();
   });
+#endif
   add_button(add_setting(prints_cont, "Print history", "Every print, how it went, and printing it again"), "Open",
              [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->open_history();
@@ -759,9 +777,11 @@ void SettingPanel::set_printer_name(const std::string &name) {
 }
 
 void SettingPanel::refresh_section() {
+#ifndef OS_ANDROID
   if (sections[selected].page == wifi_cont) {
     wifi_panel.foreground();
   }
+#endif
   if (sections[selected].page == about_cont) {
     refresh_about();
   }
@@ -984,11 +1004,24 @@ bool SettingPanel::save_theme(const char *key, const std::string &value) {
 static constexpr const char *REOPEN = "HAPPYSCREEN_SETTINGS";  // the restart keeps the environment
 
 void SettingPanel::restart_here() {
-  setenv(REOPEN, fmt::format("{} {}", selected, lv_obj_get_scroll_y(sections[selected].page)).c_str(), 1);
+  const std::string here = fmt::format("{} {}", selected, lv_obj_get_scroll_y(sections[selected].page));
+#ifdef OS_ANDROID
+  std::ofstream(android_files_dir() + "/reopen") << here;  // the new process has an environment of its own
+#else
+  setenv(REOPEN, here.c_str(), 1);
+#endif
   SelfUpdate().restart();
 }
 
 bool SettingPanel::reopen() {
+#ifdef OS_ANDROID
+  const std::string kept = android_files_dir() + "/reopen";
+  std::string line;
+  if (std::getline(std::ifstream(kept), line)) {
+    setenv(REOPEN, line.c_str(), 1);
+  }
+  std::remove(kept.c_str());
+#endif
   const char *place = std::getenv(REOPEN);
   if (place == nullptr) {
     return false;
@@ -1190,6 +1223,9 @@ void SettingPanel::handle_callback(lv_event_t *event) {
     } else if (btn == restart_firmware_btn.get_container()) {
       ws.send_jsonrpc("printer.firmware_restart");
     } else if (btn == guppy_restart_btn.get_container()) {
+#ifdef OS_ANDROID
+      SelfUpdate().restart();
+#endif
       Config *conf = Config::get_instance();
       auto restart_command = conf->get<std::string>("/commands/gui_restart_cmd");
       auto ret = call_command(restart_command);

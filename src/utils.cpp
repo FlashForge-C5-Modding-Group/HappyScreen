@@ -4,6 +4,7 @@
 #include "config.h"
 #include "state.h"
 #include "logger.h"
+#include "platform.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -158,11 +159,13 @@ namespace KUtils {
     if (chosen != CLOCK_AUTO) {
       return chosen;
     }
+#ifndef OS_ANDROID  // a phone knows its own
     // printers run on UTC, so without TZ it would show a wrong time
     const char *zone = std::getenv("TZ");
     if (zone == nullptr || *zone == '\0') {
       return CLOCK_OFF;
     }
+#endif
     const std::time_t now = std::time(nullptr);
     std::tm local{};
     return localtime_r(&now, &local) != nullptr ? static_cast<int>(local.tm_gmtoff / 60) : CLOCK_OFF;

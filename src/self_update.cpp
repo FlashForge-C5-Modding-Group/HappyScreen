@@ -1,4 +1,5 @@
 #include "self_update.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <climits>
@@ -37,6 +38,11 @@ bool SelfUpdate::replaced() {
 }
 
 void SelfUpdate::restart() {
+#ifdef OS_ANDROID
+  android_restart_app();
+  sleep(10);  // this process ends meanwhile
+  _exit(1);
+#endif
   std::ifstream cmdline("/proc/self/cmdline", std::ios::binary);
   const std::string raw((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
   cmdline.close();

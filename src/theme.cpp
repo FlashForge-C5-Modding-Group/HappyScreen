@@ -7,6 +7,7 @@
 #include "config.h"
 #include "logger.h"
 #include "icons.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <iterator>
@@ -153,7 +154,7 @@ void paint_exact(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
 }
 
 const lv_font_t *figure_font() {
-#ifndef GUPPY_SMALL_SCREEN
+#if !defined(GUPPY_SMALL_SCREEN) && !defined(OS_ANDROID)
   if (scale_r(24) >= 40) {
     return &digits_40;
   }
@@ -256,6 +257,9 @@ void load_language_font(const std::string &dir, const std::string &code) {
 
 const lv_font_t *scale_font(int px) {
   const int target = scale_r(px);
+#ifdef OS_ANDROID
+  return android_text_font(std::max(12, target));  // the built-in sizes stop at 28
+#endif
   for (const auto &f : text_fonts()) {
     if (f.size >= target) {
       return &f.font;
@@ -266,6 +270,11 @@ const lv_font_t *scale_font(int px) {
 
 // the next size down, nullptr below the smallest and for fonts of another kind
 static const lv_font_t *smaller_font(const lv_font_t *font) {
+#ifdef OS_ANDROID
+  const int px = android_font_px(font);
+  const int next = px - std::max(1, px / 10);
+  return next < std::max(9, scale_r(7)) ? nullptr : android_text_font(next);
+#endif
   const lv_font_t *smaller = nullptr;
   for (const auto &f : text_fonts()) {
     if (&f.font == font) {

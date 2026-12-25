@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "platform.h"
 #include "hv/json.hpp"
 
 #include <cctype>
@@ -168,7 +169,11 @@ bool load(const std::string &dir, const std::string &code) {
 }
 
 std::string default_dir() {
+#ifdef OS_ANDROID
+  return android_files_dir() + "/languages";
+#else
   return (fs::canonical("/proc/self/exe").parent_path() / "languages").string();
+#endif
 }
 
 }  // namespace I18n
