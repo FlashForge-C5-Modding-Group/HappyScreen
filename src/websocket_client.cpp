@@ -42,6 +42,11 @@ int KWebSocketClient::connect(const char* url,
   };
   onmessage = [this, klippy_ready, klippy_disconnected, klippy_shutdown](const std::string &msg) {
     auto j = json::parse(msg);
+    // It is libhv's buffer, which stays as large as the largest message there
+    // was: hundreds of KB for the settings at the start. Not needed any more.
+    if (msg.capacity() > 32 * 1024) {
+      std::string().swap(const_cast<std::string &>(msg));
+    }
     if (get_log_level() <= LogLevel::TRACE) {
       LOG_TRACE("recv_jsonrpc: {}", j.dump());
     }

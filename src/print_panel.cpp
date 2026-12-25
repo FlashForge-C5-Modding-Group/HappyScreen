@@ -1,4 +1,5 @@
 #include "print_panel.h"
+#include "preview.h"
 #include "print_result.h"
 #include "config.h"
 #include "state.h"
@@ -459,7 +460,7 @@ void PrintPanel::background() {
 
 void PrintPanel::invalidate_thumbnail(const PrintFile &file) {
   if (!file.thumbnail_path.empty()) {
-    lv_img_cache_invalidate_src(("A:" + file.thumbnail_path).c_str());
+    Preview::forget(file.thumbnail_path);
   }
 }
 
@@ -869,14 +870,9 @@ void PrintPanel::update_tile(FileTile &tile, const PrintFile &file) {
   lv_label_set_text(tile.time, tile_time(eta).c_str());
   lv_label_set_text(tile.weight, weight > 0 ? fmt::format("{:.1f} g", weight).c_str() : "? g");
   if (!file.thumbnail_path.empty()) {
-    const std::string source = "A:" + file.thumbnail_path;
-    const char *current_source = static_cast<const char *>(lv_img_get_src(tile.preview));
-    if (current_source == NULL || std::strcmp(current_source, source.c_str()) != 0) {
-      lv_img_set_src(tile.preview, source.c_str());
-    }
     auto *box = lv_obj_get_parent(tile.preview);
     lv_obj_update_layout(tile.container);
-    fit_img(tile.preview, lv_obj_get_content_width(box), lv_obj_get_content_height(box), 2 * LV_IMG_ZOOM_NONE);
+    Preview::show(tile.preview, file.thumbnail_path, lv_obj_get_content_width(box), lv_obj_get_content_height(box));
     lv_obj_center(tile.preview);
   } else {
     lv_img_set_src(tile.preview, LV_SYMBOL_FILE);

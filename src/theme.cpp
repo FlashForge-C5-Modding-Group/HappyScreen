@@ -5,6 +5,7 @@
 #include <vector>
 #include <fmt/core.h>
 #include "config.h"
+#include "first_config.h"
 #include "logger.h"
 #include "icons.h"
 
@@ -55,20 +56,26 @@ lv_color_t darken_filter_cb(const lv_color_filter_dsc_t *f, lv_color_t c, lv_opa
 
 }  // namespace
 
-// happyscreen.cfg is the one place the palette is spelled out, and every
-// deployment ships a complete one, so a key that is missing or unreadable is a
-// broken config, not something to paper over with a second copy of the colours
-// here. It is reported once and drawn magenta so it cannot be missed.
-lv_color_t cfg_col(const char *key) {
+// happyscreen.cfg is the one place the palette is spelled out. A colour that is
+// missing or unreadable is the one of the happyscreen.cfg in the program.
+std::string cfg_hex(const char *key) {
   const auto s = Config::get_instance()->get<std::string>(std::string("/theme/") + key);
   char *end = NULL;
-  const unsigned long v = std::strtoul(s.c_str(), &end, 16);
-  if (s.empty() || end == s.c_str() || *end != '\0') {
-    LOG_ERROR("[theme] {}: '{}' is not a hex colour like 0x2196F3", key, s);
-    return lv_color_hex(0xFF00FF);
+  std::strtoul(s.c_str(), &end, 16);
+  if (end != s.c_str() && *end == '\0') {
+    return s;
   }
-  return lv_color_hex(v);
+  if (!s.empty()) {
+    LOG_ERROR("[theme] {}: '{}' is not a hex colour like 0x2196F3", key, s);
+  }
+#ifdef GUPPY_BOOTSTRAP
+  return "";  // has a palette of its own, set_palette()
+#else
+  return FirstConfig::default_value(key);
+#endif
 }
+
+lv_color_t cfg_col(const char *key) { return lv_color_hex(std::strtoul(cfg_hex(key).c_str(), NULL, 16)); }
 
 namespace {
 lv_color_t cache[COLOUR_COUNT];
@@ -782,13 +789,12 @@ int fit_img(lv_obj_t *img, int w, int h, int max_zoom) {
   // a zoomed image's REAL-size box is a few px wider than the scaled bitmap on
   // each axis (anti-alias margin), so fit the bitmap to that much less or the
   // box overshoots the space it was fitted to
-  const int margin = 5;
   int zoom = max_zoom;
   if (i->w > 0 && w > 0) {
-    zoom = std::min(zoom, LV_IMG_ZOOM_NONE * (w - margin) / i->w);
+    zoom = std::min(zoom, LV_IMG_ZOOM_NONE * (w - FIT_MARGIN) / i->w);
   }
   if (i->h > 0 && h > 0) {
-    zoom = std::min(zoom, LV_IMG_ZOOM_NONE * (h - margin) / i->h);
+    zoom = std::min(zoom, LV_IMG_ZOOM_NONE * (h - FIT_MARGIN) / i->h);
   }
   zoom = std::max(zoom, LV_IMG_ZOOM_NONE / 8);
   // a no-op when nothing changes: lv_img_set_zoom and the box refresh each

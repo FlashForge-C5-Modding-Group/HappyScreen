@@ -26,6 +26,9 @@
 // lv_drivers' touch device; -1 when it could not be opened
 extern "C" int evdev_fd;
 #endif
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <experimental/filesystem>
 namespace fs = std::experimental::filesystem;
 
@@ -244,6 +247,9 @@ void GuppyScreen::loop() {
   MainPanel &main_panel = instance->main_panel;
   SelfUpdate self_update;
   uint32_t update_checked = lv_tick_get();
+#ifdef __GLIBC__
+  uint32_t trimmed = lv_tick_get();
+#endif
 
   LOG_DEBUG("Display sleep timeout: {} ms, starting inactivity baseline: {} ms",
            display_sleep,
@@ -370,6 +376,14 @@ void GuppyScreen::loop() {
 #endif
 
     lv_lock.unlock();
+
+#ifdef __GLIBC__
+    // what pages and replies leave empty in the middle of the heap
+    if (lv_tick_elaps(trimmed) >= 60 * 1000) {
+      trimmed = lv_tick_get();
+      malloc_trim(0);
+    }
+#endif
 
     // Wait until LVGL's next timer is due, capped at one display frame so
     // updates from the network thread are rendered promptly. SDL also needs

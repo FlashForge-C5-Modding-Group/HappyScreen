@@ -353,7 +353,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   }
 
   lv_obj_t *colour_row = add_choices(display_cont, "Colour");
-  const std::string accent = conf->get<std::string>("/theme/primary_colour");
+  const std::string accent = Theme::cfg_hex("primary_colour");
   // the chosen one is ticked and has a line round it
   const auto add_swatch = [this, colour_row](const char *symbol, bool chosen, lv_event_cb_t cb) {
     lv_obj_t *swatch = lv_btn_create(colour_row);
@@ -393,7 +393,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   }
   lv_obj_t *custom = add_swatch(LV_SYMBOL_PLUS, !preset, [](lv_event_t *e) {
     auto *self = static_cast<SettingPanel *>(lv_event_get_user_data(e));
-    const std::string now = Config::get_instance()->get<std::string>("/theme/primary_colour");
+    const std::string now = Theme::cfg_hex("primary_colour");
     self->colour_picker.open(now.size() > 2 ? now.substr(2) : "", [self](const std::string &hex) {
       if (save_theme("primary_colour", fmt::format("0x{:06X}", Accent::readable(std::strtoul(hex.c_str(), nullptr, 16))))) {
         self->restart_here();

@@ -1,4 +1,5 @@
 #include "file_panel.h"
+#include "preview.h"
 #include "icons.h"
 #include "mmu_panel.h"  // parse_colour
 #include "mmu_tools.h"
@@ -176,13 +177,12 @@ void FilePanel::refresh_view(json &j, const std::string &gcode_path, const std::
   refresh_scroll(details);
 
   if (!thumbnail_path.empty()) {
-    lv_img_set_src(thumbnail, ("A:" + thumbnail_path).c_str());
     lv_obj_clear_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
     // a small thumbnail may grow to fill its card, but no further than 2x or
     // it blurs
     lv_obj_update_layout(file_cont);
-    fit_img(thumbnail, lv_obj_get_content_width(thumbnail_box), lv_obj_get_content_height(thumbnail_box),
-            2 * LV_IMG_ZOOM_NONE);
+    Preview::show(thumbnail, thumbnail_path, lv_obj_get_content_width(thumbnail_box),
+                  lv_obj_get_content_height(thumbnail_box));
   } else {
     lv_img_set_src(thumbnail, NULL);
     lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);

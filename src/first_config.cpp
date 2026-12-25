@@ -71,6 +71,16 @@ std::string command_here(const std::string &line) {
 
 }  // namespace
 
+std::string FirstConfig::default_value(const std::string &key) {
+  std::istringstream defaults(DEFAULTS);
+  for (std::string line; std::getline(defaults, line);) {
+    if (starts(line, (key + ": ").c_str())) {
+      return line.substr(key.size() + 2);
+    }
+  }
+  return "";
+}
+
 bool FirstConfig::write(const std::string &path) {
   std::istringstream defaults(DEFAULTS);
   std::string text;

@@ -19,6 +19,8 @@ struct Part {
 };
 
 bool write(const std::string &path);
+// what happyscreen.cfg comes with for a key, "" for none
+std::string default_value(const std::string &key);
 
 // written, and the setup not done yet. Never for a config that names any
 // hardware or macro, or that does not say

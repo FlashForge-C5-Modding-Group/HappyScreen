@@ -1,15 +1,16 @@
 #include "mini_print_status.h"
 #include "icons.h"
 #include "logger.h"
+#include "preview.h"
 #include "theme.h"
 
 using namespace Theme;
 
 void fit_preview(lv_obj_t *box) {
   auto *preview = lv_obj_get_child(box, 0);
-  const void *src = lv_img_get_src(preview);
-  if (src != nullptr && lv_img_src_get_type(src) == LV_IMG_SRC_FILE) {
-    fit_img(preview, lv_obj_get_width(box), lv_obj_get_height(box), 2 * LV_IMG_ZOOM_NONE);
+  const std::string path = Preview::path(preview);
+  if (!path.empty()) {
+    Preview::show(preview, path, lv_obj_get_width(box), lv_obj_get_height(box));
   }
 }
 
@@ -159,10 +160,9 @@ void MiniPrintStatus::update_progress(int p) {
   set_label_if_changed(percent_label, fmt::format("{}%", p).c_str());
 }
 
-void MiniPrintStatus::update_img(const std::string &img_path, size_t twidth) {
+void MiniPrintStatus::update_img(const std::string &path) {
   lv_obj_update_layout(cont);
-  lv_img_set_src(thumb, img_path.c_str());
-  fit_img(thumb, lv_obj_get_width(thumb_box), lv_obj_get_height(thumb_box), 2 * LV_IMG_ZOOM_NONE);
+  Preview::show(thumb, path, lv_obj_get_width(thumb_box), lv_obj_get_height(thumb_box));
 }
 
 void MiniPrintStatus::reset() {

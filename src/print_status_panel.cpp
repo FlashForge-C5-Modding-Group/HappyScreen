@@ -1,4 +1,5 @@
 #include "print_status_panel.h"
+#include "preview.h"
 #include "background.h"
 #include "config.h"
 #include "exclude_object_panel.h"
@@ -433,16 +434,12 @@ void PrintStatusPanel::reset() {
   // image cache as well: it is keyed by file name, so it would otherwise sit in RAM until evicted and a
   // re-sliced file of the same name would keep showing the old picture.
   lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
-  const void *old_src = lv_img_get_src(thumbnail);
-  const std::string old_thumbnail = lv_img_src_get_type(old_src) == LV_IMG_SRC_FILE
-      ? std::string(static_cast<const char *>(old_src)) : std::string();
+  const std::string old_thumbnail = Preview::path(thumbnail);
   lv_img_set_src(thumbnail, NULL);
 
   mini_print_status.reset();
   mini_print_status.hide();
-  if (!old_thumbnail.empty()) {
-    lv_img_cache_invalidate_src(old_thumbnail.c_str());
-  }
+  Preview::forget(old_thumbnail);
 }
 
 void PrintStatusPanel::init(json &fan_cfgs) {
@@ -534,20 +531,18 @@ void PrintStatusPanel::handle_metadata(const std::string &gcode_file, json &j) {
   if (fullpath.length() > 0) {
     LOG_TRACE("thumb path: {}", fullpath);
     std::lock_guard<std::mutex> lock(lv_lock);
-    const std::string img_path = "A:" + fullpath;
-
     // reset() only drops the previous print's preview. This file may have been re-sliced under the same name
     // while the print list (which caches the same source) was never refreshed, so always decode it afresh.
-    lv_img_cache_invalidate_src(img_path.c_str());
-    lv_img_set_src(thumbnail, img_path.c_str());
+    Preview::forget(fullpath);
+    lv_img_set_src(thumbnail, NULL);
     // as large as the cell, whole and in proportion; a small bitmap is
     // enlarged at most 2x so it stays crisp
     lv_obj_clear_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_layout(thumbnail_cont);
     const int avail_w = lv_obj_get_content_width(thumbnail_cont);
     const int avail_h = lv_obj_get_content_height(thumbnail_cont);
-    fit_img(thumbnail, avail_w, avail_h, 2 * LV_IMG_ZOOM_NONE);
-    mini_print_status.update_img(img_path, thumb_detail.second);
+    Preview::show(thumbnail, fullpath, avail_w, avail_h);
+    mini_print_status.update_img(fullpath);
   }
 }
 

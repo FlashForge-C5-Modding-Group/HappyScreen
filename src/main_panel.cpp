@@ -1,4 +1,5 @@
 #include "main_panel.h"
+#include "preview.h"
 #include "background.h"
 #include "config.h"
 #include "state.h"
@@ -1280,16 +1281,14 @@ void MainPanel::show_last_print() {
   show_if(forget_btn, !last_print.empty());
   show_if(print_icon, last_print.empty());
   auto *preview = lv_obj_get_child(preview_box, 0);
-  const std::string source = last_print.empty() || last_preview.empty() ? "" : "A:" + last_preview;
-  const void *old = lv_img_get_src(preview);
-  const std::string shown = old != nullptr ? static_cast<const char *>(old) : "";
-  if (!shown.empty()) {
-    lv_img_cache_invalidate_src(shown.c_str());  // sliced again under the same name, or no longer needed
+  const std::string picture = last_print.empty() ? "" : last_preview;
+  Preview::forget(Preview::path(preview));  // sliced again under the same name, or no longer needed
+  lv_img_set_src(preview, nullptr);
+  show_if(preview_box, !picture.empty());
+  if (!picture.empty()) {
+    lv_obj_update_layout(preview_box);
+    Preview::show(preview, picture, lv_obj_get_width(preview_box), lv_obj_get_height(preview_box));
   }
-  lv_img_set_src(preview, source.empty() ? nullptr : source.c_str());
-  show_if(preview_box, !source.empty());
-  lv_obj_update_layout(preview_box);
-  fit_preview(preview_box);
   if (last_print.empty()) {
     lv_label_set_text(greeting_hint, "Pick a file from the printer");
   } else {

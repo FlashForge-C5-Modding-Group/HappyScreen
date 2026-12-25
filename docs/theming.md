@@ -9,10 +9,9 @@ configurable. The *palette* is: every `Colour` role can be set from `[theme]`
 as `<role>_colour: 0xRRGGBB` (see `happyscreen.cfg` for the list), on top of
 the `primary_colour` and `secondary_colour` accents.
 
-`happyscreen.cfg` is the one place the palette is spelled out. Every key is
-required and the code carries no colour defaults: a deployment ships a complete
-`happyscreen.cfg` and customises through its override file, so a missing or
-unparseable key is a broken config. It is logged and drawn magenta. `col()`
+`happyscreen.cfg` is the one place the palette is spelled out. A copy of it is
+built into the program, and a key that is missing or not a hex colour gets its
+value from there; one that is not a hex colour is logged too. `col()`
 reads the keys once, the first time a colour is asked for, so a change needs a
 restart. Nothing is derived: set every role a palette needs, or override only
 the ones you want to change and inherit the rest.

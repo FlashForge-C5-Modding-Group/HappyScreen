@@ -40,8 +40,10 @@ enum Colour {
 void set_palette(const lv_color_t (&palette)[COLOUR_COUNT]);
 
 lv_color_t col(Colour c);
-// A colour from the [theme] section of happyscreen.cfg, e.g. "primary_colour".
+// A colour from the [theme] section of happyscreen.cfg, e.g. "primary_colour",
+// or the default one when it has none.
 lv_color_t cfg_col(const char *key);
+std::string cfg_hex(const char *key);  // the same as text: "0x3B93C4"
 
 // the LVGL theme already owns these two (guppyscreen.cpp reads them from
 // [theme] and hands them to hal_init); ask it rather than parsing them again
@@ -230,6 +232,7 @@ void refresh_scroll(lv_obj_t *scrollee);
 // sees exactly the drawn size. Always use this rather than lv_img_set_zoom:
 // this LVGL does not refresh a REAL-mode image's box on zoom, and a stale box
 // tiles the drawing inside it. Returns the zoom applied.
+constexpr int FIT_MARGIN = 5;  // px of w and h it leaves free
 int fit_img(lv_obj_t *img, int w, int h, int max_zoom = LV_IMG_ZOOM_NONE);
 // Action tiles share one icon size, with smaller controls allowed to fit it down.
 int fit_action_icon(lv_obj_t *img, int w, int h);

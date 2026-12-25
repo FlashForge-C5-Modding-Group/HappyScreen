@@ -488,7 +488,7 @@ static void test_print_again() {
   reconnect(pictured);
   assert(lv_obj_is_visible(again) && lv_obj_is_visible(preview));
   const std::string source = static_cast<const char *>(lv_img_get_src(lv_obj_get_child(preview, 0)));
-  assert(source.rfind("A:", 0) == 0 && source.find("/a/.thumbs/cube.png") != std::string::npos);
+  assert(source[0] == 'P' && source.find("/a/.thumbs/cube.png") != std::string::npos);
   lv_event_send(forget, LV_EVENT_CLICKED, nullptr);
   assert(!lv_obj_is_visible(preview) && lv_img_get_src(lv_obj_get_child(preview, 0)) == nullptr);
   reconnect(job("000014"));

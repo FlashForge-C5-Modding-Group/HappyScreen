@@ -28,7 +28,7 @@ class MiniPrintStatus {
   void update_note(const std::string &text);
   void update_status(std::string &status_str);
   void update_progress(int p);
-  void update_img(const std::string &img_path, size_t twidth);
+  void update_img(const std::string &path);
   void reset();
 
  private:

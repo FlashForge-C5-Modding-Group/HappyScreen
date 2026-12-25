@@ -1,3 +1,4 @@
+#include "preview.h"
 #include "extruder_panel.h"
 #include "snake_game.h"
 #include "updates_page.h"
@@ -945,6 +946,57 @@ static void test_tile_captions(PrintPanel &panel, PrintStatusPanel &status) {
   panel.foreground();
 }
 
+static void test_preview_size() {
+  const std::string path = "/tmp/happyscreen-preview-" + std::to_string(getpid()) + ".png";
+  // red on the left, see-through on the right, a line of white in the last row
+  constexpr int W = 301, H = 200;
+  std::vector<unsigned char> rgba(W * H * 4);
+  for (int i = 0; i < W * H; i++) {
+    const bool left = i % W < W / 2, last = i / W == H - 1;
+    const unsigned char pixel[] = {255, static_cast<unsigned char>(last ? 255 : left ? 0 : 9), static_cast<unsigned char>(last ? 255 : left ? 0 : 99),
+                                   static_cast<unsigned char>(last || left ? 255 : 0)};
+    std::copy(pixel, pixel + 4, &rgba[i * 4]);
+  }
+  unsigned char *png = nullptr;
+  size_t size = 0;
+  assert(lodepng_encode32(&png, &size, rgba.data(), W, H) == 0);
+  std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(png), size);
+  lv_mem_free(png);
+
+  auto *img = lv_img_create(lv_scr_act());
+  const auto decoded = [&] { return _lv_img_cache_open(lv_img_get_src(img), lv_color_black(), 0); };
+  Preview::show(img, path, 0, 0);  // no room yet
+  assert(lv_img_get_src(img) == nullptr);
+  Preview::show(img, path, 125, 125);
+  assert(Preview::path(img) == path && lv_img_get_zoom(img) == LV_IMG_ZOOM_NONE);  // nothing left to zoom
+  auto *entry = decoded();
+  assert(entry && entry->dec_dsc.header.w == 120 && entry->dec_dsc.header.h == 79);
+  const auto *pixels = reinterpret_cast<const lv_color32_t *>(entry->dec_dsc.img_data);
+  const auto at = [&](int x, int y) { return pixels[y * 120 + x].ch; };
+  assert(at(0, 0).red == 255 && at(0, 0).green == 0 && at(0, 0).alpha == 255 && at(119, 0).alpha == 0);
+  // the edge fades, and keeps its colour: what cannot be seen does not count
+  assert(at(59, 40).red == 255 && at(59, 40).green == 0 && at(60, 40).alpha < 128);
+  assert(at(10, 78).green > 80 && at(10, 78).green < 120 && at(110, 78).alpha > 80 && at(110, 78).green == 255);
+  // high and narrow, then as it is: enlarged on the screen only
+  Preview::show(img, path, 305, 55);
+  entry = decoded();
+  assert(entry && entry->dec_dsc.header.w == 75 && entry->dec_dsc.header.h == 50);
+  Preview::show(img, path, 455, 455);
+  entry = decoded();
+  assert(entry && entry->dec_dsc.header.w == W && entry->dec_dsc.header.h == H && lv_img_get_zoom(img) > LV_IMG_ZOOM_NONE);
+  Preview::forget(path);
+  assert(entry->dec_dsc.src == nullptr);
+  // gone, or not a picture
+  std::ofstream(path) << "no";
+  Preview::show(img, path, 125, 125);
+  assert(decoded() == nullptr);
+  std::remove(path.c_str());
+  Preview::show(img, path, 135, 135);
+  assert(decoded() == nullptr);
+  lv_obj_del(img);
+  std::puts("preview size tests passed");
+}
+
 static void test_preview_cache(PrintPanel &panel) {
   char directory[] = "/tmp/grumpy-preview-cache-XXXXXX";
   assert(mkdtemp(directory));
@@ -1651,8 +1703,7 @@ static void test_usb_metadata_scan(PrintPanel &panel) {
   assert(find_label(card, "2m3s") && find_label(card, "4.5 g"));
   assert(!lv_obj_has_state(lv_obj_get_parent(label("Print")), LV_STATE_DISABLED));
   auto *image = lv_obj_get_child(lv_obj_get_child(card, 0), 0);
-  const std::string image_path = "A:" + root + "/usb/models/preview.png";
-  assert(std::strcmp(static_cast<const char *>(lv_img_get_src(image)), image_path.c_str()) == 0);
+  assert(Preview::path(image) == root + "/usb/models/preview.png");
   auto *decoded = _lv_img_cache_open(lv_img_get_src(image), lv_color_black(), 0);
   assert(decoded && decoded->dec_dsc.img_data); // decode through the USB symlink
   click("Back");
@@ -2808,6 +2859,19 @@ static void test_first_config() {
   const std::string before = conf->get_path();
   auto *wizard = new SetupWizard;
   const uint32_t pages = lv_obj_get_child_cnt(lv_scr_act());
+  // a config without colours has the default ones, and so does a colour that is none
+  std::ofstream(path) << "[theme]\nprimary_colour: banana\nbg_colour: 0x123456\n";
+  assert(conf->load(path));
+  assert(Theme::cfg_hex("primary_colour") == "0x3B93C4" && Theme::cfg_col("primary_colour").full == lv_color_hex(0x3B93C4).full);
+  assert(Theme::cfg_hex("bg_colour") == "0x123456");
+  std::ofstream(path) << "[moonraker]\nhost: 127.0.0.1\n";
+  assert(conf->load(path));
+  for (const char *key : {"primary", "secondary", "bg", "surface", "raised", "border", "border_dim", "text", "text_dim", "icon",
+                          "disabled", "on_primary", "danger", "warning", "success", "info"}) {
+    assert(Theme::cfg_hex((std::string(key) + "_colour").c_str()).size() == 8);
+  }
+  // and one that is picked is kept
+  assert(conf->set_theme("primary_colour", "0xE53935") && conf->load(path) && Theme::cfg_hex("primary_colour") == "0xE53935");
   // with a config there is no setup
   std::ofstream(path) << "[ui]\nlanguage: en\n";
   assert(conf->load(path) && !FirstConfig::pending());
@@ -3183,6 +3247,7 @@ int main(int argc, char **argv) {
   test_macro_buttons();
   test_calibrations();
   test_first_config();
+  test_preview_size();
   test_found_lights();
   test_history();
   test_dryers();
