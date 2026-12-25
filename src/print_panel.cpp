@@ -1,4 +1,5 @@
 #include "print_panel.h"
+#include "config.h"
 #include "state.h"
 #include "utils.h"
 #include "logger.h"
@@ -7,7 +8,9 @@
 #include "theme.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <ctime>
 #include <regex>
 
 using namespace Theme;
@@ -16,6 +19,59 @@ namespace {
 
 bool usb_file(const std::string &path) {
   return path.compare(0, 4, "usb/") == 0;
+}
+
+// Every word somewhere in the path, the extension aside, in any order and case.
+bool matches(const std::string &path, const std::vector<std::string> &words) {
+  const size_t stem = path.find_last_of('.');
+  return std::all_of(words.begin(), words.end(), [&](const std::string &word) {
+    const char *found = strcasestr(path.c_str(), word.c_str());
+    return found != NULL && found - path.c_str() + word.size() <= stem;
+  });
+}
+
+// Below zero when a comes first: letters in any case, numbers by their value.
+int compare_names(const std::string &a, const std::string &b) {
+  const char *x = a.c_str();
+  const char *y = b.c_str();
+  while (*x != '\0' && *y != '\0') {
+    if (std::isdigit((unsigned char)*x) && std::isdigit((unsigned char)*y)) {
+      x += std::strspn(x, "0");
+      y += std::strspn(y, "0");
+      const size_t digits_x = std::strspn(x, "0123456789");
+      const size_t digits_y = std::strspn(y, "0123456789");
+      const int order = digits_x != digits_y ? (digits_x < digits_y ? -1 : 1) : std::strncmp(x, y, digits_x);
+      if (order != 0) {
+        return order;
+      }
+      x += digits_x;
+      y += digits_y;
+      continue;
+    }
+    const int order = std::tolower((unsigned char)*x) - std::tolower((unsigned char)*y);
+    if (order != 0) {
+      return order;
+    }
+    ++x;
+    ++y;
+  }
+  return (unsigned char)*x - (unsigned char)*y;
+}
+
+struct PrintResult {
+  const char *symbol;
+  Colour colour;
+  const char *text;
+};
+
+PrintResult print_result(const std::string &status) {
+  if (status == "completed") {
+    return {LV_SYMBOL_OK, SUCCESS, "Printed {}"};
+  }
+  if (status == "cancelled") {
+    return {LV_SYMBOL_CLOSE, TEXT_DIM, "Cancelled {}"};
+  }
+  return {LV_SYMBOL_WARNING, DANGER, "Failed {}"};
 }
 
 std::pair<std::string, std::string> tile_caption(const std::string &filename) {
@@ -87,6 +143,7 @@ PrintPanel::PrintPanel(KWebSocketClient &websocket, std::mutex &lock, PrintStatu
   , files_cont(create_screen(parent))
   , spinner(nullptr)
   , browser_view(create_row(files_cont))
+  , by_name(Config::get_instance()->get<bool>("/ui/files_by_name", false))
   , file_view(lv_obj_create(lv_layer_top()))
   , file_dialog(lv_obj_create(file_view))
   , close_btn(file_dialog, Icons::BACK, "Back", &PrintPanel::_handle_back_btn, this)
@@ -108,6 +165,7 @@ PrintPanel::PrintPanel(KWebSocketClient &websocket, std::mutex &lock, PrintStatu
     panel->visible = false;
     panel->files_cont = NULL;
     panel->spinner = nullptr;
+    panel->tools = NULL;
     panel->file_grid = NULL;
     panel->scroll_extent = NULL;
   }, LV_EVENT_DELETE, this);
@@ -190,17 +248,14 @@ void PrintPanel::populate_files(json &j, bool available) {
   set_loading_spinner(files_cont, spinner, false);
   const std::string selected = cur_file == NULL ? "" : cur_file->full_path;
   cur_file = NULL;
-  int scroll_y = lv_obj_get_scroll_y(file_grid);
-  if (available != usb_available) {
-    source_scroll_y[active_usb] = scroll_y;
-    update_source_tabs(available);
-    scroll_y = source_scroll_y[active_usb];
-  }
+  const bool opened = files.empty();
+  double newest = 0;
   std::map<std::string, PrintFile> updated;
   for (const auto &f : j["result"]) {
     const std::string path = f["path"];
     const double modified = f["modified"].get<double>();
     const uint64_t size = f.value("size", uint64_t(0));
+    newest = std::max(newest, modified);
     auto previous = files.find(path);
     if (previous != files.end() && previous->second.date_modified == modified && previous->second.size == size) {
       updated.emplace(path, std::move(previous->second));
@@ -217,7 +272,16 @@ void PrintPanel::populate_files(json &j, bool available) {
     }
   }
   files = std::move(updated);
-  show_files(scroll_y);
+  if (!opened) {
+    source_scroll_y[active_usb] = lv_obj_get_scroll_y(file_grid);
+  } else if (newest != newest_seen) {
+    source_scroll_y[0] = source_scroll_y[1] = 0;
+  }
+  newest_seen = newest;
+  if (available != usb_available) {
+    update_source_tabs(available);
+  }
+  show_files(source_scroll_y[active_usb]);
   if (!selected.empty()) {
     if (auto *file = find_file(selected); file != NULL && usb_file(selected) == active_usb) {
       show_file_detail(file);
@@ -237,7 +301,7 @@ void PrintPanel::handle_file_list_change(json &j) {
 }
 
 void PrintPanel::consume(json &j) {
-  if (j["/params/0/print_stats/state"_json_pointer].is_null()) {
+  if (json_at(changed_status(j), {"print_stats", "state"}).is_null()) {
     return;
   }
   std::lock_guard<std::mutex> lock(lv_lock);
@@ -394,7 +458,16 @@ void PrintPanel::foreground() {
 void PrintPanel::background() {
   visible = false;
   show_browser();
+  close_search();
+  if (!files.empty()) {
+    source_scroll_y[active_usb] = lv_obj_get_scroll_y(file_grid);
+  }
+  if (!filter.empty()) {
+    filter.clear();
+    source_scroll_y[0] = source_scroll_y[1] = 0;
+  }
   clear_files();
+  update_tools(false);
   set_loading_spinner(files_cont, spinner, false);
   lv_obj_add_flag(files_cont, LV_OBJ_FLAG_HIDDEN);
 }
@@ -427,7 +500,6 @@ void PrintPanel::clear_files() {
   files.clear();
   tiles.shrink_to_fit();
   file_order.shrink_to_fit();
-  source_scroll_y[0] = source_scroll_y[1] = 0;
   if (files_cont != NULL && active_usb) {
     active_usb = false;
     lv_obj_set_parent(browser_view, printer_tab);
@@ -439,6 +511,133 @@ void PrintPanel::clear_files() {
 PrintPanel::PrintFile *PrintPanel::find_file(const std::string &path) {
   auto file = files.find(path);
   return file == files.end() ? NULL : &file->second;
+}
+
+// The bar over the gallery: how many files, their order and the search. Beside
+// the tabs when there is a USB stick, in the count's place otherwise.
+void PrintPanel::update_tools(bool needed) {
+  if (!needed) {
+    if (tools != NULL) {
+      lv_obj_add_flag(tools, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_del_async(tools);  // its own button may have ended the search
+      tools = NULL;
+      lv_obj_set_width(lv_tabview_get_tab_btns(source_tabs), LV_PCT(100));
+      lv_obj_set_style_pad_top(source_tabs, 0, 0);
+    }
+    return;
+  }
+  if (tools == NULL) {
+    tools = create_row(files_cont);
+    lv_obj_set_style_bg_color(tools, col(SURFACE), 0);
+    lv_obj_set_style_bg_opa(tools, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(tools, 0, 0);
+    lv_obj_set_style_pad_all(tools, scale_r(3), 0);
+    lv_obj_set_style_pad_column(tools, scale_r(3), 0);
+    lv_obj_set_flex_flow(tools, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(tools, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    auto *count = lv_label_create(tools);
+    lv_obj_set_style_pad_left(count, gap(), 0);
+    lv_obj_set_flex_grow(count, 1);
+    fit_text(count);
+    auto *order = create_text_btn(tools, "", [](lv_event_t *e) {
+      auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
+      panel->by_name = !panel->by_name;
+      Config::get_instance()->set_ui("files_by_name", panel->by_name ? "true" : "false");
+      panel->source_scroll_y[0] = panel->source_scroll_y[1] = 0;
+      panel->show_files(0);
+    }, this);
+    auto *find = create_text_btn(tools, "", [](lv_event_t *e) {
+      auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
+      if (panel->filter.empty()) {
+        panel->open_search();
+      } else {
+        panel->set_filter("");
+      }
+    }, this);
+    for (auto *button : {order, find}) {
+      lv_obj_set_size(button, 0, LV_PCT(100));
+      lv_obj_set_flex_grow(button, 1);
+      lv_obj_set_style_text_font(button, scale_font(12), 0);
+    }
+  }
+  const int height = scale_r(36);
+  lv_obj_set_size(tools, usb_available ? LV_PCT(50) : LV_PCT(100), height);
+  lv_obj_align(tools, LV_ALIGN_TOP_RIGHT, 0, 0);
+  lv_obj_move_foreground(tools);
+  lv_obj_set_width(lv_tabview_get_tab_btns(source_tabs), LV_PCT(50));
+  lv_obj_set_style_pad_top(source_tabs, usb_available ? 0 : height, 0);
+  auto *count = lv_obj_get_child(tools, 0);
+  if (usb_available) {
+    lv_obj_add_flag(count, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_clear_flag(count, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(count, fmt::format(I18n::tr("Files: {}"), file_order.size()).c_str());
+  }
+  set_btn_label(lv_obj_get_child(tools, 1), by_name ? "A to Z" : "Newest first");
+  auto *find = lv_obj_get_child(tools, 2);
+  set_btn_label(find, filter.empty() ? "Search" : (LV_SYMBOL_CLOSE "  " + filter).c_str());
+  set_action_btn(find, true, filter.empty() ? col(RAISED) : theme_primary());
+  lv_obj_set_style_text_color(lv_obj_get_child(find, 0), col(filter.empty() ? TEXT : ON_PRIMARY), 0);
+}
+
+size_t PrintPanel::count_matches(const std::string &text) const {
+  const auto words = KUtils::split(text, ' ');
+  return std::count_if(files.begin(), files.end(), [&](const auto &file) {
+    return usb_file(file.first) == active_usb && matches(file.first, words);
+  });
+}
+
+void PrintPanel::open_search() {
+  auto *box = create_popout(&search, [](lv_event_t *e) {
+    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+      static_cast<PrintPanel *>(lv_event_get_user_data(e))->close_search();
+    }
+  }, this);
+  lv_obj_set_height(box, std::min(popout_max_h(), scale_r(266)));
+  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  auto *heading = lv_label_create(box);
+  lv_label_set_text(heading, "Search files");
+  lv_obj_set_style_text_font(heading, scale_font(16), 0);
+  auto *search_text = lv_textarea_create(box);
+  lv_textarea_set_one_line(search_text, true);
+  lv_textarea_set_max_length(search_text, 32);
+  lv_obj_set_width(search_text, LV_PCT(100));
+  lv_textarea_set_placeholder_text(search_text, "");
+  auto *keys = lv_keyboard_create(box);
+  lv_obj_set_width(keys, LV_PCT(100));
+  lv_obj_set_flex_grow(keys, 1);
+  lv_keyboard_set_textarea(keys, search_text);
+  // the heading counts what is found so far
+  lv_obj_add_event_cb(search_text, [](lv_event_t *e) {
+    auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
+    auto *text = lv_event_get_target(e);
+    lv_label_set_text(lv_obj_get_child(lv_obj_get_parent(text), 0),
+        fmt::format(I18n::tr("Files: {}"), panel->count_matches(lv_textarea_get_text(text))).c_str());
+  }, LV_EVENT_VALUE_CHANGED, this);
+  lv_obj_add_event_cb(search_text, [](lv_event_t *e) {
+    auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
+    const std::string text = lv_textarea_get_text(lv_event_get_target(e));
+    panel->close_search();
+    panel->set_filter(text);
+  }, LV_EVENT_READY, this);
+  lv_obj_add_event_cb(search_text, [](lv_event_t *e) {
+    static_cast<PrintPanel *>(lv_event_get_user_data(e))->close_search();
+  }, LV_EVENT_CANCEL, this);
+  show_popout(search);
+}
+
+void PrintPanel::close_search() {
+  if (search != NULL) {
+    lv_obj_del_async(search);  // its keyboard may be closing it
+    search = NULL;
+  }
+}
+
+void PrintPanel::set_filter(const std::string &text) {
+  filter = KUtils::split(text, ' ').empty() ? "" : text;
+  source_scroll_y[0] = source_scroll_y[1] = 0;
+  show_files(0);
 }
 
 void PrintPanel::show_files(int scroll_y) {
@@ -462,12 +661,17 @@ void PrintPanel::show_files(int scroll_y) {
     lv_obj_clean(file_grid); // remove the empty-state label
   }
   std::vector<PrintFile *> entries;
+  const auto words = KUtils::split(filter, ' ');
   for (auto &file : files) {
-    if (usb_file(file.first) == active_usb) {
+    if (usb_file(file.first) == active_usb && matches(file.first, words)) {
       entries.push_back(&file.second);
     }
   }
-  std::sort(entries.begin(), entries.end(), [](const PrintFile *a, const PrintFile *b) {
+  std::sort(entries.begin(), entries.end(), [this](const PrintFile *a, const PrintFile *b) {
+    if (by_name) {
+      const int order = compare_names(a->name, b->name);
+      return order != 0 ? order < 0 : a->full_path < b->full_path;
+    }
     return a->date_modified != b->date_modified ? a->date_modified > b->date_modified : a->full_path < b->full_path;
   });
   file_order.clear();
@@ -478,6 +682,8 @@ void PrintPanel::show_files(int scroll_y) {
   lv_obj_update_layout(browser_view);
   tile_columns = std::clamp(lv_obj_get_content_width(file_grid) / std::max(scale_r(95), 128), tall() ? 2 : 3, 4);
   const int rows_shown = tall() ? 4 : 2;
+  update_tools(!filter.empty() || files.size() > size_t(tile_columns * rows_shown));
+  lv_obj_update_layout(files_cont);
   tile_width = (lv_obj_get_content_width(file_grid) - (tile_columns - 1) * gap()) / tile_columns;
   tile_height = std::max(scale_r(96), (lv_obj_get_content_height(file_grid) - (rows_shown - 1) * gap()) / rows_shown);
   // Small galleries retain their existing widgets. Large libraries use only
@@ -526,7 +732,7 @@ void PrintPanel::show_files(int scroll_y) {
     lv_obj_set_pos(scroll_extent, 0, rows * (tile_height + gap()) - gap() - 1);
   } else if (entries.empty()) {
     auto *label = lv_label_create(file_grid);
-    lv_label_set_text(label, "No G-code files");
+    lv_label_set_text(label, filter.empty() ? "No G-code files" : "No files found");
   }
   lv_obj_update_layout(file_grid);
   lv_obj_scroll_to_y(file_grid, scroll_y, LV_ANIM_OFF);
@@ -561,6 +767,16 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_obj_set_style_text_font(preview, scale_font(28), 0);
   lv_obj_set_style_text_color(preview, col(TEXT_DIM), 0);
   lv_obj_center(preview);
+  auto *mark = lv_label_create(preview_box);
+  const int mark_size = scale_r(16);
+  const auto *mark_font = scale_font(10);
+  lv_obj_set_size(mark, mark_size, mark_size);
+  lv_obj_set_style_text_font(mark, mark_font, 0);
+  lv_obj_set_style_text_align(mark, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_pad_top(mark, (mark_size - lv_font_get_line_height(mark_font)) / 2, 0);
+  lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
+  lv_obj_align(mark, LV_ALIGN_TOP_RIGHT, -scale_r(4), scale_r(4));
   auto *name = lv_label_create(tile);
   lv_obj_set_width(name, LV_PCT(100));
   lv_obj_set_style_text_font(name, scale_font(12), 0);
@@ -590,6 +806,7 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_label_set_text(weight, "");
   FileTile result{"", tile, preview, material, time, weight};
   result.name = name;
+  result.mark = mark;
   return result;
 }
 
@@ -638,6 +855,15 @@ void PrintPanel::update_tile(FileTile &tile, const PrintFile &file) {
   tile.loading = !file.contains_metadata();
   if (!tile.loading) {
     stop_tile_spinner(tile);
+  }
+  if (file.metadata.contains("last_print")) {
+    const auto look = print_result(file.metadata["last_print"]["status"]);
+    (lv_label_set_text)(tile.mark, look.symbol);
+    lv_obj_set_style_bg_color(tile.mark, col(look.colour), 0);
+    lv_obj_set_style_text_color(tile.mark, text_on(col(look.colour)), 0);
+    lv_obj_clear_flag(tile.mark, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(tile.mark, LV_OBJ_FLAG_HIDDEN);
   }
   if (!file.contains_metadata()) {
     lv_label_set_text(tile.material, tile.filename_material.empty() ? "Loading..." : tile.filename_material.c_str());
@@ -752,6 +978,7 @@ void PrintPanel::show_file_detail(PrintFile *file) {
   detail_requested = false;
   if (file->contains_metadata()) {
     file_panel.refresh_view(file->metadata, file->full_path, file->thumbnail_path);
+    show_last_print(*file);
   }
   for (auto &tile : tiles) {
     if (tile.path == file->full_path) {
@@ -845,6 +1072,10 @@ void PrintPanel::handle_metadata(const std::string &path, uint64_t generation, i
       file->metadata = data;
       file->thumbnail_path = thumbnail;
       invalidate_thumbnail(*file);
+      const auto job = data["result"].find("job_id");  // null until it is printed
+      if (job != data["result"].end() && job->is_string()) {
+        load_last_print(path, *job);
+      }
     }
     for (auto &tile : tiles) {
       if (tile.path != path || file == NULL) {
@@ -875,15 +1106,56 @@ void PrintPanel::handle_metadata(const std::string &path, uint64_t generation, i
   load_visible_metadata();
 }
 
+void PrintPanel::load_last_print(const std::string &path, const std::string &job_id) {
+  const uint64_t generation = refresh_generation;
+  ws.send_jsonrpc("server.history.get_job", {{"uid", job_id}}, [this, path, generation](json &data) {
+    const auto job = data.value("/result/job"_json_pointer, json::object());
+    const auto status = job.find("status");
+    if (status == job.end() || *status == "in_progress") {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(lv_lock);
+    auto *file = find_file(path);
+    if (generation != refresh_generation || file == NULL || !file->contains_metadata()) {
+      return;
+    }
+    const auto end = job.find("end_time");
+    file->metadata["last_print"] = {{"status", *status}, {"time", end != job.end() ? *end : json()}};
+    for (auto &tile : tiles) {
+      if (tile.path == path) {
+        update_tile(tile, *file);
+        break;
+      }
+    }
+    if (cur_file == file) {
+      show_last_print(*file);
+    }
+  });
+}
+
+void PrintPanel::show_last_print(const PrintFile &file) {
+  if (!file.metadata.contains("last_print")) {
+    return;
+  }
+  const auto &last = file.metadata["last_print"];
+  const auto look = print_result(last["status"]);
+  char date[24] = "";
+  if (last["time"].is_number()) {  // unknown when the power went
+    const std::time_t time = last["time"].get<double>();
+    std::strftime(date, sizeof date, "%Y-%m-%d", std::localtime(&time));
+  }
+  file_panel.show_note(recolor(look.colour) + look.symbol + "#  " + fmt::format(I18n::tr(look.text), date));
+}
+
 void PrintPanel::confirm_delete() {
   if (cur_file == NULL || refreshing_files) {
     return;
   }
   pending_delete_path = cur_file->full_path;
-  static const char *buttons[] = {"OK", "Cancel", ""};
+  static const char *buttons[] = {"Cancel", "Delete", ""};
   SimpleDialogOptions options;
   options.buttons = buttons;
-  options.highlighted_button_idx = 0;
+  options.highlighted_button_idx = 1;
   options.result_cb = _delete_file;
   options.user_data = this;
   delete_dialog = create_configurable_dialog(lv_layer_top(), "Delete file",
@@ -893,7 +1165,7 @@ void PrintPanel::confirm_delete() {
 void PrintPanel::delete_file(uint32_t index) {
   const std::string path = pending_delete_path;
   pending_delete_path.clear();
-  if (index != 0 || path.empty()) {
+  if (index != 1 || path.empty()) {
     return;
   }
   ws.send_jsonrpc("server.files.delete_file", {{"path", "gcodes/" + path}}, [this](json &data) {

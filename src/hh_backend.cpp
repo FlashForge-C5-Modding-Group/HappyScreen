@@ -109,7 +109,7 @@ bool HhBackend::detect() {
 // Pure predicate: this runs on the websocket thread before the UI lock is
 // taken, so it must not touch any member the UI thread can reach.
 bool HhBackend::owns_update(json &j) {
-  auto &status = j["/params/0"_json_pointer];
+  const json &status = changed_status(j);
   return status.is_object() && status.contains("mmu");
 }
 
@@ -119,6 +119,7 @@ void HhBackend::refresh() {
 
   slots.clear();
   loaded_slot = -1;
+  moving_slot = -1;
   activity = MmuActivity::Idle;
   message = "";
   message_error = false;
@@ -153,7 +154,8 @@ void HhBackend::refresh() {
   const int cur_tool = int_at(mmu, "tool", -1);
   // HH reports the destination in `gate` once a toolchange starts, so ignore
   // it while one is in flight or the panel shows the incoming spool as loaded
-  const bool changing = int_at(mmu, "next_tool", -1) >= 0;
+  const int next_tool = int_at(mmu, "next_tool", -1);
+  const bool changing = next_tool >= 0;
   const bool tool_loaded = str_at(mmu, "filament") == "Loaded";
   filament_loaded = tool_loaded;
   const std::string action = str_at(mmu, "action");
@@ -275,6 +277,15 @@ void HhBackend::refresh() {
   }
   bypass = cur_tool == -2; // TOOL_GATE_BYPASS
   activity = hh_activity(action, changing, error);
+  int moving = -1;
+  if (activity == MmuActivity::Swapping) {
+    moving = next_tool < num_tools && ttg[next_tool].is_number() ? ttg[next_tool].template get<int>() : -1;
+  } else if (activity == MmuActivity::Loading || activity == MmuActivity::Unloading) {
+    moving = cur_gate;
+  }
+  if (valid(moving)) {
+    moving_slot = moving;
+  }
 
   // Refresh spoolman weights whenever the set of assigned spool ids changes.
   // That covers every way the map itself can move, so the only reason to ask

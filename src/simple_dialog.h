@@ -51,7 +51,6 @@ static inline void simple_dialog_btnm_draw_part_cb(lv_event_t *e) {
 
     dsc->rect_dsc->bg_color = Theme::col(Theme::DANGER);
     dsc->rect_dsc->bg_grad.dir = LV_GRAD_DIR_NONE;  // the key's own fill is the accent
-    dsc->rect_dsc->bg_opa = LV_OPA_COVER;
     dsc->label_dsc->color = Theme::text_on(Theme::col(Theme::DANGER));
 }
 
@@ -241,6 +240,8 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
     // any amount of text.
     lv_obj_set_size(mbox, box_w, LV_SIZE_CONTENT);
     lv_obj_set_style_text_font(mbox, body_font, LV_STATE_DEFAULT);
+    // only the box: fading the dimmed page too would redraw the whole screen
+    lv_obj_fade_in(mbox, 120, 0);
 
     return mbox;
 }

@@ -261,3 +261,39 @@ std::string colourize_console(const std::string &text,
   }
   return out;
 }
+
+std::string wrap_console(const std::string &text, size_t columns) {
+  std::string out;
+  std::string colour;  // the command that is open, "#rrggbb "
+  size_t column = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\n') {
+      out += '\n';
+      column = 0;
+      continue;
+    }
+    const bool literal = colour.empty() && text.compare(i, 2, "##") == 0;
+    if (text[i] == '#' && !literal) {
+      if (colour.empty()) {
+        colour = text.substr(i, 8);
+        out += colour;
+        i += colour.size() - 1;
+      } else {
+        colour.clear();
+        out += '#';
+      }
+      continue;
+    }
+    const bool starts = (text[i] & 0xC0) != 0x80;  // a letter, not the rest of one
+    if (starts && column == columns) {
+      out += colour.empty() ? "\n" : "#\n" + colour;
+      column = 0;
+    }
+    column += starts;
+    out += text[i];
+    if (literal) {
+      out += text[++i];
+    }
+  }
+  return out;
+}

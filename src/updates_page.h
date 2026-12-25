@@ -27,10 +27,15 @@ class UpdatesPage {
   // does not have: there it is warned about first.
   bool small_memory;
 
+  // what an update brings, a line each: the subjects of its commits, or the
+  // packages of the system
+  static std::string changes_of(const json &info);
+
  private:
   struct Entry {
     std::string name;  // Moonraker's
     std::string detail;
+    std::string changes;
     bool available;
     bool broken;
   };
@@ -40,7 +45,9 @@ class UpdatesPage {
   void render();
   void show_message(const std::string &text);
   void check_next();
-  void ask(size_t index);
+  void show_changes(size_t index);
+  void close_changes();
+  void ask(const std::string &name);
   void update();
   void handle_progress(json &j);
 
@@ -55,6 +62,7 @@ class UpdatesPage {
   std::string updating;  // stays over close()
   std::string error;     // of the last check or update
   lv_obj_t *summary = nullptr;
+  lv_obj_t *sheet = nullptr;    // the changes of the chosen one
   lv_obj_t *progress = nullptr;  // the line under the one that is updating
 };
 

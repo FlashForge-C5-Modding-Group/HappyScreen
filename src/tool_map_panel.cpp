@@ -17,7 +17,7 @@ void ToolMapPanel::open(MmuBackend *b, const std::vector<MmuFileTool> &t,
   tools = t;
   print = p;
   title = filename;
-  suggest();
+  want = suggested();
   box = create_popout(&overlay, &ToolMapPanel::on_action, this);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -49,6 +49,7 @@ void ToolMapPanel::build() {
   lv_obj_clean(box);
   rows.clear();
   drawn = slots_shown();
+  best = suggested();
   columns.clear();
   for (size_t i = 0; i < backend->slots.size(); i++) {
     if (mmu_has_filament(backend->slots[i])) {
@@ -184,15 +185,15 @@ void ToolMapPanel::build() {
 }
 
 // the closest filament for every tool the printer lets us map
-void ToolMapPanel::suggest() {
-  want = mmu_suggest_slots(backend->slots, tools, backend->can_share_slot());
+std::vector<int> ToolMapPanel::suggested() const {
+  std::vector<int> want = mmu_suggest_slots(backend->slots, tools, backend->can_share_slot());
   for (size_t t = 0; t < tools.size(); t++) {
     if (!backend->can_map_tool(tools[t].tool)) {
       want[t] = mmu_slot_for_tool(backend->slots, tools[t].tool);
     }
   }
   if (!can_share()) {
-    return;
+    return want;
   }
   // more colours than spools: those left over take the closest one there is
   for (size_t t = 0; t < tools.size(); t++) {
@@ -210,6 +211,7 @@ void ToolMapPanel::suggest() {
       }
     }
   }
+  return want;
 }
 
 // a slot already picked for another row: shared where the vendor allows it,
@@ -236,6 +238,7 @@ void ToolMapPanel::update() {
   }
   const std::vector<MmuSlot> &slots = backend->slots;
   bool blocked = false;
+  bool doubtful = false;
   for (size_t t = 0; t < tools.size(); t++) {
     const MmuFileTool &tool = tools[t];
     const MmuSlot *slot = want[t] >= 0 && (size_t)want[t] < slots.size() ? &slots[want[t]] : NULL;
@@ -256,6 +259,7 @@ void ToolMapPanel::update() {
     } else if (mmu_colour_distance(tool.colour, slot->colour) > MMU_COLOUR_MISMATCH) {
       problem = "Different colour";
     }
+    doubtful = doubtful || problem != nullptr;
     Row &row = rows[t];
     set_label_if_changed(row.note, problem != nullptr ? problem : fmt::format("{:.1f} g", tool.grams).c_str());
     lv_obj_set_style_text_color(row.note, col(missing ? DANGER : problem != nullptr ? WARNING : TEXT_DIM), 0);
@@ -264,7 +268,10 @@ void ToolMapPanel::update() {
       lv_obj_set_style_bg_opa(row.cells[c], columns[c] == want[t] ? LV_OPA_COVER : LV_OPA_40, 0);
     }
   }
-  set_action_btn(print_btn, !blocked, col(SUCCESS));
+  // lit only while it would change something
+  set_action_btn(auto_btn, want != best, theme_primary());
+  set_btn_label(print_btn, doubtful && !blocked ? "Print anyway" : "Print");
+  set_action_btn(print_btn, !blocked, col(doubtful ? WARNING : SUCCESS));
 }
 
 void ToolMapPanel::on_cell(lv_event_t *e) {
@@ -286,7 +293,7 @@ void ToolMapPanel::on_action(lv_event_t *e) {
     return;
   }
   if (target == self->auto_btn) {
-    self->suggest();
+    self->want = self->best;
     self->update();
     return;
   }

@@ -20,11 +20,13 @@ struct HomeWidget {
   const lv_img_dsc_t *icon;
   int min_cols = 1;
   int min_rows = 1;
+  lv_obj_t *cover = nullptr;  // over it in the editor
 };
 
 // The home screen's pages, swiped sideways, and the editor for them: hold a
-// widget to start, tap its cross to take it off, tap two to swap them, drag its
-// corner to resize it, tap a free place to fill it or move the chosen one there.
+// widget to start, tap its cross to take it off, hold and drag it to another
+// place, tap two to swap them, drag its corner to resize it, tap a free place to
+// fill it or move the chosen one there.
 class HomePages {
  public:
   // an upright screen has an arrangement of its own, kept apart from the wide one
@@ -49,6 +51,7 @@ class HomePages {
   int current() const { return current_; }
   float position() const;  // the same, and on the way between two of them
   void show(int page);
+  void slide_to(int page);  // the same in a short slide
   void show(const std::string &id);
   bool has(const std::string &id) const { return layout->contains(id); }
   // deletes the page on screen
@@ -65,9 +68,15 @@ class HomePages {
   void build_page(lv_obj_t *page, size_t index);
   void open_picker(size_t page, HomeLayout::Cell cell);
   void close_picker();
-  const HomeWidget *widget(const std::string &id) const;
+  HomeWidget *widget(const std::string &id);
   bool available(const std::string &id) const;
   void drag_corner(lv_obj_t *cover);
+  void lift(lv_obj_t *cover);
+  void drag_lifted(lv_obj_t *cover);
+  void drop_lifted();
+  int page_x(int page) const;  // how far the pager is scrolled there
+  HomeLayout::Cell cell_at_finger(lv_obj_t *page) const;
+  void place_dragged(const HomeLayout::Item &item, bool allowed);
   lv_obj_t *place_editor(lv_obj_t *page, int col, int row, int cols, int rows);
 
   lv_obj_t *pager;
@@ -79,7 +88,9 @@ class HomePages {
   bool editing_ = false;
   int current_ = 0;
   std::string selected;
-  HomeLayout::Cell dragged{0, 0};  // the size under the finger on a corner
+  HomeLayout::Cell dragged{0, 0};  // the size under the finger on a corner, or where the lifted one is held
+  std::string lifted;              // held and dragged to another place
+  HomeLayout::Cell grip{0, 0};     // the cell of it that is held
   lv_obj_t *picker = nullptr;
   size_t picker_page = 0;
   HomeLayout::Cell picker_cell{0, 0};

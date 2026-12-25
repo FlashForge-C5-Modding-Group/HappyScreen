@@ -4,6 +4,10 @@
 #include "lvgl/lvgl.h"
 #include <string>
 
+// a box for a print's preview, its only child, which keeps filling it
+lv_obj_t *create_preview_box(lv_obj_t *parent);
+void fit_preview(lv_obj_t *box);
+
 class MiniPrintStatus {
  public:
   MiniPrintStatus(lv_obj_t *parent,
@@ -20,7 +24,8 @@ class MiniPrintStatus {
 
   void update_name(const std::string &name);
   void update_eta(std::string &eta_str);
-  void update_finish(const std::string &text);  // "Done at 14:35", "" for none
+  // after the state: "Done at 14:35", or why it is paused; "" for nothing
+  void update_note(const std::string &text);
   void update_status(std::string &status_str);
   void update_progress(int p);
   void update_img(const std::string &img_path, size_t twidth);
@@ -43,7 +48,7 @@ class MiniPrintStatus {
   lv_obj_t *progress_bar;
   std::string status;
   std::string eta;
-  std::string finish;
+  std::string note;
 };
 
 #endif //__MINI_PRINT_STATUS__

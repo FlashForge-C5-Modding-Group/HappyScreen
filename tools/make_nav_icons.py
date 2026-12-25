@@ -6,7 +6,8 @@
 Requires rsvg-convert and ImageMagick. The white SVG masks live in
 assets/material_svg/nav_*.svg. The Material Design icons are extracted from
 assets/materialdesignicons-webfont.ttf; Spoolman uses its own logo.
-The generated LVGL true-colour images support zooming, unlike alpha-only images.
+Only the alpha is written, as in all of assets/material: src/fast_draw.c draws
+such an icon at any zoom, in the colour its style gives it.
 """
 from pathlib import Path
 import shutil
@@ -38,21 +39,12 @@ def image_source(name, size, alpha):
         "",
         f"static const LV_ATTRIBUTE_MEM_ALIGN LV_ATTRIBUTE_LARGE_CONST uint8_t {name}_map[] = {{",
     ]
-    for condition, color_bytes in [
-        ("LV_COLOR_DEPTH == 1 || LV_COLOR_DEPTH == 8", 1),
-        ("LV_COLOR_DEPTH == 16", 2),
-        ("LV_COLOR_DEPTH == 32", 3),
-    ]:
-        out.append(f"#if {condition}")
-        # White is all bits set at every colour depth, including swapped RGB565.
-        pixels = b"".join(b"\xff" * color_bytes + bytes([a]) for a in alpha)
-        for start in range(0, len(pixels), 64):
-            out.append("  " + ", ".join(f"0x{v:02x}" for v in pixels[start:start + 64]) + ",")
-        out.append("#endif")
+    for start in range(0, len(alpha), size):
+        out.append("  " + ", ".join(f"0x{v:02x}" for v in alpha[start:start + size]) + ",")
     out.extend([
         "};", "",
         f"const lv_img_dsc_t {name} = {{",
-        "  .header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA,",
+        "  .header.cf = LV_IMG_CF_ALPHA_8BIT,",
         "  .header.always_zero = 0,",
         "  .header.reserved = 0,",
         f"  .header.w = {size},",

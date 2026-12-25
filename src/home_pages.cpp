@@ -43,6 +43,12 @@ HomePages::HomePages(lv_obj_t *parent)
       self->moved();
     }
   }, LV_EVENT_SCROLL, this);
+  // LVGL takes up to 400 ms to slide to a page
+  lv_obj_add_event_cb(pager, [](lv_event_t *e) {
+    if (auto *slide = static_cast<lv_anim_t *>(lv_event_get_param(e))) {
+      slide->time = std::min<int32_t>(slide->time, 250);
+    }
+  }, LV_EVENT_SCROLL_BEGIN, nullptr);
 }
 
 HomePages::~HomePages() {
@@ -79,7 +85,7 @@ void HomePages::load(const std::string &text) {
   rebuild();
 }
 
-const HomeWidget *HomePages::widget(const std::string &id) const {
+HomeWidget *HomePages::widget(const std::string &id) {
   const auto it = std::find_if(widgets.begin(), widgets.end(), [&](const HomeWidget &w) { return id == w.id; });
   return it == widgets.end() ? nullptr : &*it;
 }
@@ -107,15 +113,23 @@ int HomePages::page_count() const {
   return pages + (editing_ && pages < HomeLayout::MAX_PAGES ? 1 : 0);  // the one that adds a page
 }
 
+int HomePages::page_x(int page) const {
+  return page * (lv_obj_get_width(pager) + lv_obj_get_style_pad_column(pager, 0));
+}
+
 float HomePages::position() const {
-  const int step = lv_obj_get_width(pager) + lv_obj_get_style_pad_column(pager, 0);
-  return lv_obj_get_width(pager) > 0 ? static_cast<float>(lv_obj_get_scroll_x(pager)) / step : current_;
+  return lv_obj_get_width(pager) > 0 ? static_cast<float>(lv_obj_get_scroll_x(pager)) / page_x(1) : current_;
+}
+
+// Scrolling brings current_ up to date.
+void HomePages::slide_to(int page) {
+  lv_obj_scroll_to_x(pager, page_x(page), LV_ANIM_ON);
 }
 
 void HomePages::show(int page) {
   page = std::clamp(page, 0, std::max(0, page_count() - 1));
   lv_obj_update_layout(pager);
-  lv_obj_scroll_to_x(pager, page * (lv_obj_get_width(pager) + lv_obj_get_style_pad_column(pager, 0)), LV_ANIM_OFF);
+  lv_obj_scroll_to_x(pager, page_x(page), LV_ANIM_OFF);
   current_ = page;
   if (page_changed) {
     page_changed();
@@ -161,6 +175,8 @@ void HomePages::remove_current() {
 
 void HomePages::rebuild() {
   const int page_shown = current_;  // emptying the pager scrolls it back
+  lifted.clear();
+  lv_obj_add_flag(pager, LV_OBJ_FLAG_SCROLLABLE);
   for (const auto &w : widgets) {
     lv_obj_set_parent(w.obj, shelf_);
   }
@@ -200,8 +216,67 @@ lv_obj_t *HomePages::place_editor(lv_obj_t *page, int col, int row, int cols, in
   return cover;
 }
 
-// The cover follows the finger a cell at a time, red where the page has no
-// room for that size.
+static void place(const HomeWidget &w, const HomeLayout::Item &item) {
+  for (auto *part : {w.obj, w.cover}) {
+    lv_obj_set_grid_cell(part, LV_GRID_ALIGN_STRETCH, item.col, item.cols, LV_GRID_ALIGN_STRETCH, item.row, item.rows);
+  }
+}
+
+// The widget and its cover follow the finger a cell at a time, red where it
+// cannot stay.
+void HomePages::place_dragged(const HomeLayout::Item &item, bool allowed) {
+  const auto *w = widget(item.id);
+  place(*w, item);
+  lv_obj_move_foreground(w->obj);
+  lv_obj_move_foreground(w->cover);
+  lv_obj_set_style_border_color(w->cover, allowed ? theme_primary() : col(DANGER), 0);
+}
+
+HomeLayout::Cell HomePages::cell_at_finger(lv_obj_t *page) const {
+  lv_point_t finger;
+  lv_indev_get_point(lv_indev_get_act(), &finger);
+  return {std::clamp((finger.x - page->coords.x1) * layout->cols() / lv_obj_get_width(page), 0, layout->cols() - 1),
+          std::clamp((finger.y - page->coords.y1) * layout->rows() / lv_obj_get_height(page), 0, layout->rows() - 1)};
+}
+
+void HomePages::lift(lv_obj_t *cover) {
+  lifted = static_cast<const char *>(lv_obj_get_user_data(cover));
+  const auto *item = layout->item(lifted);
+  const auto finger = cell_at_finger(lv_obj_get_parent(cover));
+  dragged = {item->col, item->row};
+  grip = {finger.col - item->col, finger.row - item->row};
+  lv_obj_clear_flag(pager, LV_OBJ_FLAG_SCROLLABLE);  // the finger moves the widget now, not the page
+  lv_obj_set_style_bg_opa(cover, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(cover, scale_r(3), 0);
+  place_dragged(*item, true);
+}
+
+void HomePages::drag_lifted(lv_obj_t *cover) {
+  const auto *item = layout->item(lifted);
+  const auto finger = cell_at_finger(lv_obj_get_parent(cover));
+  const HomeLayout::Cell wanted = {std::clamp(finger.col - grip.col, 0, layout->cols() - item->cols),
+                                   std::clamp(finger.row - grip.row, 0, layout->rows() - item->rows)};
+  if (wanted.col == dragged.col && wanted.row == dragged.row) {
+    return;
+  }
+  dragged = wanted;
+  HomeLayout trial = *layout;
+  const bool allowed = trial.drag(lifted, current_, wanted, {wanted.col + grip.col, wanted.row + grip.row});
+  // everything where letting go would put it
+  for (const auto &other : trial.pages()[current_]) {
+    place(*widget(other.id), other);
+  }
+  place_dragged(allowed ? *trial.item(lifted) : HomeLayout::Item{lifted, wanted.col, wanted.row, item->cols, item->rows},
+                allowed);
+}
+
+void HomePages::drop_lifted() {
+  layout->drag(lifted, current_, dragged, {dragged.col + grip.col, dragged.row + grip.row});
+  lifted.clear();
+  selected.clear();
+  lv_async_call([](void *p) { static_cast<HomePages *>(p)->rebuild(); }, this);
+}
+
 void HomePages::drag_corner(lv_obj_t *cover) {
   lv_point_t finger;
   lv_indev_get_point(lv_indev_get_act(), &finger);
@@ -219,9 +294,7 @@ void HomePages::drag_corner(lv_obj_t *cover) {
     return;
   }
   dragged = wanted;
-  lv_obj_set_grid_cell(cover, LV_GRID_ALIGN_STRETCH, col, wanted.col, LV_GRID_ALIGN_STRETCH, row, wanted.row);
-  lv_obj_move_foreground(cover);
-  lv_obj_set_style_border_color(cover, layout->can_resize(id, wanted.col, wanted.row) ? theme_primary() : Theme::col(DANGER), 0);
+  place_dragged({id, col, row, wanted.col, wanted.row}, layout->can_resize(id, wanted.col, wanted.row));
 }
 
 void HomePages::build_page(lv_obj_t *page, size_t index) {
@@ -239,10 +312,11 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
   }
 
   for (const auto &item : items) {
-    const auto *w = widget(item.id);
+    auto *w = widget(item.id);
     auto *cover = place_editor(page, item.col, item.row, item.cols, item.rows);
+    w->cover = cover;
     lv_obj_set_style_bg_color(cover, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(cover, LV_OPA_30, 0);
+    lv_obj_set_style_bg_opa(cover, selected == w->id ? LV_OPA_TRANSP : LV_OPA_30, 0);
     lv_obj_set_style_border_width(cover, scale_r(2), 0);
     lv_obj_set_style_border_color(cover, selected == w->id ? theme_primary() : col(DISABLED), 0);
     lv_obj_set_user_data(cover, const_cast<char *>(w->id));
@@ -258,7 +332,22 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
         self->selected.clear();
       }
       lv_async_call([](void *p) { static_cast<HomePages *>(p)->rebuild(); }, self);
-    }, LV_EVENT_CLICKED, this);
+    }, LV_EVENT_SHORT_CLICKED, this);
+    for (const auto code : {LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) {
+      lv_obj_add_event_cb(cover, [](lv_event_t *e) {
+        auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
+        auto *cover = lv_event_get_current_target(e);
+        if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
+          self->lift(cover);
+        } else if (self->lifted.empty()) {
+          return;  // a tap, or a swipe to another page
+        } else if (lv_event_get_code(e) == LV_EVENT_PRESSING) {
+          self->drag_lifted(cover);
+        } else {
+          self->drop_lifted();
+        }
+      }, code, this);
+    }
 
     auto *remove = create_text_btn(cover, LV_SYMBOL_CLOSE, [](lv_event_t *e) {
       auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
@@ -303,12 +392,14 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
 
   for (const auto &cell : layout->free_cells(index)) {
     auto *place = place_editor(page, cell.col, cell.row, 1, 1);
-    lv_obj_set_style_border_width(place, scale_r(1), 0);
-    lv_obj_set_style_border_color(place, col(BORDER_DIM), 0);
+    // the places the chosen one can go to light up
+    const bool takes = !selected.empty() && HomeLayout(*layout).move(selected, index, cell);
+    lv_obj_set_style_border_width(place, scale_r(takes ? 2 : 1), 0);
+    lv_obj_set_style_border_color(place, takes ? theme_primary() : col(BORDER_DIM), 0);
     auto *plus = lv_label_create(place);
     lv_label_set_text(plus, LV_SYMBOL_PLUS);
     lv_obj_set_style_text_font(plus, scale_font(18), 0);
-    lv_obj_set_style_text_color(plus, col(TEXT_DIM), 0);
+    lv_obj_set_style_text_color(plus, takes ? theme_primary() : col(TEXT_DIM), 0);
     lv_obj_center(plus);
     const uintptr_t where = (index * layout->rows() + cell.row) * layout->cols() + cell.col;
     lv_obj_set_user_data(place, reinterpret_cast<void *>(where));

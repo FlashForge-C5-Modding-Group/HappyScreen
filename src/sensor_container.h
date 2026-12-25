@@ -2,10 +2,15 @@
 #define __SENSOR_CONTAINER_H__
 
 #include "websocket_client.h"
+#include "heat_eta.h"
 #include "numpad.h"
 #include "lvgl/lvgl.h"
 
 #include <ctime>
+#include <string>
+
+// "~2 min", "" while there is nothing to say
+std::string heat_eta_text(const HeatEta &eta);
 
 class SensorContainer {
  public:
@@ -29,7 +34,9 @@ class SensorContainer {
   int get_target() const { return target; }
   lv_chart_series_t *get_series() const { return series; }
   // home screen card: the name over a large reading, warm while it is heating
-  void card();
+  // and while it is off but still hot; upright ones say so under the name, the
+  // others beside the reading
+  void card(bool upright = false);
   void set_enabled(bool enabled);
   void update_target(int new_target);
   void update_value(int new_value);
@@ -44,6 +51,7 @@ class SensorContainer {
   };
 
  private:
+  std::vector<std::pair<std::string, int>> pad_presets(double max_temp) const;
   KWebSocketClient &ws;
   lv_obj_t *sensor_cont;
   lv_obj_t *mark;
@@ -55,6 +63,11 @@ class SensorContainer {
   lv_obj_t *target_label;
   int target;
   bool is_card = false;
+  bool cooling = false;
+  void show_cooling();
+  lv_obj_t *time_left_label = nullptr;  // on a card, at the right, while it heats
+  HeatEta eta;
+  void show_time_left();
   // what lights up while the numpad is open for this sensor
   lv_obj_t *highlight() const { return is_card ? sensor_cont : target_label; }
   Numpad &numpad;

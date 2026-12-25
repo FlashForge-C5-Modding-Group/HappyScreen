@@ -5,6 +5,7 @@
 #include "lvgl/lvgl.h"
 
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -28,6 +29,7 @@ class DryerPanel {
     int target = 0;       // 0 when it does not say
     int humidity = -1;    // -1 without a sensor
     int minutes_left = 0;
+    int percent = -1;     // of the drying done, -1 when it is not known how long it takes
     int hottest = 85;
     struct Spool {
       std::string material;
@@ -69,6 +71,10 @@ class DryerPanel {
     lv_obj_t *temperature;
     lv_obj_t *humidity;
     lv_obj_t *button;
+    lv_obj_t *progress;  // the row of the two below, only while it dries
+    lv_obj_t *bar;
+    lv_obj_t *finish;
+    int64_t finish_at;
   };
 
   void read();
@@ -76,11 +82,16 @@ class DryerPanel {
   void build();
   void refresh();
   void add_card(size_t index);
+  void show_progress(Card &card, const Box &box);
   void press(size_t index);
   void stop(const Box &box);
   void open_sheet(const Box &box);
   void close_sheet();
   void warn(const std::string &material, int limit);
+  // what is in the box, as far as that is known
+  const std::vector<Box::Spool> &inside(const Box &box) const;
+  // the one of them that can take the least heat, nullptr when none is known
+  const Box::Spool *most_delicate(const Box &box) const;
   void show_numbers();
   Box both() const;
   std::vector<Box> &shown() { return page == Page::Vds ? chambers : aces; }
@@ -92,6 +103,9 @@ class DryerPanel {
   std::set<std::string> ace_seconds;  // count their time left in seconds
   std::set<std::string> answered;     // by Klipper's name for the object
   std::vector<bool> kept_dry;     // chambers told to stay dry since the start
+  // The VDS only says what is left: the longest that was since it began, 0
+  // while idle. None for a chamber that was already drying at the first look.
+  std::map<std::string, int> whole;
 
   Page page = Page::Filament;
   std::vector<Page> pages;  // as they are on the strip

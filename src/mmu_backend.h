@@ -175,6 +175,7 @@ class MmuBackend {
   std::vector<MmuSlot> slots;
   int loaded_slot = -1;     // slot currently loaded to the tool
   MmuActivity activity = MmuActivity::Idle;
+  int moving_slot = -1;     // slot being loaded, unloaded or changed to, -1 = none or not known
   std::string message;      // banner text ("" = none)
   bool message_error = false; // banner is a failure, not information
   bool error = false;       // unit stopped; tapping the banner resets it

@@ -2,6 +2,7 @@
 #include "guppyscreen.h"
 #include "i18n_hooks.h"
 #include "theme.h"
+#include "updates_page.h"
 #include "utils.h"
 #include "wifi_panel.h"
 
@@ -290,20 +291,70 @@ static void test_connecting(std::mutex &lock) {
   // forgetting the bin's network and the card's
   tap(lv_obj_get_child(row_of("Office"), 2));
   assert(visible(lv_layer_top(), "Delete Office?"));
-  panel.remove_network(1);
-  assert(!sent("REMOVE_NETWORK 1"));
   panel.remove_network(0);
+  assert(!sent("REMOVE_NETWORK 1"));
+  panel.remove_network(1);
   assert(sent("REMOVE_NETWORK 1"));
   close_dialog();
   assert(text_of(row_of("Office"), 1).empty());
   tap(lv_obj_get_parent(visible(lv_scr_act(), "Forget")));
-  panel.remove_network(0);
+  panel.remove_network(1);
   assert(sent("REMOVE_NETWORK 7") && visible(lv_scr_act(), "Not connected") && row_of("Cafe"));
   close_dialog();
   interface_ips.clear();
   results = normal_results;
   saved_networks = networks_header;
 }
+
+// a saved network whose password was changed, and a letter mistyped on the way
+static void test_wrong_password(std::mutex &lock) {
+  const char *wrong_key = "<3>CTRL-EVENT-SSID-TEMP-DISABLED id=1 ssid=\"Office\" auth_failures=1 duration=10 reason=WRONG_KEY";
+  results = "bssid / frequency / signal level / flags / ssid\n"
+      "00:11:22:33:44:01\t2412\t-60\t[WPA2-PSK-CCMP][ESS]\tHome\n"
+      "00:11:22:33:44:04\t2412\t-85\t[WPA2-PSK-CCMP][ESS]\tOffice\n";
+  saved_networks = networks_header + "0\tHome\tany\t[CURRENT]\n1\tOffice\tany\t\n";
+  interface_ips = {{"wlan0", "192.168.1.40"}};
+  {
+    WifiPanel panel(lock);
+    panel.foreground();
+    event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
+    tap(row_of("Office"));
+    event(panel, wrong_key);
+    assert(text_of(row_of("Office"), 1) == "Wrong password");
+    command_history.clear();
+    tap(row_of("Office"));  // asks for the new one instead of trying the old one again
+    assert(visible(lv_layer_top(), "Connect to Office") && !sent("SELECT_NETWORK 1"));
+    auto *input = find_object(lv_layer_top(), &lv_textarea_class);
+    lv_textarea_set_text(input, "newpasswird");
+    panel.submit_password();
+    assert(sent("SELECT_NETWORK 7") && !sent("REMOVE_NETWORK 1"));
+    event(panel, wrong_key);
+    assert(visible(lv_layer_top(), "Incorrect password. Please try again."));
+    assert(std::string(lv_textarea_get_text(input)) == "newpasswird" && !lv_obj_has_state(input, LV_STATE_DISABLED));
+    lv_textarea_set_text(input, "newpassword");
+    panel.submit_password();
+    assert(sent("SET_NETWORK 7 psk \"newpassword\"") && !sent("REMOVE_NETWORK 1"));
+    saved_networks = networks_header + "0\tHome\tany\t\n1\tOffice\tany\t\n7\tOffice\tany\t[CURRENT]\n";
+    event(panel, "<3>CTRL-EVENT-CONNECTED - id=7");
+    // only now the one with the old password goes, and it is the one saved
+    assert(sent("REMOVE_NETWORK 1") && !sent("REMOVE_NETWORK 7") && command_history.back() == "SAVE_CONFIG");
+    assert(!visible(lv_layer_top(), "Connect to Office"));
+  }
+  interface_ips.clear();
+  results = normal_results;
+  saved_networks = networks_header;
+}
+
+#ifndef COSMOS
+static void test_update_changes() {
+  const auto changes = [](const char *info) { return UpdatesPage::changes_of(json::parse(info)); };
+  assert(changes(R"({"configured_type": "git_repo", "commits_behind_count": 5,
+      "commits_behind": [{"subject": "One"}, {"subject": null}, 3, {"subject": "Two"}]})") == "• One\n• Two\nand 3 more");
+  assert(changes(R"({"configured_type": "git_repo", "commits_behind_count": 5})").empty());
+  assert(changes(R"({"configured_type": "system", "package_count": 2, "package_list": ["curl", "nginx"]})") == "• curl\n• nginx");
+  assert(changes(R"({"configured_type": "web"})").empty());
+}
+#endif
 
 static void test_fit_text() {
   auto *box = lv_obj_create(lv_scr_act());
@@ -330,6 +381,13 @@ static void test_fit_text() {
   assert(font() == base && endless == lv_label_get_text(label));  // room again
   lv_obj_set_style_text_font(label, Theme::scale_font(14), 0);
   assert(font() == Theme::scale_font(14));
+  // a new size counts, also when the label had shrunk to that one already
+  lv_label_set_text(label, "Firmware Restart");
+  lv_obj_set_width(label, Theme::scale_w(70));
+  const auto *shrunk = font();
+  Theme::set_fit_font(label, shrunk);
+  lv_obj_set_width(label, Theme::scale_w(300));
+  assert(shrunk != Theme::scale_font(14) && font() == shrunk);
   lv_obj_del(box);
 
   // a button's text fits the button, whichever order they are sized in
@@ -377,7 +435,7 @@ static void test_ssid_names(std::mutex &lock) {
     close_dialog();
     tap(row);
     assert(sent("SELECT_NETWORK 3"));
-    panel.remove_network(0);
+    panel.remove_network(1);
     assert(sent("REMOVE_NETWORK 3"));
   }
   interface_ips.clear();
@@ -614,6 +672,10 @@ int main() {
   test_ethernet_without_wifi(lock);
   test_ssid_names(lock);
   test_connecting(lock);
+  test_wrong_password(lock);
+#ifndef COSMOS
+  test_update_changes();
+#endif
   test_fit_text();
   assert(!find_object(lv_scr_act(), &lv_spinner_class));
   for (auto *timer = lv_timer_get_next(nullptr); timer != nullptr; timer = lv_timer_get_next(timer)) {

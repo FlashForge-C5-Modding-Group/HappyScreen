@@ -71,9 +71,16 @@ json &State::get_data(const json::json_pointer& ptr) {
   return data[ptr];
 }
 
+const json &State::get(std::initializer_list<std::string_view> path) {
+  std::lock_guard<std::mutex> guard(lock);
+  return json_at(data, path);
+}
+
 void State::consume(json &j) {
-  if (j.contains("params") && !j["params"].empty()) {
-    set_data("printer_state", j, "/params/0");
+  const json &patch = changed_status(j);
+  if (!patch.is_null()) {
+    std::lock_guard<std::mutex> guard(lock);
+    data["printer_state"].merge_patch(patch);
   }
 }
 

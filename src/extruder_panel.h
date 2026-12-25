@@ -2,6 +2,7 @@
 #define __EXTRUDER_PANEL_H__
 
 #include "websocket_client.h"
+#include "heat_eta.h"
 #include "notify_consumer.h"
 #include "selector.h"
 #include "numpad.h"
@@ -55,6 +56,7 @@ class ExtruderPanel : public NotifyConsumer {
   lv_obj_t *ring;
   lv_obj_t *temp_label;
   lv_obj_t *target_label;
+  lv_obj_t *material_label;  // what the chosen tool has in it, on its colour
   lv_obj_t *presets;
   lv_obj_t *actions;
   ButtonContainer load_btn;
@@ -65,13 +67,14 @@ class ExtruderPanel : public NotifyConsumer {
   lv_obj_t *move_row;
   lv_obj_t *retract_btn;
   lv_obj_t *extrude_btn;
+  lv_obj_t *heat_btn;  // in place of those two while the nozzle is cold
   std::string active_extruder = "extruder";
   // what can be loaded: a head with its own filament path, or a unit's slot
   struct Tool {
     std::string label;
     std::string extruder;
     int slot;            // -1 for a head
-    std::string colour;  // of its filament, "" unknown
+    int holds;           // the slot that says what filament is in it, -1 unknown
   };
   std::vector<std::string> extruders;
   std::vector<MmuSlot> slots;
@@ -88,15 +91,25 @@ class ExtruderPanel : public NotifyConsumer {
   void build_tools();
   void show_tools();
   int current_tool() const;  // -1 before the first are known
+  const MmuSlot *current_filament() const;  // null when nothing says
   void select_tool(size_t index);
   void select_extruder(const std::string &name);
   void show_heat();
+  void show_material();
+  void show_move();
+  // what to heat to for moving filament: the heat that is on, or what suits the
+  // filament, or the last preset picked here
+  int moving_heat() const;
   void ask_temperature();
   // the head in use's min_temp or max_temp, or unknown
   double temp_limit(const char *key, double unknown) const;
   std::unique_ptr<Numpad> numpad;  // made when it is first asked for
   int shown_temperature = -1;  // what show_heat last drew
   int shown_target = -1;
+  std::string shown_material;
+  std::string shown_heat;  // on heat_btn, "" while it is hidden
+  int melts = 170;         // filament moves from here on
+  HeatEta eta;
   const char *chosen_temp() const;
 };
 

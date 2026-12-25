@@ -303,6 +303,10 @@ void fit_text_event(lv_event_t *e) {
     return;
   }
   auto *label = lv_event_get_target(e);
+  if (code == LV_EVENT_REFRESH && lv_event_get_param(e) != nullptr) {
+    fit->base = static_cast<const lv_font_t *>(lv_event_get_param(e));
+    fit->applied = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+  }
   if (fit->busy || (code != LV_EVENT_REFRESH && code != LV_EVENT_SIZE_CHANGED && code != LV_EVENT_STYLE_CHANGED) ||
       lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) {
     return;
@@ -454,6 +458,10 @@ void close_page(lv_obj_t *page) {
 void fit_text(lv_obj_t *label) {
   lv_obj_add_event_cb(label, fit_text_event, LV_EVENT_ALL, new FitText);
   lv_event_send(label, LV_EVENT_REFRESH, nullptr);
+}
+
+void set_fit_font(lv_obj_t *label, const lv_font_t *font) {
+  lv_event_send(label, LV_EVENT_REFRESH, const_cast<lv_font_t *>(font));
 }
 
 int gap() {

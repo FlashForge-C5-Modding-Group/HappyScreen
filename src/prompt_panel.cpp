@@ -1,4 +1,5 @@
 #include "prompt_panel.h"
+#include "message_log.h"
 #include "notification_banner.h"
 #include "config.h"
 #include "print_status_panel.h"
@@ -113,7 +114,7 @@ PromptPanel::PromptPanel(KWebSocketClient &websocket_client, std::mutex &lock, l
 // Z_ENDSTOP_CALIBRATE and the like) and screws_tilt_adjust
 // (SCREWS_TILT_CALCULATE)
 void PromptPanel::consume(json &j) {
-  auto &status = j["/params/0"_json_pointer];
+  const json &status = changed_status(j);
   if (!status.is_object()) {
     return;
   }
@@ -315,7 +316,7 @@ void PromptPanel::fit_manual_probe(lv_obj_t *table) {
   fit_box();
 }
 
-void PromptPanel::show_screws_tilt(json &st) {
+void PromptPanel::show_screws_tilt(const json &st) {
   if (!Config::get_instance()->get<bool>("/ui/show_screws_tilt", true)) {
     return;
   }
@@ -584,6 +585,7 @@ void PromptPanel::handle_macro_response(json &j) {
     // a klipper error while the prompt is up shows in it, otherwise a button
     // whose command fails only says so in the console
     if (resp.find("!! ", 0) == 0 && prompt_shown) {
+      MessageLog::add(resp.substr(3), true);
       if (error_label == NULL) {
         error_label = lv_label_create(flex);
         lv_obj_set_size(error_label, lv_pct(100), LV_SIZE_CONTENT);

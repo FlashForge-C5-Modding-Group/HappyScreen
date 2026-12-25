@@ -3,6 +3,7 @@
 #ifndef COSMOS
 
 #include "logger.h"
+#include "mmu_panel.h"  // create_popout
 #include "print_panel.h"
 #include "simple_dialog.h"
 #include "theme.h"
@@ -53,6 +54,29 @@ static bool has_small_memory() {
   return sysinfo(&info) == 0 && static_cast<uint64_t>(info.totalram) * info.mem_unit < (384ull << 20);
 }
 
+std::string UpdatesPage::changes_of(const json &info) {
+  static constexpr int MOST = 30;  // Moonraker names no more commits either
+  const bool git = text_at(info, "configured_type") == "git_repo";
+  const auto list = info.find(git ? "commits_behind" : "package_list");
+  if (list == info.end() || !list->is_array()) {
+    return "";
+  }
+  std::string text;
+  int shown = 0;
+  for (const json &item : *list) {
+    const std::string line = item.is_object() ? text_at(item, "subject") : item.is_string() ? item.get<std::string>() : "";
+    if (!line.empty() && shown < MOST) {
+      text += (text.empty() ? "• " : "\n• ") + line;
+      shown++;
+    }
+  }
+  const int all = count_at(info, git ? "commits_behind_count" : "package_count");
+  if (shown > 0 && all > shown) {
+    text += "\n" + fmt::format(I18n::tr("and {} more"), all - shown);
+  }
+  return text;
+}
+
 UpdatesPage::UpdatesPage(KWebSocketClient &c, std::mutex &l, lv_obj_t *p)
   : small_memory(has_small_memory())
   , ws(c)
@@ -81,6 +105,7 @@ void UpdatesPage::close() {
     return;
   }
   is_open = false;
+  close_changes();
   lv_obj_clean(page);
   summary = nullptr;
   progress = nullptr;
@@ -131,7 +156,7 @@ void UpdatesPage::handle_status(json &j) {
     if (!info.is_object()) {
       continue;
     }
-    Entry e{it.key(), "", false, false};
+    Entry e{it.key(), "", "", false, false};
     const std::string version = text_at(info, "version");
     const std::string remote = text_at(info, "remote_version");
     const int packages = count_at(info, "package_count");
@@ -147,6 +172,9 @@ void UpdatesPage::handle_status(json &j) {
       e.detail = std::to_string(packages);
     } else {
       e.detail = version;
+    }
+    if (e.available) {
+      e.changes = changes_of(info);
     }
     entries.push_back(std::move(e));
   }
@@ -216,8 +244,26 @@ void UpdatesPage::render() {
     lv_obj_set_flex_grow(words, 1);
     lv_obj_set_flex_flow(words, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(words, 0, 0);
-    lv_obj_t *title = lv_label_create(words);
+    lv_obj_t *head = create_row(words);
+    lv_obj_clear_flag(head, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(head, 2 * gap(), 0);
+    lv_obj_t *title = lv_label_create(head);
     (lv_label_set_text)(title, title_of(entry.name).c_str());
+    if (!entry.changes.empty()) {
+      lv_obj_t *more = lv_label_create(head);
+      (lv_label_set_text)(more, (std::string(I18n::tr("What's new")) + " " LV_SYMBOL_RIGHT).c_str());
+      lv_obj_set_style_text_color(more, theme_primary(), 0);
+      lv_obj_set_flex_grow(more, 1);
+      fit_text(more);
+      lv_obj_add_style(row, &styles().card_pressed, LV_STATE_PRESSED);
+      lv_obj_set_user_data(row, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+      lv_obj_add_event_cb(row, [](lv_event_t *e) {
+        static_cast<UpdatesPage *>(lv_event_get_user_data(e))->show_changes(
+            reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e))));
+      }, LV_EVENT_CLICKED, this);
+    }
     lv_obj_t *detail = lv_label_create(words);
     lv_obj_add_style(detail, &styles().dim_label, 0);
     lv_obj_set_width(detail, LV_PCT(100));
@@ -232,14 +278,62 @@ void UpdatesPage::render() {
     }
     if (entry.available && !now) {
       lv_obj_t *button = add_button(row, "Update", idle, theme_primary(), [](lv_event_t *e) {
-        const lv_obj_t *target = lv_event_get_current_target(e);
-        static_cast<UpdatesPage *>(lv_event_get_user_data(e))->ask(
-            reinterpret_cast<uintptr_t>(lv_obj_get_user_data(const_cast<lv_obj_t *>(target))));
+        auto *self = static_cast<UpdatesPage *>(lv_event_get_user_data(e));
+        self->ask(self->entries[reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)))].name);
       });
       lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
     }
   }
   refresh_scroll(page);
+}
+
+void UpdatesPage::show_changes(size_t index) {
+  const Entry &entry = entries[index];
+  chosen = entry.name;
+  lv_obj_t *box = create_popout(&sheet, [](lv_event_t *e) {
+    static_cast<UpdatesPage *>(lv_event_get_user_data(e))->close_changes();
+  }, this);
+  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  lv_obj_t *title = lv_label_create(box);
+  (lv_label_set_text)(title, (title_of(chosen) + "  " + entry.detail).c_str());
+  lv_obj_set_width(title, LV_PCT(100));
+  lv_obj_set_style_text_font(title, scale_font(16), 0);
+  fit_text(title);
+
+  lv_obj_t *list = create_row(box);
+  lv_obj_set_size(list, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_max_height(list, popout_max_h() - 2 * touch_h() - 6 * gap(), 0);
+  lv_obj_t *changes = lv_label_create(list);
+  lv_obj_set_width(changes, LV_PCT(100));
+  lv_obj_set_style_text_line_space(changes, gap() / 2, 0);
+  (lv_label_set_text)(changes, entry.changes.c_str());
+
+  lv_obj_t *buttons = create_row(box);
+  lv_obj_set_size(buttons, LV_PCT(100), touch_h());
+  lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
+  lv_obj_t *back = create_text_btn(buttons, "Close", [](lv_event_t *e) {
+    static_cast<UpdatesPage *>(lv_event_get_user_data(e))->close_changes();
+  }, this);
+  lv_obj_t *go = create_text_btn(buttons, "Update", [](lv_event_t *e) {
+    auto *self = static_cast<UpdatesPage *>(lv_event_get_user_data(e));
+    self->close_changes();
+    self->ask(self->chosen);
+  }, this);
+  for (lv_obj_t *button : {back, go}) {
+    lv_obj_set_size(button, 0, LV_PCT(100));
+    lv_obj_set_flex_grow(button, 1);
+  }
+  set_action_btn(go, updating.empty() && to_check.empty() && !PrintPanel::printer_busy(), theme_primary());
+  show_popout(sheet);
+  manage_scroll(list);
+}
+
+void UpdatesPage::close_changes() {
+  if (sheet != nullptr) {
+    lv_obj_del_async(sheet);
+    sheet = nullptr;
+  }
 }
 
 // One at a time, so that neither Moonraker nor the network has it all at once.
@@ -267,11 +361,8 @@ void UpdatesPage::check_next() {
   });
 }
 
-void UpdatesPage::ask(size_t index) {
-  if (index >= entries.size()) {
-    return;
-  }
-  chosen = entries[index].name;
+void UpdatesPage::ask(const std::string &name) {
+  chosen = name;
   static const char *buttons[] = {"Back", "Update", ""};
   SimpleDialogOptions options;
   options.buttons = buttons;

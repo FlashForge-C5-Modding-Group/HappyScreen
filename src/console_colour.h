@@ -20,4 +20,9 @@ std::string colourize_console(const std::string &text,
                               const std::function<std::string(ConsoleLine)> &colour,
                               bool colours = true);
 
+// Break the coloured lines that are longer than COLUMNS characters, closing the
+// colour before the break and opening it again after it: LVGL forgets it where
+// it wraps a line itself, and then shows the rest of the commands as text.
+std::string wrap_console(const std::string &text, size_t columns);
+
 #endif

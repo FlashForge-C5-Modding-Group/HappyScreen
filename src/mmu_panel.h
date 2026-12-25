@@ -226,6 +226,7 @@ class MmuPanel : public NotifyConsumer {
   // local copy of the active backend's state, refreshed before each redraw
   std::vector<MmuSlot> slots;
   int loaded_idx;
+  int moving_idx = -1;  // the slot the activity is about
   MmuActivity activity;
   std::string message;
   std::string dismissed_message; // tapped away locally; cleared when it changes
@@ -236,6 +237,8 @@ class MmuPanel : public NotifyConsumer {
   bool weight_active = false;   // ... or when the backend counts them down
   // percent of the spool left, -1 when no weight is known
   int remaining_pct(const MmuSlot &slot) const;
+  // "Loading ACE 3 into head T0..."
+  std::string activity_line() const;
   // "#12 94%", as far as it is known
   std::string left_text(const MmuSlot &slot) const;
   // material and what is left of it

@@ -1,4 +1,5 @@
 #include "setting_panel.h"
+#include "accent.h"
 #include "background.h"
 #include "print_panel.h"
 #include "screensaver.h"
@@ -38,7 +39,7 @@ static const char *DISPLAY_SLEEP_MAP[] = {"Never", "1 min", "5 min", "10 min", "
 static constexpr struct {
   int32_t seconds;
   const char *text;
-} SCREENSAVER_TIMES[] = {{-1, "Never"}, {30, "30 s"}, {60, "1 min"}, {120, "2 min"}, {300, "5 min"},
+} IDLE_TIMES[] = {{-1, "Never"}, {30, "30 s"}, {60, "1 min"}, {120, "2 min"}, {300, "5 min"},
                          {600, "10 min"}, {900, "15 min"}, {1800, "30 min"}, {3600, "1 h"}};
 
 static int display_sleep_index(int32_t seconds) {
@@ -111,10 +112,71 @@ static void layout_tiles(lv_obj_t *cont, const std::vector<ButtonContainer *> &t
     tiles[i]->use_line();
     auto *tile = tiles[i]->get_container();
     // one size for all of them, which the longest name still fits
-    lv_obj_set_style_text_font(lv_obj_get_child(tile, 1), Theme::scale_font(9), 0);
+    Theme::set_fit_font(lv_obj_get_child(tile, 1), Theme::scale_font(9));
+    lv_obj_set_style_pad_hor(tile, Theme::gap(), 0);
     lv_obj_set_style_pad_column(tile, Theme::gap(), 0);
     lv_obj_set_grid_cell(tile, LV_GRID_ALIGN_STRETCH, i % cols, 1, LV_GRID_ALIGN_STRETCH, i / cols, 1);
   }
+}
+
+// The whole line of a setting works its control, not only the few pixels of it.
+// So a finger is sooner on one by accident: swiping over it is no tap, and
+// neither is the tap that closes a list.
+void take_line(lv_obj_t *control) {
+  lv_obj_set_ext_click_area(control, lv_disp_get_hor_res(NULL));
+  lv_obj_clear_flag(control, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_add_event_cb(control, [](lv_event_t *e) {
+    lv_indev_wait_release(lv_indev_get_act());
+    lv_obj_clear_state(lv_event_get_target(e), LV_STATE_PRESSED);
+  }, LV_EVENT_GESTURE, nullptr);
+  if (!lv_obj_check_type(control, &lv_dropdown_class)) {
+    return;
+  }
+  static lv_obj_t *cover = nullptr;  // only one list is open at a time
+  lv_obj_add_event_cb(control, [](lv_event_t *e) {
+    cover = Theme::create_row(lv_scr_act());
+    lv_obj_set_size(cover, LV_PCT(100), LV_PCT(100));
+    lv_obj_move_foreground(lv_dropdown_get_list(lv_event_get_target(e)));
+  }, LV_EVENT_READY, nullptr);
+  lv_obj_add_event_cb(control, [](lv_event_t *) {
+    if (cover != nullptr) {  // sent for a closed list too
+      lv_indev_wait_release(lv_indev_get_act());  // or the finger is on what is under it next
+      lv_obj_del_async(cover);
+      cover = nullptr;
+    }
+  }, LV_EVENT_CANCEL, nullptr);
+}
+
+lv_obj_t *create_setting_row(lv_obj_t *page, const char *name, const char *detail) {
+  lv_obj_t *row = lv_obj_create(page);
+  lv_obj_add_style(row, &Theme::styles().row_card, 0);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_min_height(row, Theme::touch_h(), 0);
+  lv_obj_set_style_pad_hor(row, 2 * Theme::gap(), 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_t *text = Theme::create_row(row);
+  lv_obj_clear_flag(text, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(text, 0, LV_SIZE_CONTENT);
+  lv_obj_set_flex_grow(text, 1);
+  lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(text, 0, 0);
+  lv_obj_t *label = lv_label_create(text);
+  lv_label_set_text(label, name);
+  lv_obj_set_width(label, LV_PCT(100));
+  if (detail != nullptr) {
+    lv_obj_t *line = lv_label_create(text);
+    lv_label_set_text(line, detail);
+    lv_obj_set_width(line, LV_PCT(100));
+    lv_obj_add_style(line, &Theme::styles().dim_label, 0);
+  }
+  // a line as high as the card at least, for a short setting to be in its middle
+  lv_obj_t *middle = Theme::create_row(row);
+  lv_obj_clear_flag(middle, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(middle, 0, Theme::touch_h() - lv_obj_get_style_pad_top(row, 0) - lv_obj_get_style_pad_bottom(row, 0)
+                             - 2 * lv_obj_get_style_border_width(row, 0));
+  return row;
 }
 
 static std::string format_hours(double secs) {
@@ -131,6 +193,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   , pages(Theme::create_row(cont))
   , home_cont(add_section("Home", Icons::NAV_HOME))
   , prints_cont(add_section("Prints", Icons::PRINT))
+  , switches_cont(add_section("Switches", Icons::NAV_SWITCHES))
   , display_cont(add_section("Display", Icons::GUI_IMG))
   , language_cont(add_section("Language", Icons::CLOCK_IMG))
   , wifi_cont(add_section("Network", LV_SYMBOL_WIFI))
@@ -149,6 +212,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
 #ifdef COSMOS
   , update_manager(c, l)
 #endif
+  , switches(c, l, switches_cont)
   , wifi_panel(l, embedded_wifi_options(wifi_cont))
 #ifndef COSMOS
   , updates(c, l, updates_cont)
@@ -192,6 +256,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_obj_set_flex_flow(menu, tall() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
   lv_obj_set_size(pages, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(pages, 1);
+  show_switches();
   select(0);
   create_about();
 
@@ -201,38 +266,19 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     manage_scroll(page);
   }
   lv_obj_set_style_pad_all(wifi_cont, 0, 0);
+  if (!tall()) {
+    lv_obj_set_style_pad_left(wifi_cont, gap(), 0);  // in line with the other pages
+  }
 
   // a card per setting: its name, a line under it if it needs one, and the
   // control at the right
   const auto add_setting = [](lv_obj_t *page, const char *name, const char *detail = nullptr) {
-    lv_obj_t *row = lv_obj_create(page);
-    lv_obj_add_style(row, &Theme::styles().row_card, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, Theme::touch_h(), 0);
-    lv_obj_set_style_pad_hor(row, 2 * Theme::gap(), 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *text = Theme::create_row(row);
-    lv_obj_clear_flag(text, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(text, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(text, 1);
-    lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(text, 0, 0);
-    lv_obj_t *label = lv_label_create(text);
-    lv_label_set_text(label, name);
-    lv_obj_set_width(label, LV_PCT(100));
-    if (detail != nullptr) {
-      lv_obj_t *line = lv_label_create(text);
-      lv_label_set_text(line, detail);
-      lv_obj_set_width(line, LV_PCT(100));
-      lv_obj_add_style(line, &Theme::styles().dim_label, 0);
-    }
-    return row;
+    return create_setting_row(page, name, detail);
   };
   // the same with the controls on a line of their own, for several of them
   const auto add_choices = [&add_setting](lv_obj_t *page, const char *name, const char *detail = nullptr) {
     lv_obj_t *card = add_setting(page, name, detail);
+    lv_obj_del(lv_obj_get_child(card, 1));  // in a column it would be a gap
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(card, Theme::gap(), 0);
     lv_obj_set_flex_grow(lv_obj_get_child(card, 0), 0);
@@ -246,6 +292,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   const auto add_button = [this](lv_obj_t *row, const char *text, lv_event_cb_t cb) {
     lv_obj_t *button = Theme::create_text_btn(row, text, cb, this);
     lv_obj_set_size(button, Theme::scale_w(90), Theme::scale_r(34));
+    take_line(button);
     return button;
   };
 
@@ -260,8 +307,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->edit_macros();
   });
   add_button(add_setting(home_cont, "Restore the original home screen"), "Restore", [](lv_event_t *e) {
-    static_cast<SettingPanel *>(lv_event_get_user_data(e))->reset_home();
-    static_cast<SettingPanel *>(lv_event_get_user_data(e))->edit_home();
+    static_cast<SettingPanel *>(lv_event_get_user_data(e))->ask_reset_home();
   });
   // which printer this is a screen of, over the networks
   lv_obj_set_flex_flow(wifi_cont, LV_FLEX_FLOW_COLUMN);
@@ -288,8 +334,10 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     {"dark", "Dark mode"}, {"light", "Light mode"}};
   for (const auto &m : MODES) {
     lv_obj_t *button = Theme::create_text_btn(mode_row, m.second, [](lv_event_t *e) {
-      apply_theme("mode", static_cast<const char *>(lv_event_get_user_data(e)));
-    }, const_cast<char *>(m.first));
+      if (save_theme("mode", MODES[lv_obj_get_index(lv_event_get_target(e))].first)) {
+        static_cast<SettingPanel *>(lv_event_get_user_data(e))->restart_here();
+      }
+    }, this);
     lv_obj_set_size(button, 0, Theme::scale_r(38));
     lv_obj_set_flex_grow(button, 1);
     lv_obj_set_style_pad_hor(button, Theme::gap() / 2, 0);
@@ -300,39 +348,54 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
 
   lv_obj_t *colour_row = add_choices(display_cont, "Colour");
   const std::string accent = conf->get<std::string>("/theme/primary_colour");
-  const auto mark = [](lv_obj_t *obj) {
-    lv_obj_set_style_border_width(obj, Theme::scale_r(2), 0);
-    lv_obj_set_style_border_color(obj, Theme::col(Theme::TEXT), 0);
+  // the chosen one is ticked and has a line round it
+  const auto add_swatch = [this, colour_row](const char *symbol, bool chosen, lv_event_cb_t cb) {
+    lv_obj_t *swatch = lv_btn_create(colour_row);
+    lv_obj_set_size(swatch, 0, Theme::scale_r(34));
+    lv_obj_set_flex_grow(swatch, 1);
+    lv_obj_set_style_border_color(swatch, Theme::col(Theme::TEXT), 0);
+    lv_obj_set_style_border_width(swatch, chosen ? Theme::scale_r(2) : 0, 0);
+    lv_obj_center(lv_label_create(swatch));
+    (lv_label_set_text)(lv_obj_get_child(swatch, 0), chosen ? LV_SYMBOL_OK : symbol);
+    lv_obj_add_event_cb(swatch, cb, LV_EVENT_CLICKED, this);
+    return swatch;
+  };
+  const auto paint_swatch = [](lv_obj_t *swatch, const std::string &hex) {
+    const lv_color_t colour = lv_color_hex(std::strtoul(hex.c_str(), nullptr, 16));
+    lv_obj_add_style(swatch, &Theme::styles().swatch, 0);
+    lv_obj_set_style_bg_color(swatch, colour, 0);
+    lv_obj_set_style_text_color(swatch, lv_color_brightness(colour) > 170 ? lv_color_black() : lv_color_white(), 0);
   };
   bool preset = false;
-  for (const char *hex : {"0x3B93C4", "0x2A9D8F", "0x4C9F50", "0x8E5BC0", "0xC2456F", "0xD9772B"}) {
-    lv_obj_t *swatch = lv_btn_create(colour_row);
-    lv_obj_add_style(swatch, &Theme::styles().swatch, 0);
-    lv_obj_set_size(swatch, Theme::scale_r(26), Theme::scale_r(26));
-    lv_obj_set_style_bg_color(swatch, lv_color_hex(std::strtoul(hex, nullptr, 16)), 0);
-    if (accent == hex) {
-      mark(swatch);
-      preset = true;
-    }
-    lv_obj_add_event_cb(swatch, [](lv_event_t *e) {
-      apply_theme("primary_colour", static_cast<const char *>(lv_event_get_user_data(e)));
-    }, LV_EVENT_CLICKED, const_cast<char *>(hex));
-  }
-  lv_obj_t *custom = add_button(colour_row, "Custom", [](lv_event_t *e) {
-    const std::string now = Config::get_instance()->get<std::string>("/theme/primary_colour");
-    static_cast<SettingPanel *>(lv_event_get_user_data(e))->colour_picker.open(
-        now.size() > 2 ? now.substr(2) : "", [](const std::string &hex) {
-      lv_color_t colour = lv_color_hex(std::strtoul(hex.c_str(), nullptr, 16));
-      while (lv_color_brightness(colour) < 70) {
-        colour = lv_color_mix(colour, lv_color_white(), 200);  // too dark to tell what is selected
+  for (const char *hex : Accent::PRESETS) {
+    preset = preset || accent == hex;
+    paint_swatch(add_swatch("", accent == hex, [](lv_event_t *e) {
+      lv_obj_t *swatch = lv_event_get_target(e);
+      if (!save_theme("primary_colour", Accent::PRESETS[lv_obj_get_index(swatch)])) {
+        return;
       }
-      apply_theme("primary_colour", fmt::format("0x{:06X}", lv_color_to32(colour) & 0xFFFFFF));
+      // the tick is there before the screen starts again
+      lv_obj_t *row = lv_obj_get_parent(swatch);
+      for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++) {
+        lv_obj_t *other = lv_obj_get_child(row, i);
+        lv_obj_set_style_border_width(other, other == swatch ? Theme::scale_r(2) : 0, 0);
+        (lv_label_set_text)(lv_obj_get_child(other, 0), other == swatch ? LV_SYMBOL_OK : "");
+      }
+      lv_refr_now(NULL);
+      static_cast<SettingPanel *>(lv_event_get_user_data(e))->restart_here();
+    }), hex);
+  }
+  lv_obj_t *custom = add_swatch(LV_SYMBOL_PLUS, !preset, [](lv_event_t *e) {
+    auto *self = static_cast<SettingPanel *>(lv_event_get_user_data(e));
+    const std::string now = Config::get_instance()->get<std::string>("/theme/primary_colour");
+    self->colour_picker.open(now.size() > 2 ? now.substr(2) : "", [self](const std::string &hex) {
+      if (save_theme("primary_colour", fmt::format("0x{:06X}", Accent::readable(std::strtoul(hex.c_str(), nullptr, 16))))) {
+        self->restart_here();
+      }
     });
   });
-  lv_obj_set_width(custom, Theme::scale_w(80));
   if (!preset) {
-    paint(custom, Theme::theme_primary());
-    mark(custom);
+    paint_swatch(custom, accent);
   }
 
   // half hours cover every zone but Nepal, Eucla and the Chathams, which are 45
@@ -355,12 +418,14 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   }
   lv_dropdown_set_options(clock_selector, zones.c_str());
   lv_dropdown_set_selected(clock_selector, zone);
+  take_line(clock_selector);
   lv_obj_add_event_cb(clock_selector, &SettingPanel::_setting_changed_cb, LV_EVENT_VALUE_CHANGED, this);
 
   const auto add_switch = [&](lv_obj_t *page, const char *name, const char *key, bool usual = true,
                               const char *about = nullptr) {
     lv_obj_t *control = lv_switch_create(add_setting(page, name, about));
     lv_obj_set_size(control, scale_r(44), scale_r(24));
+    take_line(control);
     if (conf->get<bool>(std::string("/ui/") + key, usual)) {
       lv_obj_add_state(control, LV_STATE_CHECKED);
     }
@@ -378,6 +443,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_obj_t *emergency_row = add_setting(prints_cont, "Confirm emergency stop");
   emergency_prompt_switch = lv_switch_create(emergency_row);
   lv_obj_set_size(emergency_prompt_switch, scale_r(44), scale_r(24));
+  take_line(emergency_prompt_switch);
   if (conf->get<bool>("/ui/prompt_emergency_stop")) {
     lv_obj_add_state(emergency_prompt_switch, LV_STATE_CHECKED);
   }
@@ -396,6 +462,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_obj_t *background_row = add_setting(display_cont, "Animated background");
   background_selector = lv_dropdown_create(background_row);
   lv_obj_set_width(background_selector, Theme::scale_w(110));
+  take_line(background_selector);
   std::string backgrounds;
   for (int i = 0; i < Background::OFFERED; i++) {
     backgrounds += (i == 0 ? "" : "\n") + std::string(I18n::tr(Background::STYLES[i].text));
@@ -452,28 +519,36 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_obj_set_style_text_color(sleep_timeout_warning, Theme::col(Theme::WARNING), 0);
 
   // when it comes on, and once it does, what it is like
-  lv_obj_t *saver_row = add_setting(display_cont, "Screensaver");
-  lv_obj_t *saver_times = lv_dropdown_create(saver_row);
-  lv_obj_set_width(saver_times, Theme::scale_w(110));
-  std::string times;
-  for (const auto &time : SCREENSAVER_TIMES) {
-    times += (times.empty() ? "" : "\n") + std::string(I18n::tr(time.text));
-  }
-  lv_dropdown_set_options(saver_times, times.c_str());
-  for (size_t i = 0; i < std::size(SCREENSAVER_TIMES); i++) {
-    if (SCREENSAVER_TIMES[i].seconds == conf->get<int32_t>("/ui/screensaver_sec", -1)) {
-      lv_dropdown_set_selected(saver_times, i);
+  const auto add_time_list = [&](lv_obj_t *page, const char *name, const char *key, const char *detail = nullptr) {
+    lv_obj_t *list = lv_dropdown_create(add_setting(page, name, detail));
+    lv_obj_set_width(list, Theme::scale_w(110));
+    take_line(list);
+    std::string times;
+    for (const auto &time : IDLE_TIMES) {
+      times += (times.empty() ? "" : "\n") + std::string(I18n::tr(time.text));
     }
-  }
-  lv_obj_add_event_cb(saver_times, [](lv_event_t *e) {
-    const int32_t seconds = SCREENSAVER_TIMES[lv_dropdown_get_selected(lv_event_get_target(e))].seconds;
-    Config::get_instance()->set_ui("screensaver_sec", std::to_string(seconds));
-    static_cast<SettingPanel *>(lv_event_get_user_data(e))->refresh_sleep_timeout_warning();
-  }, LV_EVENT_VALUE_CHANGED, this);
+    lv_dropdown_set_options(list, times.c_str());
+    const int32_t saved = conf->get<int32_t>(std::string("/ui/") + key, -1);
+    for (size_t i = 0; i < std::size(IDLE_TIMES); i++) {
+      if (IDLE_TIMES[i].seconds == saved) {
+        lv_dropdown_set_selected(list, i);
+      }
+    }
+    lv_obj_set_user_data(list, const_cast<char *>(key));
+    lv_obj_add_event_cb(list, [](lv_event_t *e) {
+      lv_obj_t *changed = lv_event_get_target(e);
+      Config::get_instance()->set_ui(static_cast<const char *>(lv_obj_get_user_data(changed)),
+                                     std::to_string(IDLE_TIMES[lv_dropdown_get_selected(changed)].seconds));
+      static_cast<SettingPanel *>(lv_event_get_user_data(e))->refresh_sleep_timeout_warning();
+    }, LV_EVENT_VALUE_CHANGED, this);
+  };
+  add_time_list(prints_cont, "Turn the light off after a print", "light_off_sec", "A touch or a new print turns it back on");
+  add_time_list(display_cont, "Screensaver", "screensaver_sec");
 
   lv_obj_t *style_row = add_setting(display_cont, "Screensaver style");
   lv_obj_t *saver_styles = lv_dropdown_create(style_row);
   lv_obj_set_width(saver_styles, Theme::scale_w(110));
+  take_line(saver_styles);
   lv_dropdown_set_options(saver_styles, backgrounds.c_str());
   const std::string saver_style = conf->get<std::string>("/ui/screensaver_style", "none");
   for (int i = 0; i < Background::OFFERED; i++) {
@@ -489,14 +564,14 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
                                      "The screen no longer turns off by itself");
   lv_obj_t *saver_print = add_switch(display_cont, "Screensaver during a print", "screensaver_print");
   lv_obj_t *test_row = add_setting(display_cont, "Test the screensaver");
-  lv_obj_t *test = Theme::create_text_btn(test_row, "Test", [](lv_event_t *) { Screensaver::testing = true; }, nullptr);
-  lv_obj_set_size(test, Theme::scale_w(110), Theme::touch_h());
+  add_button(test_row, "Test", [](lv_event_t *) { Screensaver::testing = true; });
   screensaver_rows = {style_row, test_row, lv_obj_get_parent(saver_stays), lv_obj_get_parent(saver_print)};
   refresh_sleep_timeout_warning();
 
 #ifndef COSMOS
   language_selector = lv_dropdown_create(add_setting(language_cont, "Language", "Auto follows Fluidd or Mainsail"));
   lv_obj_set_width(language_selector, Theme::scale_w(110));
+  take_line(language_selector);
   languages = I18n::available(I18n::default_dir());
   languages.insert(languages.begin(), {"auto", "Auto"});  // the web interface's
   std::string language_options;
@@ -571,9 +646,9 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
     lv_obj_set_flex_grow(button, 1);
   }
   lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_CHECKED);
-  paint(button, theme_primary(), LV_STATE_CHECKED);
-  lv_obj_set_style_text_color(button, col(ON_PRIMARY), LV_STATE_CHECKED);
+  lv_obj_add_style(button, &styles().key, LV_STATE_PRESSED);
+  lv_obj_add_style(button, &styles().key_pressed, LV_STATE_CHECKED);
+  lv_obj_add_style(button, &styles().key_pressed, LV_STATE_CHECKED | LV_STATE_PRESSED);
   lv_obj_set_style_pad_hor(button, tall() ? gap() / 2 : gap(), 0);
   lv_obj_set_style_pad_column(button, gap(), 0);
   lv_obj_set_style_pad_row(button, scale_r(1), 0);
@@ -585,6 +660,10 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
   if (lv_img_src_get_type(icon) == LV_IMG_SRC_VARIABLE) {
     style_icon(image);
     fit_img(image, scale_r(tall() ? 18 : 20), scale_r(tall() ? 18 : 20));
+  } else if (!tall()) {
+    // as wide as the pictures, so that the names start in one line
+    lv_obj_set_width(image, scale_r(19));
+    lv_obj_set_style_text_align(image, LV_TEXT_ALIGN_CENTER, 0);
   }
   auto *label = lv_label_create(button);
   lv_label_set_text(label, name);
@@ -613,6 +692,27 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
   return page;
 }
 
+void SettingPanel::show_switches() {
+  const bool any = !SwitchesPage::names().empty();
+  for (size_t i = 0; i < sections.size(); i++) {
+    if (sections[i].page != switches_cont) {
+      continue;
+    }
+    if (any) {
+      lv_obj_clear_flag(sections[i].button, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(sections[i].button, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (selected == i && lv_obj_is_visible(switches_cont)) {
+      switches.open();  // Klipper may have come back with others
+    }
+  }
+}
+
+void SettingPanel::consume(const json &status) {
+  switches.consume(status);
+}
+
 void SettingPanel::select(size_t section) {
   selected = section;
   for (size_t i = 0; i < sections.size(); i++) {
@@ -631,6 +731,7 @@ void SettingPanel::foreground() {
 }
 
 void SettingPanel::background() {
+  switches.close();
 #ifndef COSMOS
   updates.close();
 #endif
@@ -652,6 +753,11 @@ void SettingPanel::refresh_section() {
   }
   if (sections[selected].page == about_cont) {
     refresh_about();
+  }
+  if (sections[selected].page == switches_cont) {
+    switches.open();
+  } else {
+    switches.close();
   }
 #ifndef COSMOS
   if (sections[selected].page == updates_cont) {
@@ -847,11 +953,55 @@ void SettingPanel::refresh_about() {
   });
 }
 
-void SettingPanel::apply_theme(const char *key, const std::string &value) {
-  if (Config::get_instance()->set_theme(key, value)) {
-    SelfUpdate().restart();
+bool SettingPanel::save_theme(const char *key, const std::string &value) {
+  Config *conf = Config::get_instance();
+  if (conf->get<std::string>(std::string("/theme/") + key) == value) {
+    return false;
   }
-  create_simple_dialog(lv_scr_act(), "Unable to Save Setting", "The config file could not be updated.", true, true);
+  if (!conf->set_theme(key, value)) {
+    create_simple_dialog(lv_scr_act(), "Unable to Save Setting", "The config file could not be updated.", true, true);
+    return false;
+  }
+  return true;
+}
+
+static constexpr const char *REOPEN = "HAPPYSCREEN_SETTINGS";  // the restart keeps the environment
+
+void SettingPanel::restart_here() {
+  setenv(REOPEN, fmt::format("{} {}", selected, lv_obj_get_scroll_y(sections[selected].page)).c_str(), 1);
+  SelfUpdate().restart();
+}
+
+bool SettingPanel::reopen() {
+  const char *place = std::getenv(REOPEN);
+  if (place == nullptr) {
+    return false;
+  }
+  char *scroll;
+  const size_t section = std::strtoul(place, &scroll, 10);
+  // an update may have come with this start, and with other pages
+  select(std::min(section, sections.size() - 1));
+  lv_obj_update_layout(cont);
+  lv_obj_scroll_to_y(sections[selected].page, std::atoi(scroll), LV_ANIM_OFF);
+  unsetenv(REOPEN);
+  return true;
+}
+
+void SettingPanel::ask_reset_home() {
+  static const char *buttons[] = {"Back", "Restore", ""};
+  SimpleDialogOptions options{};
+  options.buttons = buttons;
+  options.error = true;
+  options.highlighted_button_idx = 1;
+  options.result_cb = [](lv_obj_t *, uint32_t clicked, void *panel) {
+    if (clicked == 1) {
+      static_cast<SettingPanel *>(panel)->reset_home();
+      static_cast<SettingPanel *>(panel)->edit_home();
+    }
+  };
+  options.user_data = this;
+  create_configurable_dialog(lv_scr_act(), "Restore the original home screen",
+                             "Your own pages and widgets will be replaced.", options);
 }
 
 void SettingPanel::set_firmware_restart_available(bool available) {
@@ -910,7 +1060,7 @@ void SettingPanel::setting_changed(lv_event_t *event) {
     if (!saved) {
       select_current_language();
     } else if ((code == "auto" ? conf->get<std::string>("/ui/web_language", "en") : code) != I18n::current()) {
-      SelfUpdate().restart();  // text on screen is not translated again
+      restart_here();  // text on screen is not translated again
     } else {
       follow_web_language();
     }

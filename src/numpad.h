@@ -4,6 +4,9 @@
 #include "lvgl/lvgl.h"
 #include <functional>
 #include <limits>
+#include <string>
+#include <utility>
+#include <vector>
 
 class Numpad {
  public:
@@ -15,6 +18,9 @@ class Numpad {
   void set_callback(std::function<void(double)> cb,
                     double min = std::numeric_limits<double>::lowest(),
                     double max = std::numeric_limits<double>::max());
+  // Buttons above the keys, each a value to send with one tap, until the pad
+  // closes. The callback's limits are the caller's to keep.
+  void set_presets(const std::vector<std::pair<std::string, int>> &values);
   void handle_input(lv_event_t *event);
   /* void handle_defocused(lv_event_t *event); */
   void foreground_reset();
@@ -46,6 +52,7 @@ class Numpad {
   lv_obj_t *edit_cont;
   lv_obj_t *input;
   lv_obj_t *kb;
+  lv_obj_t *presets = nullptr;
   std::function<void(double)> ready_cb;
   double range_min;
   double range_max;

@@ -1,4 +1,5 @@
 #include "config.h"
+#include "error_help.h"
 #include "guppyscreen.h"
 #include "icons.h"
 #include "state.h"
@@ -7,6 +8,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <unistd.h>
 #include <vector>
 
 // Control the order of startup replies, including replies from old sessions.
@@ -276,6 +278,43 @@ static void test_spoolman() {
   std::puts("Dynamic Spoolman startup, persistence and stale-reply tests passed");
 }
 
+// a start that fails says why in plain words, with a way out, and goes by itself
+static void test_klipper_error() {
+  Fixture f;
+  auto *card = lv_obj_get_parent(find_label(lv_scr_act(), "Connecting to the printer"));
+  const auto shown = [card](const char *text) {
+    lv_obj_update_layout(card);
+    auto *label = find_label(card, text);
+    return label != nullptr && lv_obj_is_visible(label);
+  };
+  const auto press = [card](const char *text) {
+    lv_event_send(lv_obj_get_parent(find_label(card, text)), LV_EVENT_CLICKED, nullptr);
+  };
+  const std::string advice = "\n\nOnce the underlying issue is corrected, use the \"RESTART\"\ncommand\nPrinter is halted\n";
+  const std::string pid = "pid_profile: 'control' has to be specified in [pid_profile extruder default].";
+  f.init.websocket_disconnected(f.ws);
+  assert(shown("Connecting to the printer"));
+  f.init.websocket_connected(f.ws);
+  assert(shown("The printer is starting") && !shown("Connecting to the printer"));
+  const json failed = {{"result", {{"state", "error"}, {"state_message", pid + advice}}}};
+  reply("printer.info", failed);
+  assert(shown(LV_SYMBOL_WARNING "  Klipper could not start") && shown(pid.c_str()) && shown("Restart Klipper"));
+  assert(shown(error_help(pid)));
+  // one nobody has other words for is shown as it is, once
+  f.init.klippy_shutdown(f.ws);
+  assert(!shown("Restart firmware"));
+  reply("printer.info", {{"result", {{"state", "shutdown"}, {"state_message", "Something new\nand more of it" + advice}}}});
+  assert(shown(LV_SYMBOL_WARNING "  Klipper has stopped") && shown("Something new"));
+  requests.clear();
+  press("Restart firmware");
+  assert(pending("printer.firmware_restart") && shown("Restarting Klipper") && !shown("Restart firmware"));
+  // back again: the card is gone
+  start_ready(f, nullptr);
+  finish_ready(f, nullptr);
+  assert(!shown("Restarting Klipper") && !shown("The printer is starting"));
+  requests.clear();
+}
+
 static void test_mmu() {
   Fixture f;
   assert(lv_obj_get_child_cnt(f.pages()) == 4);
@@ -390,6 +429,85 @@ static bool showing(const char *text) {
   lv_obj_update_layout(lv_scr_act());
   auto *label = find_label(lv_scr_act(), text);
   return label && lv_obj_is_visible(label);
+}
+
+// Offered only for a file that is still there, and never started by one tap.
+static void test_print_again() {
+  Fixture f;
+  auto spoolman = start_ready(f, nullptr);
+  finish_ready(f, nullptr);
+  // the print's own page has a button of that name too
+  auto *again = lv_obj_get_parent(find_label(lv_obj_get_child(f.pages(), 0), "Print again"));
+  assert(!lv_obj_is_visible(again));
+  const auto history = [](json jobs) { return json{{"result", {{"jobs", jobs}}}}; };
+  reply("server.history.list", history(json::array({{{"filename", "a/cube.gcode"}, {"exists", true}}})));
+  assert(showing("Last print: cube") && lv_obj_is_visible(again));
+
+  lv_event_send(again, LV_EVENT_CLICKED, nullptr);
+  assert(!pending("printer.print.start"));
+  reply("server.files.metadata", {{"result", {{"filename", "a/cube.gcode"}}}});
+  assert(!pending("printer.print.start"));
+  auto *box = lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0);
+  auto *buttons = lv_msgbox_get_btns(box);
+  assert(std::strcmp(lv_btnmatrix_get_btn_text(buttons, 1), "Print") == 0);
+  reinterpret_cast<lv_btnmatrix_t *>(buttons)->btn_id_sel = 1;
+  lv_event_send(buttons, LV_EVENT_VALUE_CHANGED, nullptr);
+  take("printer.print.start");
+  lv_timer_handler();
+
+  // put away, also after a reconnect, until something else is printed
+  const std::string saved = "/tmp/test_print_again." + std::to_string(getpid()) + ".cfg";
+  Config::get_instance()->set_override_path(saved);
+  const auto job = [&history](const char *id) {
+    return history(json::array({{{"job_id", id}, {"filename", "a/cube.gcode"}, {"exists", true}}}));
+  };
+  const auto reconnect = [&f](const json &answer) {
+    disconnect(f);
+    start_ready(f, nullptr);
+    finish_ready(f, nullptr);
+    reply("server.history.list", answer);
+  };
+  reconnect(job("000012"));
+  auto *card = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(again)));
+  auto *forget = lv_obj_get_parent(find_label(card, LV_SYMBOL_CLOSE));
+  auto *preview = lv_obj_get_child(card, 0);
+  assert(!lv_obj_is_visible(preview));  // it has none
+  assert(lv_obj_is_visible(again) && lv_obj_is_visible(forget));
+  lv_event_send(forget, LV_EVENT_CLICKED, nullptr);
+  assert(!lv_obj_is_visible(again) && !lv_obj_is_visible(forget) && showing("Pick a file from the printer"));
+  assert(Config::get_instance()->load("happyscreen.cfg") && Config::get_instance()->load_override(saved));  // a restart
+  reconnect(job("000012"));
+  assert(!lv_obj_is_visible(again));
+  // the picture stays with it until it is put away
+  json pictured = job("000013");
+  pictured["result"]["jobs"][0]["metadata"] = {{"thumbnails", {{{"width", 300}, {"relative_path", ".thumbs/cube.png"}}}}};
+  reconnect(pictured);
+  assert(lv_obj_is_visible(again) && lv_obj_is_visible(preview));
+  const std::string source = static_cast<const char *>(lv_img_get_src(lv_obj_get_child(preview, 0)));
+  assert(source.rfind("A:", 0) == 0 && source.find("/a/.thumbs/cube.png") != std::string::npos);
+  lv_event_send(forget, LV_EVENT_CLICKED, nullptr);
+  assert(!lv_obj_is_visible(preview) && lv_img_get_src(lv_obj_get_child(preview, 0)) == nullptr);
+  reconnect(job("000014"));
+  assert(lv_obj_is_visible(again) && !lv_obj_is_visible(preview));
+  std::remove(saved.c_str());
+  Config::get_instance()->set_override_path("");
+
+  // gone by the time it is wanted
+  lv_event_send(again, LV_EVENT_CLICKED, nullptr);
+  reply("server.files.metadata", {{"error", {{"message", "File not found"}}}});
+  assert(showing("Pick a file from the printer") && !lv_obj_is_visible(again));
+
+  // no history, or one of a file that was deleted
+  for (const json &answer : {json{{"error", {{"message", "Method not found"}}}}, history(json::array()),
+                             history(json::array({{{"filename", "cube.gcode"}, {"exists", false}}}))}) {
+    disconnect(f);
+    start_ready(f, nullptr);
+    finish_ready(f, nullptr);
+    reply("server.history.list", answer);
+    assert(showing("Pick a file from the printer") && !lv_obj_is_visible(again));
+  }
+  disconnect(f);
+  std::puts("Print again tests passed");
 }
 
 static lv_obj_t *find_textarea(lv_obj_t *parent) {
@@ -541,6 +659,32 @@ static void test_filament_setup() {
   assert(gcodes[1] == "SET_FILAMENT_INFO LANE=lane1 VENDOR=\"My Brand\"");
   assert(gcodes[2] == "SET_COLOR LANE=lane1 COLOR=F44336");
 
+  // what was set up lately is one tap, the newest first, and saved
+  assert(Config::get_instance()->get<std::string>("/ui/recent_filaments") ==
+         "F44336|My Brand|PLA Silk,F44336||PETG");
+  lane_update(f, {{"AFC_lane lane1", {{"material", "PETG"}, {"color", "#F44336"}, {"spool_vendor", ""}}}});
+  lane_update(f, out);
+  lane_update(f, in);
+  assert(showing("New filament in Lane 1") && showing("Same as before: Red PETG"));
+  assert(!showing("PETG"));  // not twice
+  gcodes.clear();
+  assert(showing("My Brand"));
+  tap("PLA Silk");
+  assert(showing("Lane 1: My Brand Red PLA Silk"));
+  assert(gcodes.empty());
+  tap("Save");
+  assert(gcodes.size() == 4 && gcodes[0] == "SET_MATERIAL LANE=lane1 MATERIAL=\"PLA Silk\"");
+  assert(Config::get_instance()->get<std::string>("/ui/recent_filaments") ==
+         "F44336|My Brand|PLA Silk,F44336||PETG");
+
+  // nearly out, and what the unit is doing with it
+  lane_update(f, {{"AFC_lane lane1", {{"weight", 80}}}});
+  assert(showing("Low 8%"));
+  lane_update(f, {{"AFC", {{"current_state", "Loading"}, {"current_lane", "lane1"}}}});
+  assert(showing("Loading S1 (T0)..."));
+  lane_update(f, {{"AFC", {{"current_state", "Idle"}}}});
+  assert(!showing("Loading S1 (T0)..."));
+
   // going offline leaves nothing on top
   lane_update(f, out);
   lane_update(f, in);
@@ -603,8 +747,48 @@ static void test_screensaver() {
   std::puts("Screensaver tests passed");
 }
 
+// Off by itself, and back as bright as it was; only what this turned off.
+static void test_light_rests() {
+  KWebSocketClient ws{nullptr};
+  std::mutex lock;
+  const auto objects = [](std::vector<std::string> names) {
+    json j = {{"objects", names}};
+    State::get_instance()->set_data("printer_objs", j, "");
+  };
+  LedPanel panel(ws, lock);
+  json leds = {{{"id", "led chamber_led"}, {"display_name", "Light"}}, {{"id", "output_pin lamp"}, {"pwm", false}}};
+  objects({"led chamber_led", "output_pin lamp"});
+  panel.init(leds);
+  const auto report = [&](double light, double lamp) {
+    json j = {{"params", {{{"led chamber_led", {{"color_data", {{0, 0, 0, light}}}}}, {"output_pin lamp", {{"value", lamp}}}}}}};
+    panel.consume(j);
+  };
+  report(0.6, 0);
+  gcodes.clear();
+  panel.rest();
+  assert(!panel.is_on() && panel.rests());
+  assert(gcodes == std::vector<std::string>({"SET_LED LED=chamber_led WHITE=0"}));
+  report(0, 0);
+  assert(panel.rests());
+  gcodes.clear();
+  panel.restore();
+  assert(panel.is_on() && !panel.rests());
+  assert(gcodes == std::vector<std::string>({"SET_LED LED=chamber_led WHITE=0.6"}));  // the lamp was off already
+  // Klipper is told, where it has something to do with it
+  objects({"led chamber_led", "gcode_macro _OC_LIGHT"});
+  gcodes.clear();
+  panel.rest();
+  assert(gcodes.back() == "SET_GCODE_VARIABLE MACRO=_OC_LIGHT VARIABLE=back VALUE=0.6");
+  report(1, 0);  // turned on from Fluidd
+  assert(panel.is_on() && !panel.rests());
+  State::get_instance()->reset();
+  std::puts("Resting light tests passed");
+}
+
 int main(int argc, char **argv) {
   assert(Config::get_instance()->load("happyscreen.cfg"));
+  const std::string saved = "/tmp/test_mmu_lifecycle." + std::to_string(getpid()) + ".cfg";
+  Config::get_instance()->set_override_path(saved);
   const std::string mode = argc > 1 ? argv[1] : "";
   const bool small = mode == "--small" || mode == "--spoolman-small";
   lv_init();
@@ -630,10 +814,14 @@ int main(int argc, char **argv) {
   } else if (mode == "--spoolman" || mode == "--spoolman-small") {
     test_spoolman();
   } else {
+    test_klipper_error();
     test_screensaver();
+    test_light_rests();
     test_mmu();
 #ifdef MMU_BACKEND_AFC
     test_filament_setup();
+    test_print_again();
 #endif
   }
+  std::remove(saved.c_str());
 }

@@ -3,6 +3,8 @@
 #include "updates_page.h"
 #include "dryer_panel.h"
 #include "sensor_container.h"
+#include "heat_eta.h"
+#include "homing_panel.h"
 #include "numpad.h"
 #include "macro_editor.h"
 #include "printers_page.h"
@@ -385,6 +387,319 @@ static void test_extruder_tools(KWebSocketClient &ws, std::mutex &lock) {
   State::get_instance()->reset();
 }
 
+// A cold nozzle is offered the heat its filament wants, and nothing to push.
+static void test_cold_nozzle(KWebSocketClient &ws, std::mutex &lock) {
+  json objects = {{"objects", {"extruder"}}};
+  State::get_instance()->set_data("printer_objs", objects, "");
+  const auto heater = [](int temperature, int target) {
+    return json{{"params", {{{"extruder", {{"temperature", temperature}, {"target", target}}}}}}};
+  };
+  {
+    ExtruderPanel panel(ws, lock);
+    std::vector<MmuSlot> slots(1);
+    slots[0].direct = true;
+    slots[0].head = 0;
+    slots[0].material = "PETG-CF";
+    slots[0].tool_loaded = true;
+    panel.set_slots(slots);
+    panel.foreground();
+    auto *page = panel.get_container();
+    const auto button = [page](const char *name) { return lv_obj_get_parent(find_label(page, name)); };
+    const auto shown = [&](const char *name) { return !lv_obj_has_flag(button(name), LV_OBJ_FLAG_HIDDEN); };
+    assert(find_label(page, "PETG-CF"));
+    assert(shown("Heat to 240°") && !shown("Extrude") && !shown("Retract"));
+    lv_event_send(button("Heat to 240°"), LV_EVENT_CLICKED, nullptr);
+    assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=240");
+    json heating = heater(100, 240);
+    panel.consume(heating);
+    assert(!lv_obj_has_flag(button("Heating to 240°"), LV_OBJ_FLAG_CLICKABLE));
+    json ready = heater(238, 240);
+    panel.consume(ready);
+    assert(shown("Extrude") && shown("Retract"));
+    lv_event_send(button("Extrude"), LV_EVENT_CLICKED, nullptr);
+    assert(take("printer.gcode.script").params["script"].get<std::string>().find("EXTRUDER_TEMP=240") != std::string::npos);
+    // still warm from something else: too low a target is not what to extrude at
+    json standby = heater(200, 60);
+    panel.consume(standby);
+    lv_event_send(button("Load"), LV_EVENT_CLICKED, nullptr);
+    assert(take("printer.gcode.script").params["script"].get<std::string>().find("240") != std::string::npos);
+    slots[0].tool_loaded = false;
+    panel.set_slots(slots);
+    assert(find_label(page, "Empty") && !find_label(page, "PETG-CF"));
+  }
+  State::get_instance()->reset();
+}
+
+static void test_move_area() {
+  Travel t;
+  t.low = {-2, -5, 0};
+  t.high = {310, 260, 270};
+  t.homed = {true, true, true};
+  const auto area = [&](const char *setting, double docks) {
+    t.allow(setting, docks);
+    return std::array<double, 4>{t.from[0], t.to[0], t.from[1], t.to[1]};
+  };
+  using Area = std::array<double, 4>;
+  const Area automatic = {-2, 257, -5, 260};
+  assert(area("", 310) == (Area{-2, 310, -5, 260}));
+  assert(area("", 257) == automatic);
+  // what is no area at all
+  for (const char *bad : {"x", "1,2,3", "1,2,3,4,5", "10,20,30,40mm", "100,50,0,200", "0,nan,0,200", "0,0,0,0",
+                          "400,500,0,200", "0;250;0;250"}) {
+    assert(area(bad, 257) == automatic);
+  }
+  assert(area("0, 250.5, 10, 200", 257) == (Area{0, 250.5, 10, 200}));
+  assert(area("-999,999,-999,999", 257) == (Area{-2, 310, -5, 260}));  // no wider than the axes
+
+  area("0,257,10,200", 257);
+  t.at = {250, 100, 20};
+  assert(t.clamp(0, 300) == 257 && t.clamp(1, 0) == 10 && !t.allows(258, 100) && t.allows(257, 200));
+  // a step is cut short at the edge, and there is none from there on
+  assert(t.step(0, 5) == 255 && t.step(0, 50) == 257 && t.step(0, -50) == 200 && t.step(1, -100) == 10);
+  t.at[0] = 257;
+  assert(t.step(0, 0.1) == 257 && t.step(0, -0.1) < 257);
+  // in the no-go part in both: back in X, then back in Y
+  t.at = {300, 250, 20};
+  assert(t.step(0, 1) == 300 && t.step(0, -10) == 290 && t.step(0, -100) == 200);
+  assert(t.step(1, 10) == 250 && t.step(1, -10) == 250);
+  t.at[0] = 100;
+  assert(t.step(0, 10) == 100 && t.step(1, 10) == 250 && t.step(1, -10) == 240);
+  t.homed[1] = false;  // where it is means nothing yet
+  assert(t.step(0, 10) == 110);
+}
+
+// The bed map sends the nozzle only inside the limits, up before across, and is
+// there only while the printer is homed and idle.
+static void test_bed_map(KWebSocketClient &ws, std::mutex &lock) {
+  const auto report = [](const char *homed, const char *state, double x, double z, bool docks) {
+    // a head 5 mm to the side of the machine's own position, 1 mm lower
+    json now = {{"gcode_move", {{"gcode_position", {x, 100.0, z, 0.0}}}},
+                {"print_stats", {{"state", state}}},
+                {"toolhead", {{"position", {x + 5, 100.0, z + 1, 0.0}}, {"homed_axes", homed},
+                              {"axis_minimum", {-2.0, -5.0, -10.0, 0.0}}, {"axis_maximum", {310.0, 260.0, 270.0, 0.0}}}}};
+    if (docks) {
+      now["creator5_toolchanger"] = {{"prep_approach_x", 250.0}};
+    }
+    State::get_instance()->reset();
+    State::get_instance()->set_data("printer_state", now, "");
+  };
+  report("xyz", "standby", 20, 2, false);
+  Travel travel{};
+  assert(Travel::read(&travel));
+  assert(travel.low[0] == -7 && travel.high[0] == 305 && travel.low[2] == 0);
+  const auto moves = [](const std::string &script) {
+    const auto start = script.find("G90\n") + 4;
+    return script.substr(start, script.rfind("\nRESTORE") - start);
+  };
+  assert(moves(travel.to_xy(100, 50)) == "G1 Z10 F600\nG1 X100 Y50 F7800");
+  assert(moves(travel.to_xy(999, -999)) == "G1 Z10 F600\nG1 X305 Y-5 F7800");
+  report("xyz", "standby", 280, 2, true);  // beside the docks: up, then along X alone
+  assert(Travel::read(&travel));
+  assert(travel.high[0] == 305 && travel.to[0] == 250);
+  assert(moves(travel.to_xy(290, 50)) == "G1 Z10 F600\nG1 X250 F7800\nG1 X250 Y50 F7800");
+  json silent = {{"creator5_toolchanger", {{"prep_approach_x", nullptr}}}};  // one that does not say
+  State::get_instance()->set_data("printer_state", silent, "");
+  assert(Travel::read(&travel) && travel.to[0] == 257);
+
+  {
+    HomingPanel panel(ws, lock);
+    auto *root = panel.get_container();
+    const auto page = [] { return find_label(lv_scr_act(), "Move to position") != nullptr; };
+    const auto open = [&](const char *coordinates) {
+      auto *tile = lv_obj_get_parent(find_label(root, coordinates));
+      if (!lv_obj_has_state(tile, LV_STATE_DISABLED)) {  // as a finger finds it
+        lv_event_send(tile, LV_EVENT_CLICKED, nullptr);
+      }
+      return page();
+    };
+    for (const char *homed : {"", "xy"}) {
+      report(homed, "standby", 20, 2, false);
+      panel.foreground();
+      assert(!open("X --\nY --\nZ --"));
+      assert((find_label(root, "Home the printer first to move it") != nullptr) == (homed[0] == '\0'));
+    }
+    report("xyz", "paused", 20, 2, false);
+    panel.foreground();
+    assert(!open("X 20.0\nY 100.0\nZ 2.0"));
+
+    report("xyz", "standby", 20, 2, false);
+    panel.foreground();
+    assert(open("X 20.0\nY 100.0\nZ 2.0"));
+    lv_event_send(lv_obj_get_parent(find_label(lv_scr_act(), "Rear")), LV_EVENT_CLICKED, nullptr);
+    assert(moves(take("printer.gcode.script").params["script"]) == "G1 Z10 F600\nG1 X149 Y250 F7800");
+    // a print from elsewhere, or motors switched off, takes it away
+    panel.set_allowed(false);
+    assert(!page());
+    panel.set_allowed(true);
+    assert(open("X 20.0\nY 100.0\nZ 2.0"));
+    report("", "standby", 20, 2, false);
+    json off = {{"params", {{{"toolhead", {{"homed_axes", ""}}}}}}};
+    panel.consume(off);
+    assert(!page());
+
+    // taps faster than Klipper tells where it is stop at the edge
+    const auto key = [root](const char *name) { return lv_obj_get_parent(find_label(root, name)); };
+    const auto usable = [&](const char *name) { return !lv_obj_has_state(key(name), LV_STATE_DISABLED); };
+    report("xyz", "standby", 248.5, 20, true);
+    panel.foreground();
+    for (int i = 0; i < 3; i++) {
+      lv_event_send(key("X+"), LV_EVENT_CLICKED, nullptr);
+    }
+    assert(moves(take("printer.gcode.script").params["script"]) == "G1 X249.5 F7800");
+    assert(moves(take("printer.gcode.script").params["script"]) == "G1 X250 F7800");
+    assert(requests.empty());
+    report("xyz", "standby", 250, 20, true);
+    panel.foreground();
+    assert(!usable("X+") && usable("X-") && usable("Y+") && usable("Y-"));
+    report("xyz", "standby", 280, 20, true);
+    panel.foreground();
+    assert(!usable("X+") && usable("X-") && !usable("Y+") && !usable("Y-") && usable("Z+"));
+    lv_obj_del(root);  // its parent's, as a page of the home screen
+  }
+  State::get_instance()->reset();
+}
+
+static void test_heat_eta() {
+  uint32_t now = 0xFFFFFFFF - 30000;  // the clock runs over on the way
+  HeatEta eta;
+  // degrees a second, up to where; the most it said on the way
+  const auto heat = [&](int from, int to, int target, double rate) {
+    int most = 0;
+    int last = 100;
+    for (int value = from; value <= to; value++) {
+      eta.update(value, target, now);
+      if (eta.minutes() > 0) {
+        assert(eta.minutes() <= last);  // a steady rise only ever counts down
+        last = eta.minutes();
+      }
+      most = std::max(most, eta.minutes());
+      now += static_cast<uint32_t>(1000 / rate);
+    }
+    return most;
+  };
+  eta.update(20, 0, now);
+  assert(eta.minutes() == 0);
+  assert(heat(20, 100, 100, 0.25) == 5);  // (98 - 20 - some to measure by) * 4 s
+  assert(eta.minutes() == 0);            // there
+  eta.update(97, 100, now);
+  assert(eta.minutes() == 0);            // a dip while it holds
+  assert(heat(25, 60, 220, 3) == 1);
+  eta.update(60, 0, now);
+  assert(eta.minutes() == 0);
+  // one that gets nowhere has no time to tell
+  eta.update(60, 220, now);
+  for (int i = 0; i < 10; i++) {
+    now += 30000;
+    eta.update(60 - i % 2, 220, now);
+    assert(eta.minutes() == 0);
+  }
+}
+
+
+// What the page of the running print says when it stops, and the fine tuning
+// of a printer that takes its time to answer.
+static void test_print_status(KWebSocketClient &ws, std::mutex &lock) {
+  json printer = {{"objects", json::array({"extruder", "extruder1"})}};
+  State::get_instance()->set_data("printer_objs", printer, "");
+  auto *status = new PrintStatusPanel(ws, lock, lv_scr_act());  // for the whole run, as on the printer
+  const auto update = [&](json patch) {
+    State::get_instance()->set_data("printer_state", patch, "");
+    json j = {{"params", json::array({patch})}};
+    status->consume(j);
+    status->get_finetune_panel().consume(j);
+    lv_obj_update_layout(lv_scr_act());
+  };
+  auto *page = status->get_container();
+  const auto has = [](lv_obj_t *root, const char *text) { return find_label(root, text) != nullptr; };
+  const auto shown = [page](const char *name) {
+    return !lv_obj_has_flag(lv_obj_get_parent(find_label(page, name)), LV_OBJ_FLAG_HIDDEN);
+  };
+  update({{"toolhead", {{"extruder", "extruder1"}}},
+          {"extruder1", {{"target", 210}, {"temperature", 210}, {"pressure_advance", 0.04}}},
+          {"configfile", {{"settings", {{"extruder1", {{"pressure_advance", 0.04}}}}}}},
+          {"creator5_toolchanger", {{"dock_positions", json::array()}}},
+          {"gcode_move", {{"homing_origin", {0, 0, 2.86, 0}}, {"speed_factor", 1.15}, {"extrude_factor", 1.0}}},
+          {"filament_switch_sensor extruder0_tool_start", {{"filament_detected", false}}},
+          {"filament_switch_sensor extruder1_tool_start", {{"filament_detected", true}}},
+          {"print_stats", {{"state", "printing"}, {"filename", "a.gcode"}, {"filament_used", 0}}}});
+  auto file = take("server.files.metadata");
+  json details = {{"result", {{"filament_total", 2000.0}, {"filament_weight_total", 6.0},
+                              {"thumbnails", json::array()}}}};
+  file.callback(details);
+  assert(has(page, "Printing"));
+
+  // an empty head that does not print is no reason, the printing one's is
+  update({{"print_stats", {{"state", "paused"}}}});
+  assert(has(page, "Paused"));
+  update({{"display_status", {{"message", "Swap to red"}}}});
+  assert(has(page, "Paused  •  Swap to red"));
+  update({{"filament_switch_sensor extruder1_tool_start", {{"filament_detected", false}}}});
+  assert(has(page, "Paused  •  T1 is out of filament"));
+  update({{"AFC", {{"error_state", true}}}});
+  assert(has(page, "Paused  •  Filament system error"));
+  update({{"AFC", {{"error_state", false}}}, {"c5_motion_guard", {{"action", "pause"}, {"tripped", "X"}}}});
+  assert(has(page, "Paused  •  Skipped steps"));
+  // the guard stays tripped, but that pause is over
+  update({{"print_stats", {{"state", "printing"}}},
+          {"filament_switch_sensor extruder1_tool_start", {{"filament_detected", true}}}});
+  assert(has(page, "Printing"));
+  update({{"print_stats", {{"state", "paused"}}}});
+  assert(has(page, "Paused"));
+  lv_event_send(lv_obj_get_parent(find_label(page, "Resume")), LV_EVENT_CLICKED, nullptr);
+  take("printer.print.resume");
+  update({{"print_stats", {{"state", "printing"}}}});
+
+  auto *tune = status->get_finetune_panel().get_container();
+  status->get_finetune_panel().foreground();
+  const auto row = [tune](const char *name) { return lv_obj_get_parent(lv_obj_get_parent(find_label(tune, name))); };
+  // 0 and 1: a card's - and +, 2: its Reset
+  const auto tap = [&](const char *name, int which) {
+    auto *button = which == 2 ? lv_obj_get_child(lv_obj_get_child(row(name), 0), 2)
+                              : lv_obj_get_child(lv_obj_get_child(row(name), 1), which == 0 ? 0 : 2);
+    assert(!lv_obj_has_state(button, LV_STATE_DISABLED));
+    lv_event_send(button, LV_EVENT_CLICKED, nullptr);
+  };
+  const auto script = [] { return take("printer.gcode.script").params["script"].get<std::string>(); };
+  json ok = {{"result", "ok"}}, refused = {{"error", {{"message", "no"}}}};
+  assert(has(tune, "115%"));
+  tap("Speed", 1);
+  tap("Speed", 1);  // before the first is answered
+  assert(has(tune, "117%"));
+  auto first = take("printer.gcode.script");
+  auto second = take("printer.gcode.script");
+  assert(first.params["script"] == "M220 S116" && second.params["script"] == "M220 S117");
+  first.callback(ok);
+  update({{"gcode_move", {{"speed_factor", 1.16}}}});  // on its way
+  assert(has(tune, "117%"));
+  second.callback(refused);
+  assert(has(tune, "116%"));
+  lv_event_send(find_label(tune, "116%"), LV_EVENT_CLICKED, nullptr);
+  assert(script() == "M220 S100");
+
+  // the nozzle's own offset is not a change, and Reset never goes to zero
+  assert(has(tune, "0 mm"));
+  tap("Z offset", 0);
+  tap("Z offset", 0);
+  const bool notes = screen_width > 480;  // a small screen has no room for them
+  assert(has(tune, "-0.02 mm") && has(tune, "Saved") == notes);
+  take("printer.gcode.script").callback(ok);
+  take("printer.gcode.script").callback(refused);
+  assert(has(tune, "-0.01 mm"));
+  tap("Z offset", 2);
+  assert(script() == "SET_GCODE_OFFSET Z_ADJUST=+0.010 MOVE=1" && has(tune, "0 mm"));
+  tap("Pressure adv.", 1);
+  assert(script() == "SET_PRESSURE_ADVANCE ADVANCE=0.05" && has(tune, "Default: 0.04") == notes);
+
+  update({{"print_stats", {{"state", "complete"}, {"filament_used", 1000.0}}}});
+  assert(has(page, "Print complete") && has(page, "3.0 g  •  1.00 m"));
+  assert(shown("Print again") && shown("Cooldown") && !shown("Pause"));
+  update({{"extruder1", {{"target", 0}}}});
+  assert(!shown("Cooldown"));
+  status->background();
+  requests.clear();
+  State::get_instance()->reset();
+}
+
 static void test_snake() {
   SnakeGame snake;
   snake.open();
@@ -674,7 +989,7 @@ static void test_preview_cache(PrintPanel &panel) {
 
   click("cache_1");
   click("Delete");
-  choose(lv_obj_get_parent(find_label(lv_layer_top(), "Delete file")), 0);
+  choose(lv_obj_get_parent(find_label(lv_layer_top(), "Delete file")), 1);
   auto deletion = take("server.files.delete_file");
   assert(deletion.params["path"] == "gcodes/cache_1.gcode");
   json changed = {{"params", json::array({{{"item", {{"root", "gcodes"}}}}})}};
@@ -962,7 +1277,7 @@ static void test_large_library(PrintPanel &panel) {
     auto *title = find_label(lv_layer_top(), "Delete file");
     assert(title);
     auto *dialog = lv_obj_get_parent(title);
-    choose(dialog, 1);
+    choose(dialog, 0);
     click("Back");
     assert(lv_obj_get_scroll_y(grid) == bottom);
 
@@ -1045,6 +1360,128 @@ static void test_large_library(PrintPanel &panel) {
   panel.background();
   panel.foreground();
   std::puts("large Printer/USB libraries, recycled tiles, cached replies and refresh tests passed");
+}
+
+static void search_for(const char *text) {
+  click("Search");
+  auto *box = lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 0);
+  auto *entry = lv_obj_get_child(box, 1);
+  assert(lv_obj_check_type(entry, &lv_textarea_class));
+  lv_textarea_set_text(entry, text);
+  lv_event_send(entry, LV_EVENT_READY, nullptr);
+  lv_timer_handler();
+}
+
+static void test_sort_and_search(PrintPanel &panel) {
+  const std::string config = "/tmp/grumpy-files-" + std::to_string(getpid()) + ".cfg";
+  Config::get_instance()->set_override_path(config);
+  const auto loaded = [] {
+    while (!requests.empty()) {
+      reply("server.files.metadata", metadata());
+    }
+  };
+  const auto shown = [](int i) {
+    return std::string(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(gallery(), i), -2)));
+  };
+  json listing = {{"result", json::array()}};
+  for (int i = 0; i < 500; ++i) {
+    listing["result"].push_back({{"path", "clips/Cable_Clip_" + std::to_string(i) + ".gcode"}, {"modified", 1000 + i}});
+  }
+  listing["result"].push_back({{"path", "bolt.gcode"}, {"modified", 1}});
+  reply_files(listing);
+  loaded();
+  assert(shown(0) == "Cable_Clip_499" && find_label(panel_root, "Files: 501"));
+
+  // back on the page it is where it was left, until there is something newer
+  const auto reopen = [&] {
+    panel.background();
+    panel.foreground();
+    reply_files(listing);
+    loaded();
+  };
+  lv_obj_scroll_to_y(gallery(), 3000, LV_ANIM_OFF);
+  loaded();
+  reopen();
+  assert(lv_obj_get_scroll_y(gallery()) == 3000);
+  listing["result"].push_back({{"path", "axle.gcode"}, {"modified", 5000}});
+  reopen();
+  assert(lv_obj_get_scroll_y(gallery()) == 0 && shown(0) == "axle");
+
+  // by name: any case, and 2 before 10
+  lv_obj_scroll_to_y(gallery(), 3000, LV_ANIM_OFF);
+  click("Newest first");
+  loaded();
+  assert(lv_obj_get_scroll_y(gallery()) == 0);
+  assert(shown(0) == "axle" && shown(1) == "bolt" && shown(2) == "Cable_Clip_0" && shown(4) == "Cable_Clip_2");
+  assert(Config::get_instance()->get<bool>("/ui/files_by_name"));
+
+  // every word, in any order and case, but not in the extension
+  search_for(" 49 cable ");
+  loaded();
+  assert(lv_obj_get_child_cnt(gallery()) == 15 && shown(0) == "Cable_Clip_49" && shown(14) == "Cable_Clip_499");
+  assert(find_label(panel_root, "Files: 15"));
+  // a file that arrives meanwhile does not end the search
+  json changed = {{"params", json::array({{{"item", {{"root", "gcodes"}}}}})}};
+  listing["result"].push_back({{"path", "cable_x49.gcode"}, {"modified", 6000}});
+  panel.handle_file_list_change(changed);
+  reply_files(listing);
+  loaded();
+  assert(find_label(panel_root, "Files: 16"));
+  click(LV_SYMBOL_CLOSE "   49 cable ");
+  loaded();
+  assert(find_label(panel_root, "Files: 503") && find_label(panel_root, "Search"));
+  search_for("gcode");
+  assert(find_label(gallery(), "No files found") && requests.empty());
+  // a small library during a search keeps the way out of it, which then goes
+  panel.handle_file_list_change(changed);
+  reply_files(file_list(1));
+  click(LV_SYMBOL_CLOSE "  gcode");
+  lv_timer_handler();
+  loaded();
+  assert(lv_obj_get_child_cnt(gallery()) == 2 && !find_label(panel_root, "Search"));
+  panel.handle_file_list_change(changed);
+  reply_files(listing);
+  loaded();
+  click("A to Z");
+  loaded();
+  assert(shown(0) == "cable_x49");
+  Config::get_instance()->set_override_path("");
+  std::remove(config.c_str());
+  panel.background();
+  panel.foreground();
+  std::puts("file order, search and the kept place passed");
+}
+
+static void test_last_print(PrintPanel &panel) {
+  reply_files(file_list(2));
+  auto *card = lv_obj_get_parent(label("part_0"));
+  auto printed = metadata();
+  printed["result"]["job_id"] = "00002A";
+  reply("server.files.metadata", printed);
+  auto job = take("server.history.get_job");
+  assert(job.params["uid"] == "00002A" && requests.size() == 1);  // the next preview does not wait for it
+  assert(!find_label(card, LV_SYMBOL_OK));
+  json answer = {{"result", {{"job", {{"status", "completed"}, {"end_time", 86400 * 365 + 43200}}}}}};
+  job.callback(answer);
+  assert(find_label(card, LV_SYMBOL_OK));
+  click("part_0");
+  assert(find_label(lv_layer_top(), (Theme::recolor(Theme::SUCCESS) + LV_SYMBOL_OK "#  Printed 1971-01-01").c_str()));
+  click("Back");
+
+  // one cancelled, and one whose job is no longer in the history
+  reply("server.files.metadata", printed);
+  answer["result"]["job"] = {{"status", "cancelled"}, {"end_time", nullptr}};
+  take("server.history.get_job").callback(answer);
+  card = lv_obj_get_parent(label("part_1"));
+  assert(find_label(card, LV_SYMBOL_CLOSE));
+  reply("server.files.metadata", printed);
+  reply("server.history.get_job", {{"error", {{"message", "Invalid job uid"}}}});
+  assert(requests.empty());
+  // an answer after the page closed goes nowhere
+  panel.background();
+  job.callback(answer);
+  panel.foreground();
+  std::puts("last print marks passed");
 }
 
 static void test_source_tabs(PrintPanel &panel) {
@@ -1266,7 +1703,9 @@ static void stress_preview_scrolling(const json &fixture) {
     usleep(5000); // use real ticks, as the SDL build does
     lv_timer_handler();
     lv_refr_now(nullptr);
-    if (++frames % 4 == 0 && !requests.empty()) {
+    if (!requests.empty() && requests.front().method == "server.history.get_job") {
+      take("server.history.get_job");
+    } else if (++frames % 4 == 0 && !requests.empty()) {
       const auto path = requests.front().params["filename"].get<std::string>();
       reply("server.files.metadata", {{"result", fixture["metadata"][path]}});
     }
@@ -1395,7 +1834,7 @@ static void test_home_temperatures(MainPanel &main, lv_obj_t *home) {
   auto *page = lv_obj_get_child(home, 0);
   auto *keypad = lv_obj_get_child(page, -1);
   lv_obj_update_layout(home);
-  assert(lv_obj_check_type(lv_obj_get_child(keypad, 1), &lv_keyboard_class));
+  assert(lv_obj_check_type(lv_obj_get_child(keypad, -1), &lv_keyboard_class));
   assert(lv_obj_get_width(keypad) >= lv_obj_get_content_width(page) / 2);
   lv_event_send(lv_obj_get_child(keypad, 0), LV_EVENT_CANCEL, nullptr);
 }
@@ -1432,7 +1871,9 @@ static void test_print_lockout(MainPanel &main, lv_obj_t *home, lv_obj_t *contro
   expect(false);
   // Homing again is always possible, but not onto a paused print.
   const auto homed = [&](const char *axes) {
-    json toolhead = {{"toolhead", {{"homed_axes", axes}}}};
+    json toolhead = {{"toolhead", {{"homed_axes", axes}, {"position", {50.0, 50.0, 20.0, 0.0}},
+                                   {"axis_minimum", {0.0, 0.0, 0.0, 0.0}}, {"axis_maximum", {200.0, 200.0, 200.0, 0.0}}}},
+                     {"gcode_move", {{"gcode_position", {50.0, 50.0, 20.0, 0.0}}}}};
     State::get_instance()->set_data("printer_state", toolhead, "");
     main.set_klipper_ready(true);  // the pad reads the state again
   };
@@ -1456,6 +1897,7 @@ static void test_print_lockout(MainPanel &main, lv_obj_t *home, lv_obj_t *contro
 
 // Holding a widget opens the editor; what it leaves is saved and comes back.
 static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
+  requests.clear();  // it asked for the last print
   const std::string path = "/tmp/grumpy-home-" + std::to_string(getpid()) + ".cfg";
   std::remove(path.c_str());
   Config::get_instance()->set_override_path(path);
@@ -1474,7 +1916,7 @@ static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
   auto *done = button_of(home, "Done");
   assert(lv_obj_is_visible(done));
 
-  // its cross is the first on the page after the print card's and nozzle's
+  // its cross is the first on the page after the print card's two and the nozzle's
   std::vector<lv_obj_t *> crosses;
   std::function<void(lv_obj_t *)> collect = [&](lv_obj_t *obj) {
     if (lv_obj_check_type(obj, &lv_label_class) && std::strcmp(lv_label_get_text(obj), LV_SYMBOL_CLOSE) == 0) {
@@ -1485,8 +1927,8 @@ static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
     }
   };
   collect(home);
-  assert(crosses.size() >= 5);  // print, nozzle, bed, temperatures, move
-  lv_event_send(crosses[2], LV_EVENT_CLICKED, nullptr);
+  assert(crosses.size() >= 6);  // last print, print, nozzle, bed, temperatures, move
+  lv_event_send(crosses[3], LV_EVENT_CLICKED, nullptr);
   lv_timer_handler();
   lv_event_send(done, LV_EVENT_CLICKED, nullptr);
   lv_timer_handler();
@@ -1893,6 +2335,49 @@ static void test_temperature_on_one_line() {
   lv_obj_del(root);
 }
 
+// The number pad's own presets, and a heater that is off but still hot.
+static void test_heater_pad() {
+  auto *root = lv_obj_create(lv_scr_act());
+  lv_obj_set_size(root, 400, 400);
+  KWebSocketClient ws(nullptr);
+  {
+    Numpad numpad(root);
+    numpad.cover_from(0);
+    auto *pad = lv_obj_get_child(root, 0);
+    SensorContainer sensor(ws, root, Icons::BED, "Bed", lv_color_white(), true, true, numpad, "heater_bed", nullptr, nullptr);
+    sensor.card();
+    sensor.update_target(0);
+    sensor.update_value(50);
+    const auto cooling = [root] { return !lv_obj_has_flag(find_label(root, "Cooling"), LV_OBJ_FLAG_HIDDEN); };
+    assert(cooling());
+    sensor.update_value(47);
+    assert(cooling());  // no flicker at the limit
+    sensor.update_value(46);
+    assert(!cooling());
+
+    lv_event_send(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
+    assert(!find_label(pad, "Off"));  // it is
+    lv_event_send(lv_obj_get_parent(find_label(pad, "PETG 75°")), LV_EVENT_CLICKED, nullptr);
+    assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=75");
+    assert(lv_obj_has_flag(pad, LV_OBJ_FLAG_HIDDEN));
+    lv_timer_handler();  // gone, as it is not in use
+    assert(!find_label(pad, "PETG 75°"));
+    sensor.update_target(75);
+    lv_event_send(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
+    lv_event_send(lv_obj_get_parent(find_label(pad, "Off")), LV_EVENT_CLICKED, nullptr);
+    assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0");
+    lv_timer_handler();
+
+    printer_state("printing");
+    lv_event_send(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
+    assert(!find_label(pad, "Off") && !find_label(pad, "PETG 75°"));
+    numpad.background();
+    State::get_instance()->reset();
+    lv_timer_handler();
+  }
+  lv_obj_del(root);
+}
+
 static void test_dryers() {
   std::vector<std::string> sent;
   DryerPanel panel([&sent](const std::string &gcode) { sent.push_back(gcode); });
@@ -1926,6 +2411,7 @@ static void test_dryers() {
   assert(panel.units(false).size() == 2 && panel.units(true).empty() && lv_obj_get_child_cnt(tab) == 1);
   const auto &one = panel.units(false)[0];
   assert(one.minutes_left == 234 && one.temperature == 41 && one.humidity == -1 && one.hottest == 55);  // was seconds
+  assert(one.percent == 2 && panel.units(false)[1].percent == 0);
   assert(one.spools.size() == 1 && one.spools[0].filled);
   assert(panel.units(false)[1].minutes_left == 480 && panel.units(false)[1].hottest == 65);
   panel.show(false);
@@ -1972,12 +2458,36 @@ static void test_dryers() {
   panel.ask(panel.units(false)[0], 70, 8, false);
   assert(sent.size() == 4);
 
+  // the sheet starts from what the most delicate of the filled slots can take
+  for (const bool pla : {false, true}) {
+    report({{"AFC_ACE2 two", {{"ace_connected", true}, {"ace_dryer", "stop"}, {"ace_temp", 25}, {"ace_humidity", 40}}},
+            {"AFC_lane lane1", lane("PETG", true)}, {"AFC_lane lane2", lane("PLA", pla)}});
+    panel.detect();
+    panel.attach(tab, true);
+    panel.show(false);
+    press("Dry");
+    assert(find_label(lv_scr_act(), pla ? "Loaded: PETG, PLA" : "Loaded: PETG"));
+    press("Start drying");
+    assert(sent.back() == (pla ? "AFC_ACE_DRY UNIT=two TEMP=55 DURATION=480" : "AFC_ACE_DRY UNIT=two TEMP=70 DURATION=480"));
+  }
+
   // a VDS only without an ACE
   report({{"creator5_dryer", vds}});
   panel.detect();
   panel.attach(tab, true);
   assert(panel.units(false).empty() && panel.units(true).size() == 2);
   assert(panel.units(true)[0].drying && panel.units(true)[0].minutes_left == 95 && !panel.units(true)[1].drying);
+  // a VDS says only what is left: how far it is shows once a start was seen
+  for (const auto &step : std::vector<std::pair<int, int>>{{480, 0}, {360, 25}}) {
+    vds["chambers"]["B"] = chamber(true, step.first);
+    report({{"creator5_dryer", vds}});
+    panel.detect();
+    assert(panel.units(true)[0].percent == -1 && panel.units(true)[1].percent == step.second);
+  }
+  vds["chambers"]["B"] = chamber(false, 0);
+  report({{"creator5_dryer", vds}});
+  panel.detect();
+  panel.attach(tab, true);
 
   panel.show(true);
   assert(lv_obj_get_child_cnt(tab) == 2);
@@ -2249,12 +2759,18 @@ int main(int argc, char **argv) {
   test_macro_buttons();
   test_dryers();
   test_temperature_on_one_line();
+  test_heat_eta();
+  test_heater_pad();
   test_japanese_font();
   test_snake();
   test_sleep_animations();
   KWebSocketClient ws(nullptr);
   std::mutex lock;
   test_extruder_tools(ws, lock);
+  test_cold_nozzle(ws, lock);
+  test_move_area();
+  test_bed_map(ws, lock);
+  test_print_status(ws, lock);
   printer_state("standby");
 
   // Optional fixture from the simulator for inspecting the actual rendered UI.
@@ -2277,6 +2793,10 @@ int main(int argc, char **argv) {
     const int limit = limit_setting == nullptr ? -1 : std::atoi(limit_setting);
     int loaded = 0;
     while (!requests.empty() && (limit < 0 || loaded < limit)) {
+      if (requests.front().method == "server.history.get_job") {
+        reply("server.history.get_job", {{"result", {{"job", {{"status", "completed"}, {"end_time", 1000000000}}}}}});
+        continue;
+      }
       const auto path = requests.front().params["filename"].get<std::string>();
       reply("server.files.metadata", {{"result", data["metadata"][path]}});
       ++loaded;
@@ -2328,6 +2848,8 @@ int main(int argc, char **argv) {
   test_source_tabs(panel);
   test_tile_activation(panel);
   test_large_library(panel);
+  test_sort_and_search(panel);
+  test_last_print(panel);
   test_usb_metadata_scan(panel);
   reply_files(file_list());
   auto *grid = lv_obj_get_parent(lv_obj_get_parent(label("part_0")));
@@ -2464,11 +2986,11 @@ int main(int argc, char **argv) {
   click("Delete");
   assert(find_label(lv_layer_top(), "Delete file"));
   auto *dialog = lv_obj_get_parent(find_label(lv_layer_top(), "Delete file"));
-  choose(dialog, 1); // cancel
+  choose(dialog, 0); // cancel
   assert(requests.empty());
   click("Delete");
   dialog = lv_obj_get_parent(find_label(lv_layer_top(), "Delete file"));
-  choose(dialog, 0);
+  choose(dialog, 1);
   assert(requests.front().params["path"] == "gcodes/usb/models/a \"b\".gcode");
   reply("server.files.delete_file", {{"result", {{"action", "delete_file"}}}});
   reply_files({{"result", json::array()}}, true);

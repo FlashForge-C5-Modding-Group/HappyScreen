@@ -237,6 +237,7 @@ void GuppyScreen::loop() {
   uint32_t sleep_checked = lv_tick_get();
   uint32_t saver_after = 0;  // ms, 0 for not now
   bool saver_stays = false;  // and the display does not go off
+  bool light_out = false;    // by itself, until a touch
   Screensaver &saver = *screensaver;
   MainPanel &main_panel = instance->main_panel;
   SelfUpdate self_update;
@@ -265,6 +266,7 @@ void GuppyScreen::loop() {
     if (lv_tick_elaps(sleep_checked) >= 1000) {
       sleep_checked = lv_tick_get();
       display_sleep = conf->get<int32_t>("/ui/display_sleep_sec") * 1000;
+      light_out = main_panel.tend_light(lv_disp_get_inactive_time(NULL));
       const int32_t saver_sec = conf->get<int32_t>("/ui/screensaver_sec", -1);
       const bool allowed = !main_panel.printing() || conf->get<bool>("/ui/screensaver_print", true);
       if (!is_sleeping.load()) {  // a print that ends does not light the display up again
@@ -274,6 +276,9 @@ void GuppyScreen::loop() {
       if (saver.shown() && !is_sleeping.load()) {
         saver.update(main_panel.screensaver_info());
       }
+    }
+    if (light_out && lv_disp_get_inactive_time(NULL) < 1000) {
+      light_out = main_panel.tend_light(0);
     }
     if (lv_tick_elaps(update_checked) >= 3000) {
       update_checked = lv_tick_get();

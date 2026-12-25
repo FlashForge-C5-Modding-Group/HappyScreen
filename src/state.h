@@ -22,6 +22,8 @@ class State : public NotifyConsumer {
   void set_data(const std::string &key, json &j, const std::string &json_path);
   json &get_data();
   json &get_data(const json::json_pointer &ptr);
+  // the same for what is asked with every update: nothing to parse, nothing added
+  const json &get(std::initializer_list<std::string_view> path);
 
   void consume(json &j);
   bool consume_while_asleep() const { return true; }

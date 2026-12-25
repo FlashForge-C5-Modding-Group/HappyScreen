@@ -133,9 +133,10 @@ void ExcludeObjectPanel::close() {
 }
 
 void ExcludeObjectPanel::consume(json &j) {
-  const auto state = j["/params/0/print_stats/state"_json_pointer];
+  const json &status = changed_status(j);
+  const json &state = json_at(status, {"print_stats", "state"});
   const bool over = state.is_string() && state != "printing" && state != "paused";
-  if (!is_foreground || (!over && j["/params/0/exclude_object"_json_pointer].is_null())) {
+  if (!is_foreground || (!over && json_at(status, {"exclude_object"}).is_null())) {
     return;
   }
   std::lock_guard<std::mutex> lock(lv_lock);

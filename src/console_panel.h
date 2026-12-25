@@ -6,7 +6,8 @@
 #include "lvgl/lvgl.h"
 
 #include <mutex>
-#include <list>
+#include <string>
+#include <vector>
 
 class ConsolePanel {
  public:
@@ -31,6 +32,15 @@ class ConsolePanel {
 
  private:
   void append_gcode(const std::string &gcode);
+  void add_line(const std::string &line);
+  void send(const std::string &gcode);
+  void open_keyboard();
+  void close_keyboard();
+  void follow();
+  void handle_scroll();
+  void open_history();
+  void close_history();
+  void update_history_btn();
   std::string colourize(const std::string &text) const;
   KWebSocketClient &ws;
   std::mutex &lv_lock;
@@ -41,7 +51,13 @@ class ConsolePanel {
   lv_obj_t *bottom_cont;  // the entry row: gcode line and the clear tile
   lv_obj_t *input;
   lv_obj_t *kb;
+  ButtonContainer history_btn;
+  ButtonContainer messages_btn;
   ButtonContainer delete_btn;
+  lv_obj_t *newest_btn = nullptr;  // made when the log is first scrolled up
+  lv_obj_t *history_sheet = nullptr;
+  std::vector<std::string> sent;  // what was typed here, newest first
+  bool reading = false;  // scrolled up: new lines leave the log where it is
   bool gcode_input_enabled = false;
   bool colours = true;
 };

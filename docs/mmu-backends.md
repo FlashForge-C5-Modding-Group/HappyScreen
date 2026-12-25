@@ -142,6 +142,7 @@ load actually needs.
 |---|---|---|
 | `loaded_slot` | `int` | index loaded to the tool, `-1` = none |
 | `activity` | `MmuActivity` | `Idle`, `Loading`, `Unloading`, `Swapping`, `Ejecting`, `Moving`, `Error` — map your own status onto the nearest, and report `Moving` for anything else that moves. The panel owns the wording it shows |
+| `moving_slot` | `int` | index the activity is about: loaded, unloaded or, for a swap, coming next. `-1` = none or not known |
 | `message` | `string` | banner text, `""` = none |
 | `message_error` | `bool` | the banner is a fault (red) rather than information (amber) |
 | `error` | `bool` | unit stopped; tapping the banner calls `reset_failure()` |

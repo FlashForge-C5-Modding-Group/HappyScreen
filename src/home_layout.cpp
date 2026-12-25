@@ -216,6 +216,17 @@ bool HomeLayout::move(const std::string &id, size_t page, Cell cell) {
   return true;
 }
 
+bool HomeLayout::drag(const std::string &id, size_t page, Cell cell, Cell over) {
+  if (move(id, page, cell)) {
+    return true;
+  }
+  const auto under = std::find_if(pages_[page].begin(), pages_[page].end(), [&](const Item &item) {
+    return over.col >= item.col && over.col < item.col + item.cols && over.row >= item.row &&
+           over.row < item.row + item.rows;
+  });
+  return under != pages_[page].end() && swap(id, std::string(under->id));
+}
+
 bool HomeLayout::can_resize(const std::string &id, int cols, int rows) const {
   HomeLayout copy = *this;
   return copy.resize(id, cols, rows);

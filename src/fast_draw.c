@@ -173,9 +173,104 @@ void fast_draw_blend(lv_draw_ctx_t *draw_ctx, const lv_draw_sw_blend_dsc_t *dsc)
   }
 }
 
+// Where a zoomed image looks for a pixel along one axis: the one it is in, which
+// neighbour is nearest and how much that counts.
+struct sample {
+  int32_t at;
+  int32_t next;
+  int32_t share;
+};
+
+static inline struct sample sample_at(int32_t position_256) {
+  const int32_t part = position_256 & 0xFF;
+  const struct sample s = {position_256 >> 8, part < 0x80 ? -1 : 1, (part < 0x80 ? 0x7F - part : part - 0x80) * 2};
+  return s;
+}
+
+// One line of a zoomed icon, as lv_draw_sw_transform works out its alpha.
+static void icon_line(const lv_opa_t *icon, int32_t w, int32_t h, int32_t x_256, int32_t y_256, int32_t step,
+                      lv_opa_t *out, int32_t count) {
+  const struct sample y = sample_at(y_256);
+  if (y.at < 0 || y.at >= h) {
+    memset(out, 0, count);
+    return;
+  }
+  const lv_opa_t *row = icon + y.at * w;
+  const bool y_edge = y.at + y.next < 0 || y.at + y.next >= h;
+  for (int32_t i = 0; i < count; i++, x_256 += step) {
+    const struct sample x = sample_at(x_256);
+    if (x.at < 0 || x.at >= w) {
+      out[i] = 0;
+      continue;
+    }
+    const int32_t here = row[x.at];
+    if (x.at + x.next < 0 || x.at + x.next >= w) {
+      out[i] = (here * (0xFF - x.share)) >> 8;
+    } else if (y_edge) {
+      out[i] = (here * (0xFF - y.share)) >> 8;
+    } else {
+      const int32_t beside = (row[x.at + x.next] * x.share + here * (0x100 - x.share)) >> 8;
+      const int32_t above = (row[x.at + y.next * w] * y.share + here * (0x100 - y.share)) >> 8;
+      out[i] = (above + beside) >> 1;
+    }
+  }
+}
+
+// The icons: only their alpha is kept, a quarter of the size, and LVGL cannot
+// zoom that. Anything else is left to LVGL.
+static lv_res_t draw_icon(lv_draw_ctx_t *draw_ctx, const lv_draw_img_dsc_t *dsc, const lv_area_t *coords,
+                          const void *src) {
+  const lv_img_dsc_t *img = src;
+  if (lv_img_src_get_type(src) != LV_IMG_SRC_VARIABLE || img->header.cf != LV_IMG_CF_ALPHA_8BIT || dsc->angle != 0) {
+    return LV_RES_INV;
+  }
+  const int32_t w = img->header.w;
+  const int32_t h = img->header.h;
+  const bool zoomed = dsc->zoom != LV_IMG_ZOOM_NONE;
+  lv_area_t area = *coords;
+  if (zoomed) {
+    _lv_img_buf_get_transformed_area(&area, w, h, 0, dsc->zoom, &dsc->pivot);
+    lv_area_move(&area, coords->x1, coords->y1);
+  }
+  if (!_lv_area_intersect(&area, &area, draw_ctx->clip_area)) {
+    return LV_RES_OK;
+  }
+  const lv_coord_t width = lv_area_get_width(&area);
+  lv_opa_t *mask = lv_mem_buf_get(width);
+  const bool masked = lv_draw_mask_is_any(&area);
+  lv_draw_sw_blend_dsc_t blend = {
+    .blend_area = &area,
+    .mask_area = &area,
+    .mask_buf = mask,
+    .mask_res = LV_DRAW_MASK_RES_CHANGED,
+    .color = lv_color_mix(dsc->recolor, lv_color_white(), dsc->recolor_opa),
+    .opa = dsc->opa,
+    .blend_mode = dsc->blend_mode,
+  };
+  const int32_t step = zoomed ? 256 * 256 / dsc->zoom : 256;
+  const int32_t left = zoomed ? (area.x1 - coords->x1 - dsc->pivot.x) * step + dsc->pivot.x * 256 + 0x80 : 0;
+  const lv_coord_t bottom = area.y2;
+  for (; area.y1 <= bottom; area.y1++) {
+    area.y2 = area.y1;
+    const int32_t y = area.y1 - coords->y1;
+    if (zoomed) {
+      icon_line(img->data, w, h, left, (y - dsc->pivot.y) * step + dsc->pivot.y * 256 + 0x80, step, mask, width);
+    } else {
+      memcpy(mask, img->data + y * w + area.x1 - coords->x1, width);
+    }
+    if (masked && lv_draw_mask_apply(mask, area.x1, area.y1, width) == LV_DRAW_MASK_RES_TRANSP) {
+      continue;
+    }
+    lv_draw_sw_blend(draw_ctx, &blend);
+  }
+  lv_mem_buf_release(mask);
+  return LV_RES_OK;
+}
+
 void fast_draw_ctx_init(lv_disp_drv_t *drv, lv_draw_ctx_t *draw_ctx) {
   lv_draw_sw_init_ctx(drv, draw_ctx);
   ((lv_draw_sw_ctx_t *)draw_ctx)->blend = fast_draw_blend;
+  draw_ctx->draw_img = draw_icon;
 }
 
 void fast_draw_rotate(const lv_color_t *in, lv_color_t *out, int32_t w, int32_t h, bool is_270) {

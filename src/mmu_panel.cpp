@@ -70,6 +70,8 @@ void paint_spool(lv_obj_t *spool, lv_color_t colour, bool known) {
   lv_obj_set_style_border_color(lv_obj_get_child(spool, 0), rim, 0);
 }
 
+static bool runs_low(int percent) { return percent >= 0 && percent <= 10; }
+
 static lv_color_t left_colour(int percent) {
   return percent <= 10 ? col(DANGER) : percent <= 25 ? col(WARNING) : col(SUCCESS);
 }
@@ -420,6 +422,7 @@ void MmuPanel::clear() {
 void MmuPanel::refresh() {
   slots.clear();
   loaded_idx = -1;
+  moving_idx = -1;
   activity = MmuActivity::Idle;
   message = "";
   message_error = false;
@@ -444,6 +447,7 @@ void MmuPanel::refresh() {
     }
   }
   loaded_idx = backend->loaded_slot;
+  moving_idx = backend->moving_slot;
   activity = backend->activity;
   message = backend->message;
   message_error = backend->message_error;
@@ -474,6 +478,26 @@ static const char *activity_text(MmuActivity a) {
   return "Idle";
 }
 
+std::string MmuPanel::activity_line() const {
+  if (moving_idx < 0) {
+    return I18n::tr(activity_text(activity)) + std::string(activity == MmuActivity::Error ? "" : "...");
+  }
+  const MmuSlot &slot = slots[moving_idx];
+  const std::string name = slot.head >= 0 ? slot.name : slot_label(slot, moving_idx);
+  // a head's own slot is named after that head
+  const bool named_head = slot.head >= 0 && !slot.direct;
+  switch (activity) {
+    case MmuActivity::Loading:
+      return named_head ? fmt::format(I18n::tr("Loading {} into head T{}..."), name, slot.head)
+                        : fmt::format(I18n::tr("Loading {}..."), name);
+    case MmuActivity::Unloading:
+      return named_head ? fmt::format(I18n::tr("Unloading {} from head T{}..."), name, slot.head)
+                        : fmt::format(I18n::tr("Unloading {}..."), name);
+    default:
+      return fmt::format(I18n::tr("Changing to {}..."), name);
+  }
+}
+
 int MmuPanel::remaining_pct(const MmuSlot &slot) const {
   if (!(spoolman_active || weight_active) || slot.weight <= 0 || slot.full_weight <= 0) {
     return -1;
@@ -496,11 +520,12 @@ lv_color_t MmuPanel::slot_colour(const MmuSlot &slot, bool *valid) {
   *valid = parse_colour(slot.colour, &c);
   return c;
 }
-// Upright, four cards share their row two by two, and it is laid out by now.
+// Upright, four cards share their row two by two. Its width is known by now;
+// its height still changes when the dryer's tab strip comes in above.
 static void size_card(lv_obj_t *card) {
   if (tall()) {
     const lv_obj_t *row = lv_obj_get_parent(card);
-    lv_obj_set_size(card, (lv_obj_get_content_width(row) - gap()) / 2, (lv_obj_get_content_height(row) - gap()) / 2);
+    lv_obj_set_size(card, (lv_obj_get_content_width(row) - gap()) / 2, LV_PCT(49));
     return;
   }
   lv_obj_set_height(card, LV_PCT(100));
@@ -530,7 +555,7 @@ void MmuPanel::rebuild_grid(size_t page_count) {
 
   // a line more on every card makes room by a smaller spool, so they line up
   built_vendors = has_vendors(slots);
-  const int spool_size = scale_r(single_row_mode ? 72 : built_vendors ? 33 : 42);
+  const int spool_size = scale_r(single_row_mode ? 72 : !built_vendors ? 42 : tall() ? 27 : 33);
 
   // rows flex-grow, so hiding row 2 hands its share of the height to row 1
   if (single_row_mode) {
@@ -608,6 +633,8 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     card.left_text = lv_label_create(foot);
     lv_obj_add_style(card.left_text, &styles().dim_label, 0);
     lv_obj_set_style_text_font(card.left_text, scale_font(10), 0);
+    paint(card.left_text, col(DANGER));  // seen once it runs low
+    lv_obj_set_style_radius(card.left_text, radius_sm() / 2, 0);
     lv_label_set_text(card.left_text, "");
 
     visible_cards.push_back(card);
@@ -727,7 +754,11 @@ void MmuPanel::populate() {
     lv_bar_set_value(card.left, std::max(0, pct), LV_ANIM_OFF);
     lv_obj_set_style_opa(card.left, pct < 0 ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(card.left, left_colour(pct), LV_PART_INDICATOR);
-    set_label_if_changed(card.left_text, left_text(slot).c_str());
+    const bool low = runs_low(pct);
+    set_label_if_changed(card.left_text, ((low ? I18n::tr("Low") + std::string(" ") : "") + left_text(slot)).c_str());
+    lv_obj_set_style_text_color(card.left_text, col(low ? TEXT : TEXT_DIM), 0);
+    lv_obj_set_style_bg_opa(card.left_text, low ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_hor(card.left_text, low ? scale_r(3) : 0, 0);
 
     // Line 1: slot and tool (e.g. "S1 (T0)", "S1 (T0) (B)")
     std::string tool_str = slot_label(slot, slot_idx);
@@ -736,15 +767,17 @@ void MmuPanel::populate() {
     }
     lv_label_set_text(card.title, tool_str.c_str());
 
-    set_label_if_changed(card.material, material_text(slot));
+    const bool moving = (int)slot_idx == moving_idx;
+    set_label_if_changed(card.material, moving ? I18n::tr(activity_text(activity)) : material_text(slot));
     if (card.vendor != NULL && vendor_text(slot) != lv_label_get_text(card.vendor)) {
       (lv_label_set_text)(card.vendor, vendor_text(slot).c_str());  // a name, never a word to translate
     }
 
-    // the loaded lane outlines itself in the accent, a step heavier than the
-    // hairline the others wear
-    lv_obj_set_style_border_color(card.cont, slot.tool_loaded ? primary : col(BORDER), 0);
-    lv_obj_set_style_border_width(card.cont, slot.tool_loaded ? scale_r(2) : border_w(), 0);
+    // the loaded lane, and the one on its way, outlines itself in the accent,
+    // a step heavier than the hairline the others wear
+    const bool outlined = slot.tool_loaded || moving;
+    lv_obj_set_style_border_color(card.cont, outlined ? primary : col(BORDER), 0);
+    lv_obj_set_style_border_width(card.cont, outlined ? scale_r(2) : border_w(), 0);
   }
 
   // Detailed messages use the same top overlay as Klipper errors, even on
@@ -780,8 +813,7 @@ void MmuPanel::populate() {
     lv_obj_set_style_bg_opa(status_bar, LV_OPA_TRANSP, 0);
     std::string text;
     if (activity != MmuActivity::Idle) {
-      text = activity == MmuActivity::Error ? activity_text(activity)
-                                            : fmt::format("{}...", activity_text(activity));
+      text = activity_line();
     } else if (loaded_idx >= 0 && (size_t)loaded_idx < slots.size()) {
       const MmuSlot &slot = slots[loaded_idx];
       const std::string label = slot_label(slot, loaded_idx);
@@ -897,7 +929,7 @@ void MmuPanel::consume(json &j) {
     return;
   }
 
-  auto &pstat_state = j["/params/0/print_stats/state"_json_pointer];
+  const json &pstat_state = json_at(changed_status(j), {"print_stats", "state"});
   const bool mmu_updated = backend != NULL && backend->owns_update(j);
 
   if (pstat_state.is_null() && !mmu_updated) {
@@ -1048,7 +1080,11 @@ void MmuPanel::update_edit_preview() {
     if (pct >= 0 && slot.weight <= slot.full_weight) {
       left += fmt::format("  •  {}%", pct);
     }
+    if (runs_low(pct)) {
+      left += fmt::format("  •  {}", I18n::tr("Low"));
+    }
   }
+  lv_obj_set_style_text_color(edit_left_lbl, col(runs_low(pct) ? DANGER : TEXT), 0);
   say(edit_left_lbl, left);
 
   // The infinite-spool wiring, named both ways: the slot that takes over when this

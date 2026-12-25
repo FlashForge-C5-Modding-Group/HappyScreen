@@ -1,7 +1,9 @@
 #include "init_panel.h"
+#include "error_help.h"
 #include "utils.h"
 #include "state.h"
 #include "config.h"
+#include "message_log.h"
 #include "mmu_panel.h"
 #include "notification_banner.h"
 #include "logger.h"
@@ -11,6 +13,10 @@ using namespace Theme;
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <set>
 #include <cstdio>
 
@@ -45,42 +51,91 @@ static void drop_unused_settings(json &reply) {
   reply[ptr] = std::move(kept);
 }
 
+static constexpr const char *CONNECTING = "Connecting to the printer";
+static constexpr const char *CONNECTING_DETAIL = "This takes a moment after switching it on.";
+static constexpr const char *STARTING = "The printer is starting";
+static constexpr const char *STARTING_DETAIL = "Waiting for Klipper...";
+
+// What to subscribe to of an object, null for all of it. Klipper's clocks, the
+// machine's position, heater power and fan speeds in rpm are new with every
+// update, so of the objects that have those only what a panel reads is asked for.
+static json fields_of(const std::string &object) {
+  static const struct {
+    const char *prefix;  // the whole name, unless it ends in a space
+    std::vector<const char *> fields;
+  } READ[] = {
+    {"configfile", {"settings"}},  // its raw config is the same again
+    {"toolhead", {"extruder", "homed_axes", "position", "axis_minimum", "axis_maximum"}},
+    {"gcode_move", {"speed_factor", "extrude_factor", "homing_origin", "gcode_position"}},
+    {"motion_report", {"live_velocity", "live_extruder_velocity"}},
+    {"virtual_sdcard", {"progress"}},
+    {"heater_bed", {"temperature", "target"}},
+    {"heater_generic ", {"temperature", "target"}},
+    {"temperature_sensor ", {"temperature"}},
+    {"temperature_fan ", {"temperature", "target", "speed"}},
+    {"fan", {"speed"}},
+    {"fan_generic ", {"speed"}},
+    {"heater_fan ", {"speed"}},
+    {"controller_fan ", {"speed"}}};
+  for (const auto &known : READ) {
+    const size_t length = std::strlen(known.prefix);
+    if (known.prefix[length - 1] == ' ' ? object.compare(0, length, known.prefix) == 0 : object == known.prefix) {
+      return known.fields;
+    }
+  }
+  // "extruder", "extruder1", but not "extruder_stepper x"
+  if (object.rfind("extruder", 0) == 0 && object.find_first_not_of("0123456789", 8) == std::string::npos) {
+    return {"temperature", "target", "pressure_advance"};
+  }
+  return nullptr;
+}
+
 InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
   : cont(lv_obj_create(lv_scr_act()))
   , title(lv_label_create(cont))
   , label(lv_label_create(cont))
+  , reason(lv_label_create(cont))
   , buttons(create_row(cont))
   , main_panel(mp)
   , lv_lock(l)
 {
-  // a centred card: one line while Klipper starts; its error, however long, and
-  // the buttons for it when it does not
+  // a centred card: what it waits for while Klipper starts; why, in Klipper's
+  // words and in plain ones, and the buttons for it when it does not
   lv_obj_add_style(cont, &styles().panel, 0);
-  lv_obj_set_size(cont, std::min<int>(scale_w(300), lv_disp_get_hor_res(NULL) - 4 * gap()), LV_SIZE_CONTENT);
+  lv_obj_set_size(cont, std::min<int>(scale_w(350), lv_disp_get_hor_res(NULL) - 4 * gap()), LV_SIZE_CONTENT);
   lv_obj_set_style_max_height(cont, lv_disp_get_ver_res(NULL) - 4 * gap(), 0);
   lv_obj_set_style_pad_all(cont, 2 * gap(), 0);
-  lv_obj_set_style_pad_row(cont, 2 * gap(), 0);
+  lv_obj_set_style_pad_row(cont, gap() + gap() / 2, 0);
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
   lv_obj_align(cont, LV_ALIGN_CENTER, tall() ? 0 : scale_w(24), tall() ? -scale_r(24) : 0);  // clear of the navigation
   manage_scroll(cont);
 
   lv_obj_set_width(title, LV_PCT(100));
   lv_obj_set_style_text_font(title, scale_font(16), 0);
+  fit_text(title);
   lv_obj_set_width(label, LV_PCT(100));
+  lv_obj_set_width(reason, LV_PCT(100));
+  lv_obj_set_style_text_font(reason, scale_font(12), 0);
+  lv_obj_set_style_text_color(reason, col(TEXT_DIM), 0);
   lv_obj_set_size(buttons, LV_PCT(100), scale_r(42));
   lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
-  auto *restart = create_text_btn(buttons, "Restart Klipper", [](lv_event_t *e) {
+  // resets the control boards too, so also brings back one that shut down
+  firmware_btn = create_text_btn(buttons, "Restart firmware", [](lv_event_t *e) {
     static_cast<InitPanel *>(lv_event_get_user_data(e))->restart_klipper(false);
   }, this);
-  auto *console = create_text_btn(buttons, "Console", [](lv_event_t *e) {
+  klipper_btn = create_text_btn(buttons, "Restart Klipper", [](lv_event_t *e) {
+    static_cast<InitPanel *>(lv_event_get_user_data(e))->restart_klipper(true);
+  }, this);
+  // the console has all of the message, and what came before it
+  auto *details = create_text_btn(buttons, "Details", [](lv_event_t *e) {
     static_cast<InitPanel *>(lv_event_get_user_data(e))->main_panel.open_console_page();
   }, this);
-  paint(restart, col(SUCCESS));
-  for (auto *button : {restart, console}) {
+  paint(firmware_btn, col(SUCCESS));
+  for (auto *button : {firmware_btn, klipper_btn, details}) {
     lv_obj_set_size(button, 0, LV_PCT(100));
-    lv_obj_set_flex_grow(button, button == restart ? 2 : 1);
+    lv_obj_set_flex_grow(button, button == details ? 2 : 3);
   }
-  set_message(LV_SYMBOL_WARNING " Waiting for Moonraker to start...");
+  set_message(CONNECTING, CONNECTING_DETAIL);
 
   // Moonraker does not always say when a start fails, so ask while it waits.
   poll_timer = lv_timer_create([](lv_timer_t *timer) {
@@ -102,7 +157,7 @@ InitPanel::~InitPanel() {
 
 void InitPanel::websocket_connected(KWebSocketClient &ws) {
   LOG_DEBUG("init panel websocket connected");
-  begin_waiting(LV_SYMBOL_WARNING " Waiting for Klipper to start...", false);
+  begin_waiting(STARTING, STARTING_DETAIL, false);
   {
     std::lock_guard<std::mutex> lock(lv_lock);
     connection = &ws;
@@ -146,10 +201,7 @@ void InitPanel::start_initialization(KWebSocketClient &ws) {
     main_panel.set_firmware_restart_available(klipper_connected);
     if (klippy_state != "ready") {
       LOG_DEBUG("Klipper is not ready (state: {})", klippy_state.empty() ? "unknown" : klippy_state);
-      begin_waiting(klipper_connected
-                        ? LV_SYMBOL_WARNING " Waiting for Klipper to be ready..."
-                        : LV_SYMBOL_WARNING " Waiting for Klipper to start...",
-                    klipper_connected);
+      begin_waiting(STARTING, STARTING_DETAIL, klipper_connected);
       show_klippy_state(info);
       wait_for_klipper(generation);
       return;
@@ -182,13 +234,13 @@ void InitPanel::start_initialization(KWebSocketClient &ws) {
     this->main_panel.create_leds(display_leds);
 
     // Everything except what nothing here reads: MCU and host stats change on
-    // every update, and configfile's raw config doubles its settings
+    // every update
     const auto objects_ptr = "/result/objects"_json_pointer;
     if (d.contains(objects_ptr) && !d[objects_ptr].is_null()) {
       auto objs = d[objects_ptr];
       json sub_objs;
       const char *skip_prefixes[] = {"gcode_macro ", "mcu ", "tmc"};
-      const char *skip_names[] = {"mcu", "system_stats", "gcode", "stepper_enable", "bed_mesh"};
+      const char *skip_names[] = {"mcu", "system_stats", "gcode", "stepper_enable", "bed_mesh", "idle_timeout", "c5_board_fans"};
       for (auto &obj : objs) {
         std::string obj_name = obj.template get<std::string>();
         bool skip = false;
@@ -201,11 +253,7 @@ void InitPanel::start_initialization(KWebSocketClient &ws) {
         if (skip) {
           continue;
         }
-        if (obj_name == "configfile") {
-          sub_objs[obj_name] = json::array({"settings"});
-        } else {
-          sub_objs[obj_name] = nullptr;
-        }
+        sub_objs[obj_name] = fields_of(obj_name);
       }
 
       // runs again on every klipper reconnect, so the tab has to follow the
@@ -248,6 +296,11 @@ void InitPanel::start_initialization(KWebSocketClient &ws) {
         State::get_instance()->set_data("printer_state", data, "/result/status");
         this->main_panel.init(data);
         LOG_DEBUG("done init");
+#ifdef __GLIBC__
+        // the settings came as megabytes of json, now holes in the heap
+        data = nullptr;
+        malloc_trim(0);
+#endif
         initialization_complete(generation);
       });
     } else {
@@ -305,6 +358,7 @@ bool InitPanel::show_klippy_state(json &printer_info) {
       }
       if (message != error) {
         shown = message;
+        MessageLog::add(message, true);
       }
       show_error(state == "error" ? "Klipper could not start" : "Klipper has stopped", message);
     } else if (down && lv_tick_elaps(down_since) > 20000 && !settling) {
@@ -323,12 +377,21 @@ void InitPanel::show_error(const std::string &heading, const std::string &messag
     return;  // the same one, perhaps scrolled or behind the console by now
   }
   error = message;
+  step = nullptr;
   lv_label_set_text(title, fmt::format(LV_SYMBOL_WARNING "  {}", I18n::tr(heading.c_str())).c_str());
-  lv_label_set_text(label, message.c_str());
-  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
-  for (auto *part : {title, buttons}) {
-    lv_obj_clear_flag(part, LV_OBJ_FLAG_HIDDEN);
-  }
+  // plain words first and Klipper's own below them, or only those
+  const std::string first_line = message.substr(0, message.find('\n'));
+  const char *help = service_down ? nullptr : error_help(message);
+  lv_label_set_text(label, help != nullptr ? help : first_line.c_str());
+  (lv_label_set_text)(reason, first_line.c_str());
+  lv_obj_set_style_text_color(label, col(TEXT), 0);
+  const auto show = [](lv_obj_t *obj, bool visible) {
+    (visible ? lv_obj_clear_flag : lv_obj_add_flag)(obj, LV_OBJ_FLAG_HIDDEN);
+  };
+  show(reason, help != nullptr);
+  show(buttons, true);
+  show(firmware_btn, !service_down);
+  paint(klipper_btn, col(service_down ? SUCCESS : RAISED));
   lv_obj_set_style_border_width(cont, scale_r(2), 0);
   lv_obj_set_style_border_color(cont, col(DANGER), 0);
   lv_obj_scroll_to_y(cont, 0, LV_ANIM_OFF);
@@ -340,7 +403,19 @@ void InitPanel::show_error(const std::string &heading, const std::string &messag
 
 // caller holds lv_lock: the timer
 void InitPanel::ask_klippy_state() {
-  if (!waiting || connection == nullptr || lifecycle != Lifecycle::WaitingForKlipper) {
+  if (connection == nullptr) {
+    // off, asleep or at another address
+    if (step == CONNECTING && !hinted && lv_tick_elaps(step_since) > 20000) {
+      hinted = true;
+      auto *conf = Config::get_instance();
+      const std::string host = conf->printer(conf->printer_in_use()).host;
+      if (host != "127.0.0.1" && host != "localhost") {  // the printer this screen is in is on
+        lv_label_set_text(label, fmt::format(I18n::tr("No answer from {} yet. Is it switched on?"), host).c_str());
+      }
+    }
+    return;
+  }
+  if (!waiting || lifecycle != Lifecycle::WaitingForKlipper) {
     return;
   }
   auto *ws = connection;
@@ -352,20 +427,20 @@ void InitPanel::ask_klippy_state() {
   });
 }
 
-// A firmware restart also brings back a controller that shut down. When Klipper
-// itself is gone only Moonraker can start it.
+// The service is Klipper's own process: when that is gone only Moonraker can
+// start it.
 void InitPanel::restart_klipper(bool service) {
   if (connection == nullptr) {
     return;
   }
-  if (service_down || service) {
+  if (service) {
     connection->send_jsonrpc("machine.services.restart", {{"service", "klipper"}});
   } else {
     connection->send_jsonrpc("printer.firmware_restart");
   }
   restarted_at = lv_tick_get();
   down_since = restarted_at;
-  set_message(LV_SYMBOL_REFRESH "  Restarting Klipper...");
+  set_message("Restarting Klipper", "This takes a few seconds.");
   update_visibility();
 }
 
@@ -379,7 +454,7 @@ void InitPanel::initialization_complete(uint64_t generation) {
     waiting = false;
     restarted_at = 0;
     service_down = false;
-    set_message("");
+    lv_timer_pause(poll_timer);
     update_visibility();
   }
   main_panel.set_klipper_ready(true);
@@ -387,7 +462,7 @@ void InitPanel::initialization_complete(uint64_t generation) {
 
 void InitPanel::klippy_disconnected(KWebSocketClient &ws) {
   LOG_DEBUG("init panel Klipper disconnected");
-  begin_waiting(LV_SYMBOL_WARNING " Waiting for Klipper to start...", false);
+  begin_waiting(STARTING, STARTING_DETAIL, false);
   // A config parse failure commonly reaches Moonraker as a disconnect rather
   // than notify_klippy_shutdown.  Query its retained state after that event;
   // it changes to "error" once Klipper has finished attempting the startup.
@@ -396,7 +471,7 @@ void InitPanel::klippy_disconnected(KWebSocketClient &ws) {
 
 void InitPanel::klippy_shutdown(KWebSocketClient &ws) {
   LOG_DEBUG("init panel Klipper shutdown");
-  begin_waiting(LV_SYMBOL_WARNING " Waiting for Klipper to be ready...", true);
+  begin_waiting(STARTING, STARTING_DETAIL, true);
   // Startup failures are kept in printer.info.state_message and may occur
   // before this client can receive a live gcode-response notification.
   ws.send_jsonrpc("printer.info", [this](json &info) { show_klippy_state(info); });
@@ -412,31 +487,40 @@ void InitPanel::websocket_disconnected(KWebSocketClient &ws) {
 }
 
 void InitPanel::waiting_for_moonraker() {
-  begin_waiting(LV_SYMBOL_WARNING " Waiting for Moonraker to start...", false);
+  begin_waiting(CONNECTING, CONNECTING_DETAIL, false);
 }
 
-void InitPanel::begin_waiting(const char *message, bool firmware_restart_available) {
+void InitPanel::begin_waiting(const char *what, const char *detail, bool firmware_restart_available) {
   {
     std::lock_guard<std::mutex> lock(lv_lock);
     ++lifecycle_generation;
     lifecycle = Lifecycle::WaitingForKlipper;
     // Messages from the previous Klipper session are stale as soon as it goes down.
     NotificationBanner::instance().clear_all();
-    set_message(message);
+    set_message(what, detail);
     waiting = true;
+    lv_timer_resume(poll_timer);
     update_visibility();
   }
   main_panel.set_klipper_ready(false);
   main_panel.set_firmware_restart_available(firmware_restart_available);
 }
 
-// one line, and nothing to do about it yet
-void InitPanel::set_message(const char *message) {
+// what it waits for, and nothing to do about it yet
+void InitPanel::set_message(const char *what, const char *detail) {
+  if (step == what) {
+    return;  // each failed attempt to connect says so again
+  }
+  step = what;
+  step_since = lv_tick_get();
+  hinted = false;
   error.clear();
-  lv_label_set_text(label, message);
-  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_border_width(cont, 0, 0);
-  for (auto *part : {title, buttons}) {
+  lv_label_set_text(title, what);
+  lv_label_set_text(label, detail);
+  lv_obj_set_style_text_color(label, col(TEXT_DIM), 0);
+  lv_obj_set_style_border_width(cont, border_w(), 0);
+  lv_obj_set_style_border_color(cont, col(BORDER), 0);
+  for (auto *part : {reason, buttons}) {
     lv_obj_add_flag(part, LV_OBJ_FLAG_HIDDEN);
   }
 }

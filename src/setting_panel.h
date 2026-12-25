@@ -11,6 +11,7 @@
 #endif
 #include "colour_picker.h"
 #include "snake_game.h"
+#include "switches_page.h"
 #include "updates_page.h"
 #include "printers_page.h"
 #include "lvgl/lvgl.h"
@@ -20,6 +21,12 @@
 #include <mutex>
 #include <vector>
 
+// A card for a setting: its name, a line under it if it needs one, and room for
+// its control at the right.
+lv_obj_t *create_setting_row(lv_obj_t *page, const char *name, const char *detail);
+// The whole line of a setting works its control.
+void take_line(lv_obj_t *control);
+
 class SettingPanel {
  public:
   SettingPanel(KWebSocketClient &c, std::mutex &, lv_obj_t *parent);
@@ -28,9 +35,14 @@ class SettingPanel {
   lv_obj_t *get_container();
   void foreground();
   void background();  // another tab was opened
+  // where restart_here() was; false when this is another start
+  bool reopen();
 #ifndef COSMOS
   void moonraker_connected();
 #endif
+  // Klipper's switches are known, and change
+  void show_switches();
+  void consume(const json &status);
   void set_printer_name(const std::string &name);
   // Firmware restart is a Klipper RPC, so it only works while Moonraker is
   // connected to Klipper.
@@ -57,8 +69,12 @@ class SettingPanel {
   };
 
  private:
-  // saves a [theme] key and restarts: every style is built from the palette once
-  static void apply_theme(const char *key, const std::string &value);
+  // false when it is the same already, or could not be saved
+  static bool save_theme(const char *key, const std::string &value);
+  // for what is only read at the start, like the palette and the language: the
+  // new start opens this page again, scrolled to the same place
+  [[noreturn]] void restart_here();
+  void ask_reset_home();
   ColourPicker colour_picker;
   // a category in the menu at the left, and what it shows at the right
   struct Section {
@@ -100,6 +116,7 @@ class SettingPanel {
   size_t selected = 0;
   lv_obj_t *home_cont;
   lv_obj_t *prints_cont;
+  lv_obj_t *switches_cont;
   lv_obj_t *display_cont;
   lv_obj_t *language_cont;
   lv_obj_t *wifi_cont;
@@ -126,6 +143,7 @@ class SettingPanel {
   UpdateManagerClient update_manager;
 #endif
 
+  SwitchesPage switches;
   WifiPanel wifi_panel;
 #ifndef COSMOS
   UpdatesPage updates;

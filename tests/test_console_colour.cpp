@@ -2,6 +2,7 @@
 // text with the right colour on every character.
 #include "console_colour.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -95,6 +96,28 @@ static void check_spans(const std::string &input,
   CHECK(drawn.colour == colours);
 }
 
+// LVGL starts each line afresh, so every line has to draw right on its own
+static void check_wrap(const std::string &text, size_t columns) {
+  const Drawn whole = lvgl_draw(colourize_console(text, colour_of));
+  const std::string wrapped = wrap_console(colourize_console(text, colour_of), columns);
+  Drawn joined;
+  size_t start = 0;
+  while (start <= wrapped.size()) {
+    const size_t end = std::min(wrapped.find('\n', start), wrapped.size());
+    const Drawn line = lvgl_draw(wrapped.substr(start, end - start));
+    size_t letters = 0;
+    for (char c : line.text) {
+      letters += (c & 0xC0) != 0x80;
+    }
+    CHECK(letters <= columns);
+    joined.text += line.text;
+    joined.colour.insert(joined.colour.end(), line.colour.begin(), line.colour.end());
+    start = end + 1;
+  }
+  CHECK(joined.text == whole.text);
+  CHECK(joined.colour == whole.colour);
+}
+
 int main() {
   CHECK(console_line_kind("!! Move out of range") == ConsoleLine::ERROR);
   CHECK(console_line_kind("> G28") == ConsoleLine::SENT);
@@ -146,6 +169,12 @@ int main() {
         == "> <span>literal</span> #abc");
   check_spans("// Selct: |\\<span style=\"color:#ff00ff\">▼</span>/|\xc2\xa0 T0", {
     {"// Selct: |\\", ""}, {"▼", "ff00ff"}, {"/|\xc2\xa0 T0", ""}});
+
+  check_wrap("!! Requested temperature (900.0) out of range", 10);
+  check_wrap("plain text without any colour", 7);
+  check_wrap("> SET_LED COLOR=#ff00ff and ## more #", 8);
+  check_wrap("!! \xc3\xa4\xc3\xb6\xc3\xbc\xc3\xa4\xc3\xb6\xc3\xbc", 4);  // not through a letter
+  CHECK(wrap_console("#ff0000 !! ab#\nabcdef", 5) == "#ff0000 !! ab#\nabcde\nf");
 
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);

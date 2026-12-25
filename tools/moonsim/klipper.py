@@ -28,6 +28,10 @@ LED_IDS = ["output_pin LED", "output_pin red_pin", "output_pin green_pin",
            "output_pin yellow_pin", "output_pin light_pin"]
 
 # a Creator 5's own, for --creator5
+C5_SWITCHES = {"flow_calibration": 0, "purge": 1, "purge_line": 1, "purge_line_all_tools": 0, "bed_leveling": 1,
+               "bed_soak": 0, "clog_detection": 0, "lower_bed_on_end": 0, "dock_on_cancel": 1, "gentle_toolchange": 0,
+               "park_carriage_on_end": 0, "purge_wipe": 0, "quiet_mode": 0, "chamber_wait": 0, "door_notify": 0,
+               "runout_delay": 0, "chamber_heat_fan_full": 0, "my_own_switch": 0}
 C5_FANS = ["fan_generic fanM106", "fan_generic chamber_fan", "fan_generic chamber_loop_fan",
            "fan_generic chamber_cool_fan", "fan_generic pcb_fan", "fan_generic heat_ctl_fan"]
 C5_RANGE = {"x": (-2.0, 310.0), "y": (-5.0, 260.0), "z": (-10.0, 270.0)}
@@ -155,6 +159,9 @@ def build_objects(keep=()):
             STATE[sec] = {"color_data": [[0.0, 0.0, 0.0, CONFIG[sec].get("initial_white", 0.0)]]}
     if S.ARGS.creator5:
         STATE["c5_board_fans"] = {"mainboard_speed": 0.0, "psu_speed": 0.0}
+        # virtual switches: outputs the config does not have
+        for name, on in C5_SWITCHES.items():
+            STATE["output_pin " + name] = {"value": float(on)}
     for m in MACROS:
         STATE["gcode_macro " + m] = {}
     dryer.build(S.ARGS)
@@ -997,6 +1004,13 @@ async def g_fan_speed(cmd):
 
 @gcode("SET_PIN")
 async def g_set_pin(cmd):
+    name = cmd.get("PIN")
+    if S.ARGS.creator5 and name in C5_SWITCHES:
+        if name == "purge_wipe" and cmd.get_float("VALUE", 0.0):  # as when the saved pad is out of reach
+            raise GcodeError("Purge wipe pad is outside the reachable area")
+        STATE["output_pin " + name]["value"] = 1.0 if cmd.get_float("VALUE", 0.0) > 0 else 0.0
+        mark("output_pin " + name)
+        return
     key = mux(cmd, "PIN", ("output_pin",))
     c = CONFIG[key]
     value = cmd.get_float("VALUE", None, minval=0.0, maxval=c["scale"])

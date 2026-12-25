@@ -34,12 +34,13 @@ class ToolMapPanel {
   void build();
   std::string slots_shown() const;  // changes when the columns have to be redrawn
   void assign(size_t t, int slot);
-  void suggest();
+  std::vector<int> suggested() const;
   bool can_share() const { return backend->can_share_slot() || backend->can_allow_sharing(); }
 
   MmuBackend *backend = NULL;
   std::vector<MmuFileTool> tools;
   std::vector<int> want;     // picked slot per tool, -1 none
+  std::vector<int> best;     // suggested() for the spools there are now
   std::vector<int> columns;  // the slot in each column
   std::string drawn;         // slots_shown() at the last build
   std::vector<Row> rows;     // per tool

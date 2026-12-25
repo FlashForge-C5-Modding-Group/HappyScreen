@@ -18,6 +18,7 @@ class LedPanel : public NotifyConsumer {
   ~LedPanel();
 
   void consume(json &j);
+  bool consume_while_asleep() const { return true; }  // it can go off by itself then
 
   lv_obj_t *get_container() { return ledpanel_cont; }
   void init(json&);
@@ -26,6 +27,10 @@ class LedPanel : public NotifyConsumer {
   // all off when any is on, else all on, each as bright as it last was
   void toggle();
   bool is_on() const;
+  // turns off what is on, until restore() or something else turns it on
+  void rest();
+  void restore();
+  bool rests() const;
   // "On", "Off", or the brightness of the brightest one that dims
   std::string value_text() const;
   // whether there is more to set than on and off
@@ -41,6 +46,7 @@ class LedPanel : public NotifyConsumer {
     bool white;          // and a white one, or only that
     double value = 0;
     double last_on = 1;  // what a tap brings back
+    bool rested = false;
     // the colour at full brightness; {0, 0, 0} is the white LED's
     std::array<double, 3> colour = {0, 0, 0};
   };
@@ -50,6 +56,8 @@ class LedPanel : public NotifyConsumer {
   // brightness and colour from a status object; one that names neither is left
   void read(Led &led, const json &status);
   void show(Led &led, double value);
+  void set(Led &led, double value);
+  void tell_klipper();
   Led *find(const std::string &key);
   void show_swatches(const std::string &key);
   void choose_colour(size_t swatch);

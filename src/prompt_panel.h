@@ -56,7 +56,7 @@ class PromptPanel : public NotifyConsumer {
         void clear();
         void close();
         void update_manual_probe(json &mp);
-        void show_screws_tilt(json &st);
+        void show_screws_tilt(const json &st);
 
         KWebSocketClient &ws;
         PrintStatusPanel &print_status_panel;

@@ -1,4 +1,7 @@
 #include "notification_banner.h"
+#include "error_help.h"
+#include "message_log.h"
+#include "message_sheet.h"
 #include "theme.h"
 #include <utility>
 
@@ -22,6 +25,9 @@ void NotificationBanner::show(Source source, const std::string &text, Level leve
   message.level = level;
   message.dismissed = false;
   message.order = ++sequence;
+  if (level != Level::Info) {
+    MessageLog::add(text, level == Level::Error);
+  }
   render();
 }
 
@@ -57,6 +63,15 @@ void NotificationBanner::dismiss() {
   }
 }
 
+// A tap reads it in full with the ones before it. That also puts it away,
+// unless closing it would tell the printer something.
+void NotificationBanner::open_log() {
+  open_message_sheet();
+  if (current >= 0 && !messages[current].dismiss) {
+    dismiss();
+  }
+}
+
 void NotificationBanner::render() {
   current = -1;
   for (size_t i = 0; i < messages.size(); ++i) {
@@ -88,6 +103,9 @@ void NotificationBanner::render() {
     lv_obj_set_flex_flow(container, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(container, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_clear_flag(container, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(container, [](lv_event_t *e) {
+      static_cast<NotificationBanner *>(e->user_data)->open_log();
+    }, LV_EVENT_CLICKED, this);
     label = lv_label_create(container);
     lv_obj_set_width(label, 0);
     lv_obj_set_flex_grow(label, 1);
@@ -115,6 +133,12 @@ void NotificationBanner::render() {
   }
   const auto &message = messages[current];
   lv_obj_clear_flag(container, LV_OBJ_FLAG_HIDDEN);
+  // only errors and warnings are in the log
+  if (message.level == Level::Info) {
+    lv_obj_clear_flag(container, LV_OBJ_FLAG_CLICKABLE);
+  } else {
+    lv_obj_add_flag(container, LV_OBJ_FLAG_CLICKABLE);
+  }
   lv_obj_move_foreground(container);
   const lv_color_t background = col(message.level == Level::Error ? DANGER :
                                     message.level == Level::Warning ? WARNING : TEXT);
@@ -122,5 +146,10 @@ void NotificationBanner::render() {
   const lv_color_t foreground = text_on(background);
   lv_obj_set_style_text_color(label, foreground, 0);
   lv_obj_set_style_text_color(close_btn, foreground, 0);
-  lv_label_set_text(label, message.text.c_str());
+  const char *explained = message.level == Level::Info ? nullptr : error_help(message.text);
+  if (explained != nullptr) {
+    (lv_label_set_text)(label, (std::string(I18n::tr(explained)) + "\n" + message.text).c_str());
+  } else {
+    lv_label_set_text(label, message.text.c_str());
+  }
 }

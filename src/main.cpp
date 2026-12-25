@@ -99,6 +99,10 @@ int main(void) {
 #ifdef __GLIBC__
     // one pool for the few threads there are: each of its own would keep memory
     mallopt(M_ARENA_MAX, 1);
+    // Previews and long replies stay out of it and go back when freed. Left to
+    // itself glibc takes the first of them as the size to keep.
+    mallopt(M_MMAP_THRESHOLD, 64 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 64 * 1024);
 #endif
 
     GuppyScreen::init(hal_init);

@@ -9,6 +9,8 @@ export CROSS_COMPILE := $(INGENIC_SDK)/bin/mips-xburst2-linux-gnu-
 DEPS_KEY := mips-xburst2-linux-gnu
 ARCH_FLAGS := -march=xburst2 -mmsa
 LDFLAGS ?= -static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,--as-needed -lm -L$(DEPS_LIB_DIR) -l:libhv.a -latomic -lpthread -l:libwpa_client.a -lstdc++fs
+# or the program exports, and so keeps, everything in those libraries
+LDFLAGS += -Wl,--exclude-libs,ALL
 endif
 
 ifdef CROSS_COMPILE
@@ -191,6 +193,8 @@ endif
 
 # the panels wait for a finger, not for the processor; LVGL's drawing stays -O3
 CXX_SIZE				?= -Os
+# most of libhv is a web server: in sections of its own the linker can drop it
+LIBHV_FLAGS				?= -Os -ffunction-sections -fdata-sections
 
 COMPILE_CC				= $(CC) $(CFLAGS) $(INC) $(DEFINES)
 COMPILE_CXX				= $(CC) $(CFLAGS) $(INC) $(DEFINES) -include $(LVGL_DIR)/src/i18n_hooks.h
@@ -205,7 +209,7 @@ wpaclient: $(WPA_CLIENT_A)
 
 $(LIBHV_A): $(LIBHV_INPUTS)
 	$(MAKE) -C libhv clean
-	$(MAKE) -C libhv -j$$(nproc) libhv
+	$(MAKE) -C libhv -j$$(nproc) libhv CFLAGS="$(LIBHV_FLAGS)" CXXFLAGS="$(LIBHV_FLAGS)"
 	@mkdir -p $(DEPS_LIB_DIR)
 	@cp libhv/lib/libhv.a $(LIBHV_A)
 	@cp -r libhv/include $(DEPS_DIR)/
@@ -259,8 +263,8 @@ test-console-font: $(CONSOLE_FONT_TEST_OBJS)
 
 LVGL_TEST_OBJS = $(filter-out $(BUILD_OBJ_DIR)/lv_drivers/%.o,$(filter $(BUILD_OBJ_DIR)/lvgl/%.o $(BUILD_OBJ_DIR)/lv_%.o,$(TARGET)))
 .PHONY: test-notification-banner
-test-notification-banner: $(LVGL_TEST_OBJS) $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/i18n.o
-	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_notification_banner.cpp $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/i18n.o $(LVGL_TEST_OBJS) -lm -lstdc++fs -o $(BUILD_DIR)/test_notification_banner
+test-notification-banner: $(LVGL_TEST_OBJS) $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/message_log.o $(BUILD_OBJ_DIR)/src/error_help.o $(BUILD_OBJ_DIR)/src/i18n.o
+	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_notification_banner.cpp $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/message_log.o $(BUILD_OBJ_DIR)/src/error_help.o $(BUILD_OBJ_DIR)/src/i18n.o $(LVGL_TEST_OBJS) -lm -lstdc++fs -o $(BUILD_DIR)/test_notification_banner
 	$(BUILD_DIR)/test_notification_banner
 
 MMU_TEST_OBJS = $(filter-out $(BUILD_OBJ_DIR)/src/main.o,$(TARGET))
@@ -303,6 +307,10 @@ test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu
 	$(BUILD_DIR)/test_config
 	g++ -std=gnu++17 -O2 -I./src tests/test_console_colour.cpp src/console_colour.cpp -o $(BUILD_DIR)/test_console_colour
 	$(BUILD_DIR)/test_console_colour
+	g++ -std=gnu++17 -O2 -I./src tests/test_auto_light.cpp -o $(BUILD_DIR)/test_auto_light
+	$(BUILD_DIR)/test_auto_light
+	g++ -std=gnu++17 -O2 -I./src tests/test_accent.cpp -o $(BUILD_DIR)/test_accent
+	$(BUILD_DIR)/test_accent
 	g++ -std=gnu++17 -O2 -I./src tests/test_self_update.cpp src/self_update.cpp -o $(BUILD_DIR)/test_self_update
 	$(BUILD_DIR)/test_self_update
 	g++ -std=gnu++17 -O2 -I./src tests/test_home_layout.cpp src/home_layout.cpp -o $(BUILD_DIR)/test_home_layout

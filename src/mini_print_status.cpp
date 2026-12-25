@@ -5,12 +5,32 @@
 
 using namespace Theme;
 
+void fit_preview(lv_obj_t *box) {
+  auto *preview = lv_obj_get_child(box, 0);
+  const void *src = lv_img_get_src(preview);
+  if (src != nullptr && lv_img_src_get_type(src) == LV_IMG_SRC_FILE) {
+    fit_img(preview, lv_obj_get_width(box), lv_obj_get_height(box), 2 * LV_IMG_ZOOM_NONE);
+  }
+}
+
+lv_obj_t *create_preview_box(lv_obj_t *parent) {
+  auto *box = create_row(parent);
+  auto *preview = lv_img_create(box);
+  lv_obj_set_size(box, LV_PCT(32), LV_PCT(100));
+  lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);  // taps reach the card
+  lv_obj_center(preview);
+  lv_img_set_size_mode(preview, LV_IMG_SIZE_MODE_REAL);
+  // the card can be resized on the home screen
+  lv_obj_add_event_cb(box, [](lv_event_t *e) { fit_preview(lv_event_get_target(e)); }, LV_EVENT_SIZE_CHANGED, nullptr);
+  return box;
+}
+
 MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
 				 lv_event_cb_t cb,
 				 void* user_data)
   : cont(lv_obj_create(parent))
-  , thumb_box(create_row(cont))
-  , thumb(lv_img_create(thumb_box))
+  , thumb_box(create_preview_box(cont))
+  , thumb(lv_obj_get_child(thumb_box, 0))
   , text(create_row(cont))
   , status_label(lv_label_create(text))
   , name_label(lv_label_create(text))
@@ -32,8 +52,6 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_all(cont, 2 * gap(), 0);
   lv_obj_set_style_pad_column(cont, 2 * gap(), 0);
-  lv_obj_set_size(thumb_box, LV_PCT(32), LV_PCT(100));
-  lv_obj_center(thumb);
   lv_obj_set_size(text, 0, LV_PCT(100));
   lv_obj_set_flex_grow(text, 1);
   lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
@@ -42,7 +60,7 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
   lv_obj_set_size(figures, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(figures, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(figures, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  for (auto *box : {thumb_box, text, figures}) {
+  for (auto *box : {text, figures}) {
     lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);  // taps reach the card
   }
 
@@ -71,16 +89,6 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
   lv_obj_set_size(progress_bar, LV_PCT(100), scale_r(8));
   style_progress(progress_bar);
 
-  lv_img_set_size_mode(thumb, LV_IMG_SIZE_MODE_REAL);
-  // the card can be resized on the home screen
-  lv_obj_add_event_cb(thumb_box, [](lv_event_t *e) {
-    auto *box = lv_event_get_target(e);
-    auto *thumb = lv_obj_get_child(box, 0);
-    const void *src = lv_img_get_src(thumb);
-    if (src != nullptr && lv_img_src_get_type(src) == LV_IMG_SRC_FILE) {
-      fit_img(thumb, lv_obj_get_width(box), lv_obj_get_height(box), 2 * LV_IMG_ZOOM_NONE);
-    }
-  }, LV_EVENT_SIZE_CHANGED, nullptr);
 }
 
 MiniPrintStatus::~MiniPrintStatus() {
@@ -129,18 +137,20 @@ void MiniPrintStatus::update_status(std::string &status_str) {
   }
 }
 
-void MiniPrintStatus::update_finish(const std::string &text) {
-  if (finish != text) {
-    finish = text;
+void MiniPrintStatus::update_note(const std::string &text) {
+  if (note != text) {
+    note = text;
     show_status();
   }
 }
 
 void MiniPrintStatus::show_status() {
-  std::string text = I18n::tr(status == "paused" ? "Paused" : "Printing");
-  if (!finish.empty()) {
-    text += "  •  " + finish;
+  const bool paused = status == "paused";
+  std::string text = I18n::tr(paused ? "Paused" : "Printing");
+  if (!note.empty()) {
+    text += "  •  " + note;
   }
+  paint(progress_bar, paused ? col(WARNING) : col(SUCCESS), LV_PART_INDICATOR);
   lv_label_set_text(status_label, text.c_str());
 }
 

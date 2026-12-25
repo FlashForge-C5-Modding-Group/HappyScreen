@@ -1,8 +1,10 @@
 #include "filament_setup.h"
 #include "mmu_panel.h"
 #include "mmu_tools.h"
+#include "config.h"
 #include "logger.h"
 #include "theme.h"
+#include "utils.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -17,14 +19,34 @@ static const int SET_UP = -4;
 static const int BIG_SPOOL = -5;
 static const int CUSTOM_AMOUNT = -6;
 static const int NO_VENDOR = -7;
+static const int RECENT = -10;  // and down: an index into recent
 
 static const int AMOUNTS[] = {100, 75, 50, 25};
 static const int BIG_SPOOL_GRAMS = 3000;
 static const int MAX_GRAMS = 10000;
+static const size_t RECENT_SHOWN = 3;
+static const size_t RECENT_KEPT = 5;  // more than fit, as what is in the slot is left out
 
 static std::string describe(const FilamentSetup::Filament &f) {
   const std::string colour = mmu_colour_name(f.colour);
   return (f.vendor.empty() ? "" : f.vendor + " ") + (colour.empty() ? "" : I18n::tr(colour.c_str()) + std::string(" ")) + f.material;
+}
+
+static bool same_filament(const FilamentSetup::Filament &a, const FilamentSetup::Filament &b) {
+  return mmu_same_material(a.material, b.material) && a.vendor == b.vendor && a.colour == b.colour;
+}
+
+// "F44336|Polymaker|PLA,||PETG": the material last, as it is never empty
+static std::vector<FilamentSetup::Filament> recent_filaments() {
+  std::vector<FilamentSetup::Filament> out;
+  for (const std::string &entry :
+       KUtils::split(Config::get_instance()->get<std::string>("/ui/recent_filaments", ""), ',')) {
+    const std::vector<std::string> fields = KUtils::split(entry, '|');
+    if (fields.size() == 3) {
+      out.push_back({fields[2], fields[0], 0, fields[1]});
+    }
+  }
+  return out;
 }
 
 static int full_weight(const MmuSlot &slot) {
@@ -45,10 +67,18 @@ void FilamentSetup::create() {
   cont = create_screen(NULL);
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
 
-  title = lv_label_create(cont);
+  lv_obj_t *head = create_row(cont);
+  lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  title = lv_label_create(head);
   Theme::fit_text(title);
-  lv_obj_set_width(title, LV_PCT(100));
+  lv_obj_set_flex_grow(title, 1);
   lv_obj_set_style_text_font(title, scale_font(16), 0);
+  progress = create_row(head);
+  lv_obj_set_size(progress, scale_w(84), scale_r(3));
+  lv_obj_set_flex_flow(progress, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(progress, scale_r(3), 0);
 
   body = create_row(cont);
   lv_obj_set_width(body, LV_PCT(100));
@@ -107,6 +137,17 @@ void FilamentSetup::open(MmuBackend *b, int slot, const std::vector<std::string>
     offer(other.vendor);
   }
   std::for_each(brands.begin(), brands.end(), offer);
+  recent = recent_filaments();
+  if (!b->can_set_vendor()) {
+    for (Filament &f : recent) {
+      f.vendor.clear();
+    }
+  }
+  const Filament &offered = is_new ? last : draft;  // has a tile of its own, or is in the slot
+  recent.erase(std::remove_if(recent.begin(), recent.end(), [&offered](const Filament &f) {
+    return same_filament(f, offered);
+  }), recent.end());
+  recent.resize(std::min(recent.size(), RECENT_SHOWN));
   inserted = is_new;
   had_filament = mmu_has_filament(s);
   // a spool nobody described yet is most likely a new one
@@ -200,6 +241,51 @@ static void add_dot(lv_obj_t *tile, const std::string &hex) {
   lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
 }
 
+// What was set up lately, one tap from the last step.
+void FilamentSetup::add_recent() {
+  for (size_t i = 0; i < recent.size(); i++) {
+    lv_obj_t *tile = add_tile("", RECENT - (int)i, tall() ? 1 : RECENT_SHOWN, false);
+    lv_obj_t *material = lv_obj_get_child(tile, 0);
+    (lv_label_set_text)(material, recent[i].material.c_str());  // a name, as the brand is
+    add_dot(tile, recent[i].colour);
+    if (recent[i].vendor.empty()) {
+      continue;
+    }
+    // the brand under it
+    const int half = lv_font_get_line_height(scale_font(12)) / 2;
+    lv_obj_align(material, LV_ALIGN_RIGHT_MID, 0, -half);
+    lv_obj_t *brand = lv_label_create(tile);
+    Theme::fit_text(brand);
+    lv_obj_set_style_text_font(brand, scale_font(10), 0);
+    lv_obj_add_style(brand, &styles().dim_label, 0);
+    lv_obj_set_style_text_align(brand, lv_obj_get_style_text_align(material, 0), 0);
+    lv_obj_set_width(brand, lv_obj_get_style_width(material, 0));
+    lv_obj_align(brand, LV_ALIGN_RIGHT_MID, 0, half);
+    (lv_label_set_text)(brand, recent[i].vendor.c_str());
+  }
+}
+
+// The steps so far in the accent; none for the question whether to start.
+void FilamentSetup::show_progress() {
+  lv_obj_clean(progress);
+  if (step == Step::Ask) {
+    lv_obj_add_flag(progress, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_clear_flag(progress, LV_OBJ_FLAG_HIDDEN);
+  for (const Step s : {Step::Material, Step::Vendor, Step::Colour, Step::Amount}) {
+    if (s == Step::Vendor && !backend->can_set_vendor()) {
+      continue;
+    }
+    lv_obj_t *mark = create_row(progress);
+    lv_obj_set_height(mark, LV_PCT(100));
+    lv_obj_set_flex_grow(mark, 1);
+    lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(mark, s <= step ? theme_primary() : col(RAISED), 0);
+    lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
+  }
+}
+
 void FilamentSetup::add_footer(const char *text, Footer action, bool primary) {
   lv_obj_t *b = create_text_btn(footer, text, &FilamentSetup::_handle_footer, this);
   lv_obj_set_user_data(b, (void*)(intptr_t)action);
@@ -217,6 +303,7 @@ void FilamentSetup::show(Step next) {
   numpad->background();
   lv_obj_clean(body);
   lv_obj_clean(footer);
+  show_progress();
 
   switch (step) {
     case Step::Ask:
@@ -225,12 +312,16 @@ void FilamentSetup::show(Step next) {
         add_dot(add_tile(fmt::format(I18n::tr("Same as before: {}"), describe(before)).c_str(),
                          SAME_AS_BEFORE, 1, false), before.colour);
       }
+      add_recent();
       add_tile("Choose material and colour", SET_UP, 1, true);
       add_footer("Not now", LATER, false);
       break;
 
     case Step::Material:
       lv_label_set_text(title, fmt::format(I18n::tr("{}: which material?"), slot_name).c_str());
+      if (!inserted) {  // else they were on the first screen
+        add_recent();
+      }
       for (size_t i = 0; i < materials.size(); i++) {
         add_tile(materials[i].c_str(), (int)i, 4, mmu_same_material(materials[i], draft.material));
       }
@@ -315,6 +406,13 @@ void FilamentSetup::show(Step next) {
 void FilamentSetup::handle_tile(lv_event_t *e) {
   const int value = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
   if (backend == NULL) {
+    return;
+  }
+  if (value <= RECENT) {
+    const int weight = draft.weight;
+    draft = recent[RECENT - value];
+    draft.weight = weight;
+    show(Step::Amount);
     return;
   }
   switch (step) {
@@ -468,6 +566,28 @@ void FilamentSetup::handle_footer(lv_event_t *e) {
   }
 }
 
+void FilamentSetup::remember() const {
+  // what separates the entries, and what starts a comment in the file
+  if (draft.material.empty() ||
+      (draft.material + draft.vendor + draft.colour).find_first_of("|,#;") != std::string::npos) {
+    return;
+  }
+  std::vector<Filament> list = recent_filaments();
+  if (!list.empty() && same_filament(list.front(), draft)) {
+    return;
+  }
+  list.erase(std::remove_if(list.begin(), list.end(), [this](const Filament &f) {
+    return same_filament(f, draft);
+  }), list.end());
+  list.insert(list.begin(), draft);
+  list.resize(std::min(list.size(), RECENT_KEPT));
+  std::string saved;
+  for (const Filament &f : list) {
+    saved += (saved.empty() ? "" : ",") + f.colour + "|" + f.vendor + "|" + f.material;
+  }
+  Config::get_instance()->set_ui("recent_filaments", saved);
+}
+
 void FilamentSetup::save(bool load) {
   const int slot = slot_index();
   if (slot < 0) {
@@ -491,5 +611,6 @@ void FilamentSetup::save(bool load) {
   if (load && backend->can_load(slot)) {
     backend->load(slot);
   }
+  remember();
   close(true);
 }

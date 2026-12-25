@@ -46,6 +46,9 @@ class FilamentSetup {
 
   void create();
   void show(Step step);
+  void show_progress();
+  void add_recent();
+  void remember() const;
   lv_obj_t *add_tile(const char *text, int value, int cols, bool chosen);
   void add_footer(const char *text, Footer action, bool primary);
   void handle_tile(lv_event_t *e);
@@ -62,6 +65,7 @@ class FilamentSetup {
   std::string slot_name;   // slots are rebuilt on every refresh
   std::vector<std::string> materials;
   std::vector<std::string> vendors;  // the ones in use first
+  std::vector<Filament> recent;      // set up lately, the newest first
   Filament before, draft;
   // draft.weight is what the screen shows; sent only once chosen
   bool weight_chosen = false;
@@ -73,6 +77,7 @@ class FilamentSetup {
   lv_obj_t *typing = NULL;
   lv_obj_t *typed = NULL;  // the entry on it
   lv_obj_t *title = NULL;
+  lv_obj_t *progress = NULL;  // a mark for each step, beside the title
   lv_obj_t *body = NULL;
   lv_obj_t *footer = NULL;
   std::unique_ptr<Numpad> numpad;  // a child of cont

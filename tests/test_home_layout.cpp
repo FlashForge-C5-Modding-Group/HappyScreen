@@ -58,6 +58,17 @@ int main() {
   assert(layout.swap("print", "bed"));
   assert(layout.item("bed")->col == 0 && layout.item("print")->col == 2);
 
+  // dragged: into a free place, or over another widget, which it swaps with
+  layout = make("nozzle@0,0 bed:2x1@1,0 fans@3,1");
+  assert(layout.drag("nozzle", 0, {0, 1}, {0, 1}) && layout.text() == "bed:2x1@1,0 fans@3,1 nozzle@0,1");
+  assert(layout.drag("nozzle", 0, {3, 1}, {3, 1}) && layout.item("nozzle")->col == 3 && layout.item("fans")->col == 0);
+  // the wider one half over its own old place, and over one it cannot swap with
+  assert(layout.drag("bed", 0, {0, 0}, {1, 0}) && layout.item("bed")->col == 0);
+  layout = make("print:3x1@0,0 nozzle@0,1 bed@1,1");
+  const auto blocked = layout.text();
+  assert(!layout.drag("print", 0, {0, 1}, {0, 1}) && !layout.drag("print", 0, {1, 1}, {3, 1}));
+  assert(layout.text() == blocked);
+
   // onto another page; a place without room for the usual size takes the least
   layout = make("nozzle:1x2 | bed");
   assert(layout.move("nozzle", 1, {3, 0}) && layout.text() == "bed@0,0 nozzle:1x2@3,0");

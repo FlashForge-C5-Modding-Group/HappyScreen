@@ -6,9 +6,14 @@
 #include "theme.h"
 
 #include <algorithm>
-
+#include <cmath>
 
 using namespace Theme;
+
+json printer_value(const std::string &path) {
+  const json &state = State::get_instance()->get_data("/printer_state"_json_pointer);
+  return state.is_object() ? state.value(json::json_pointer(path), json()) : json();
+}
 
 namespace {
 
@@ -18,9 +23,22 @@ std::string fmt_offset(double v, const char *unit) {
   return s.find_first_of("eE") == std::string::npos ? s : fmt::format("0.0 {}", unit);
 }
 
-std::string fmt_pct(double factor) {
-  return fmt::format("{}%", static_cast<int>(factor * 100));
+std::string fmt_pct(double percent) {
+  return fmt::format("{:.0f}%", percent);
 }
+
+// the head that prints: pressure advance and a Creator 5's Z offset are its own
+std::string active_extruder() {
+  const json name = printer_value("/toolhead/extruder");
+  return name.is_string() && !name.get<std::string>().empty() ? name.get<std::string>() : "extruder";
+}
+
+double default_pa() {
+  const json v = printer_value("/configfile/settings/" + active_extruder() + "/pressure_advance");
+  return v.is_number() ? v.get<double>() : 0;
+}
+
+bool is_creator5() { return printer_value("/creator5_toolchanger/dock_positions").is_array(); }
 
 }  // namespace
 
@@ -49,7 +67,30 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
   make_card(speed, 0, Icons::SPEED_UP_IMG, "Speed", "100%");
   make_card(flow, 1, Icons::FLOW_UP_IMG, "Flow", "100%");
   make_card(z, 2, Icons::HOME_Z, "Z offset", "0.0 mm");
-  make_card(pa, 3, Icons::PA_PLUS_IMG, "Pressure adv.", "0.0 mm/s");
+  make_card(pa, 3, Icons::PA_PLUS_IMG, "Pressure adv.", "0.0 s");
+  for (Row *r : {&speed, &flow}) {
+    // a tap on the figure takes it back to 100%; Z would move, so not there
+    lv_obj_add_flag(r->value, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(r->value, gap());
+    lv_obj_add_event_cb(r->value, &FineTunePanel::_handle_btn, LV_EVENT_CLICKED, this);
+  }
+  for (Row *r : {&z, &pa}) {
+    if (!tall() && lv_disp_get_hor_res(NULL) < 640) {
+      break;  // no room for one
+    }
+    // upright the cards are too low for a second line: beside the name there
+    r->note = lv_label_create(tall() ? lv_obj_get_parent(r->reset) : lv_obj_get_parent(r->value));
+    lv_label_set_text(r->note, "");
+    lv_obj_add_style(r->note, &styles().dim_label, 0);
+    lv_obj_set_style_text_font(r->note, scale_font(9), 0);
+    if (tall()) {
+      lv_obj_move_to_index(r->note, lv_obj_get_index(r->reset));
+    } else {
+      lv_obj_set_width(r->note, LV_PCT(100));
+      fit_text(r->note);
+    }
+    lv_obj_add_flag(r->note, LV_OBJ_FLAG_HIDDEN);
+  }
 
   // each selector under the cards it is for would need two rows of them, so
   // the names say which is which
@@ -100,17 +141,23 @@ void FineTunePanel::make_card(Row &r, int cell, const void *icon, const char *na
   lv_obj_set_flex_grow(label, 1);
   fit_text(label);
   r.reset = create_text_btn(head, "Reset", &FineTunePanel::_handle_btn, this);
-  lv_obj_set_size(r.reset, scale_w(54), LV_PCT(100));
-  lv_obj_set_style_pad_hor(r.reset, 0, 0);
+  lv_obj_set_size(r.reset, LV_SIZE_CONTENT, LV_PCT(100));
+  lv_obj_set_style_min_width(r.reset, scale_w(54), 0);
+  lv_obj_set_style_pad_hor(r.reset, gap() / 2, 0);
 
   auto *value_row = line();
   lv_obj_set_flex_grow(value_row, 1);
   r.down = create_text_btn(value_row, LV_SYMBOL_MINUS, &FineTunePanel::_handle_btn, this);
-  r.value = lv_label_create(value_row);
+  auto *middle = create_row(value_row);
+  lv_obj_set_flex_grow(middle, 1);
+  lv_obj_set_height(middle, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(middle, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(middle, 0, 0);
+  lv_obj_set_style_text_align(middle, LV_TEXT_ALIGN_CENTER, 0);
+  r.value = lv_label_create(middle);
   lv_label_set_text(r.value, initial);
   lv_obj_set_style_text_font(r.value, scale_font(18), 0);
-  lv_obj_set_style_text_align(r.value, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_flex_grow(r.value, 1);
+  lv_obj_set_width(r.value, LV_PCT(100));
   fit_text(r.value);
   r.up = create_text_btn(value_row, LV_SYMBOL_PLUS, &FineTunePanel::_handle_btn, this);
   for (lv_obj_t *btn : {r.down, r.up}) {
@@ -121,33 +168,106 @@ void FineTunePanel::make_card(Row &r, int cell, const void *icon, const char *na
 }
 
 void FineTunePanel::foreground() {
+  for (Row *r : {&pa, &speed, &flow}) {
+    r->waiting = 0;  // an answer can be lost with the connection
+  }
   update_values(State::get_instance()->get_data("/printer_state"_json_pointer));
   open_page(panel_cont);
 }
 
 void FineTunePanel::consume(json &j) {
   std::lock_guard<std::mutex> lock(lv_lock);
-  update_values(j["/params/0"_json_pointer]);
+  if (!lv_obj_has_flag(panel_cont, LV_OBJ_FLAG_HIDDEN)) {  // it opens with all of them
+    update_values(changed_status(j));
+  }
 }
 
-// the same four fields whether they come from the full state or an update;
-// a label is only rewritten (and redrawn) when its text actually changes
+void FineTunePanel::new_print() {
+  z_steps.clear();
+}
+
+// the same four fields whether they come from the full state or an update
 void FineTunePanel::update_values(const json &state) {
-  auto set = [](lv_obj_t *label, const json &v, std::string (*fmt)(double)) {
-    if (v.is_null()) {
-      return;
-    }
-    const std::string s = fmt(v.template get<double>());
-    if (s != lv_label_get_text(label)) {
-      lv_label_set_text(label, s.c_str());
+  const std::string extruder = active_extruder();
+  if (state.contains("/gcode_move/homing_origin"_json_pointer) || state.contains("/toolhead/extruder"_json_pointer)) {
+    show_z();
+  }
+  json v = state.value(json::json_pointer("/" + extruder + "/pressure_advance"), json());
+  if (v.is_null() && state.contains("/toolhead/extruder"_json_pointer)) {
+    v = printer_value("/" + extruder + "/pressure_advance");  // another head took over
+  }
+  const auto update = [this](Row &r, const json &value, double scale) {
+    if (value.is_number() && r.waiting == 0) {
+      r.target = value.get<double>() * scale;
+      show_value(r, r.target);
     }
   };
-  set(z.value, state.value("/gcode_move/homing_origin/2"_json_pointer, json()),
-      [](double v) { return fmt_offset(v, "mm"); });
-  set(pa.value, state.value("/extruder/pressure_advance"_json_pointer, json()),
-      [](double v) { return fmt_offset(v, "mm/s"); });
-  set(speed.value, state.value("/gcode_move/speed_factor"_json_pointer, json()), fmt_pct);
-  set(flow.value, state.value("/gcode_move/extrude_factor"_json_pointer, json()), fmt_pct);
+  update(pa, v, 1);
+  update(speed, state.value("/gcode_move/speed_factor"_json_pointer, json()), 100);
+  update(flow, state.value("/gcode_move/extrude_factor"_json_pointer, json()), 100);
+}
+
+// a label is only rewritten (and redrawn) when its text actually changes
+void FineTunePanel::show(Row &r, const std::string &text, bool changed, const std::string &note) {
+  set_label_if_changed(r.value, text.c_str());
+  if (changed == lv_obj_has_state(r.reset, LV_STATE_DISABLED)) {
+    if (changed) {
+      lv_obj_clear_state(r.reset, LV_STATE_DISABLED);
+    } else {
+      lv_obj_add_state(r.reset, LV_STATE_DISABLED);
+    }
+    // half way to the text colour: the accent alone is hard to read on a card
+    lv_obj_set_style_text_color(r.value, changed ? lv_color_mix(theme_primary(), col(TEXT), LV_OPA_60) : col(TEXT), 0);
+  }
+  if (r.note != NULL) {
+    set_label_if_changed(r.note, note.c_str());
+    if (note.empty()) {
+      lv_obj_add_flag(r.note, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_clear_flag(r.note, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+}
+
+void FineTunePanel::show_value(Row &r, double value) {
+  if (&r == &pa) {
+    const double normal = default_pa();
+    const bool changed = std::abs(value - normal) > 0.00005;
+    show(r, fmt_offset(value, "s"), changed, changed ? fmt::format(I18n::tr("Default: {}"), normal) : "");
+  } else {
+    show(r, fmt_pct(value), std::lround(value) != 100);
+  }
+}
+
+void FineTunePanel::show_z() {
+  if (is_creator5()) {
+    const int steps = z_steps[active_extruder()];
+    show(z, steps == 0 ? "0 mm" : fmt::format("{:+.2f} mm", steps / 1000.0), steps != 0, steps != 0 ? I18n::tr("Saved") : "");
+    return;
+  }
+  const json offset = printer_value("/gcode_move/homing_origin/2");
+  if (offset.is_number()) {
+    show(z, fmt_offset(offset.get<double>(), "mm"), offset != 0);
+  }
+}
+
+void FineTunePanel::run(const std::string &gcode, std::function<void(bool)> answered) {
+  ws.send_jsonrpc("printer.gcode.script", {{"script", gcode}}, [this, answered](json &d) {
+    std::lock_guard<std::mutex> lock(lv_lock);
+    answered(!d.contains("error"));
+  });
+}
+
+void FineTunePanel::send(Row &r, double target, const std::string &gcode) {
+  r.target = target;
+  r.waiting++;
+  show_value(r, target);
+  run(gcode, [this, &r](bool done) {
+    r.waiting = std::max(0, r.waiting - 1);
+    if (r.waiting == 0 && !done) {
+      update_values(State::get_instance()->get_data("/printer_state"_json_pointer));
+    }
+  });
 }
 
 void FineTunePanel::handle_selector(lv_event_t *e) {
@@ -161,44 +281,46 @@ void FineTunePanel::handle_selector(lv_event_t *e) {
 }
 
 void FineTunePanel::handle_btn(lv_obj_t *btn) {
-  State *state = State::get_instance();
-  const char *step = lv_btnmatrix_get_btn_text(step_selector.get_selector(), step_selector.get_selected_idx());
-  const char *mult = lv_btnmatrix_get_btn_text(multiplier_selector.get_selector(),
-                                               multiplier_selector.get_selected_idx());
-
-  if (btn == z.reset) {
-    ws.gcode_script("SET_GCODE_OFFSET Z=0 MOVE=1");
-  } else if (btn == z.up || btn == z.down) {
-    ws.gcode_script(fmt::format("SET_GCODE_OFFSET Z_ADJUST={}{} MOVE=1", btn == z.up ? "+" : "-", step));
-
-  } else if (btn == pa.reset) {
-    auto v = state->get_data("/printer_state/configfile/settings/extruder/pressure_advance"_json_pointer);
-    if (!v.is_null()) {
-      ws.gcode_script(fmt::format("SET_PRESSURE_ADVANCE ADVANCE={}", v.template get<double>()));
-    }
-  } else if (btn == pa.up || btn == pa.down) {
-    auto cur = state->get_data("/printer_state/extruder/pressure_advance"_json_pointer);
-    if (!cur.is_null()) {
-      const double d = btn == pa.up ? std::stod(step) : -std::stod(step);
-      ws.gcode_script(fmt::format("SET_PRESSURE_ADVANCE ADVANCE={}", std::max(0.0, cur.template get<double>() + d)));
-    }
-
-  } else if (btn == speed.reset) {
-    ws.gcode_script("M220 S100");
-  } else if (btn == speed.up || btn == speed.down) {
-    auto cur = state->get_data("/printer_state/gcode_move/speed_factor"_json_pointer);
-    if (!cur.is_null()) {
-      const int d = btn == speed.up ? std::stoi(mult) : -std::stoi(mult);
-      ws.gcode_script(fmt::format("M220 S{}", std::max(1, static_cast<int>(cur.template get<double>() * 100) + d)));
-    }
-
-  } else if (btn == flow.reset) {
-    ws.gcode_script("M221 S100");
-  } else if (btn == flow.up || btn == flow.down) {
-    auto cur = state->get_data("/printer_state/gcode_move/extrude_factor"_json_pointer);
-    if (!cur.is_null()) {
-      const int d = btn == flow.up ? std::stoi(mult) : -std::stoi(mult);
-      ws.gcode_script(fmt::format("M221 S{}", std::max(1, static_cast<int>(cur.template get<double>() * 100) + d)));
+  const std::string step = lv_btnmatrix_get_btn_text(step_selector.get_selector(), step_selector.get_selected_idx());
+  const int percent = std::stoi(lv_btnmatrix_get_btn_text(multiplier_selector.get_selector(),
+                                                          multiplier_selector.get_selected_idx()));
+  for (Row *r : {&speed, &flow}) {
+    const char *command = r == &speed ? "M220" : "M221";
+    if (btn == r->reset || btn == r->value) {
+      if (std::lround(r->target) != 100) {
+        send(*r, 100, fmt::format("{} S100", command));
+      }
+    } else if (btn == r->up || btn == r->down) {
+      const int target = std::max(1, static_cast<int>(std::lround(r->target)) + (btn == r->up ? percent : -percent));
+      send(*r, target, fmt::format("{} S{}", command, target));
     }
   }
+
+  if (btn == pa.reset) {
+    send(pa, default_pa(), fmt::format("SET_PRESSURE_ADVANCE ADVANCE={}", default_pa()));
+  } else if (btn == pa.up || btn == pa.down) {
+    const double target = std::max(0.0, pa.target + (btn == pa.up ? std::stod(step) : -std::stod(step)));
+    send(pa, target, fmt::format("SET_PRESSURE_ADVANCE ADVANCE={:.5g}", target));
+  }
+
+  if (btn != z.reset && btn != z.up && btn != z.down) {
+    return;
+  }
+  if (!is_creator5()) {
+    ws.gcode_script(btn == z.reset ? "SET_GCODE_OFFSET Z=0 MOVE=1"
+                                   : fmt::format("SET_GCODE_OFFSET Z_ADJUST={}{} MOVE=1", btn == z.up ? "+" : "-", step));
+    return;
+  }
+  // Never to zero: that is millimetres into the bed. Its own steps back instead.
+  const int thousandths = static_cast<int>(std::lround(std::stod(step) * 1000));
+  const int change = btn == z.reset ? -z_steps[active_extruder()] : btn == z.up ? thousandths : -thousandths;
+  const std::string extruder = active_extruder();
+  z_steps[extruder] += change;  // now: another tap on Reset must not take it back twice
+  show_z();
+  run(fmt::format("SET_GCODE_OFFSET Z_ADJUST={:+.3f} MOVE=1", change / 1000.0), [this, extruder, change](bool done) {
+    if (!done) {
+      z_steps[extruder] -= change;
+      show_z();
+    }
+  });
 }

@@ -99,6 +99,7 @@ class History:
             job = self.new(rel, t)
             job.update(status=status, end_time=t + dur * frac + 120, total_duration=dur * frac + 120,
                        print_duration=dur * frac, filament_used=meta.get("filament_total", 0) * frac)
+            meta.update(print_start_time=job["start_time"], job_id=job["job_id"])
             self.add_totals(job)
             t += 3600 * 5
 
@@ -355,6 +356,11 @@ def git_entry(base, name, owner, version, sha):
                 recovery_url=url, remote_url=url)
 
 
+def commits(subjects):
+    return [{"sha": "%040x" % i, "author": "pellcorp", "date": str(int(time.time()) - i * 3600),
+             "subject": s, "message": "", "tag": None} for i, s in enumerate(subjects)]
+
+
 def build_updates():
     scen = update_mode()
     base = {"channel": "stable", "debug_enabled": False, "channel_invalid": False, "is_valid": True,
@@ -370,8 +376,12 @@ def build_updates():
                         repo_name=name, owner=owner, version=version, remote_version=remote, rollback_version=version,
                         last_error="")
         oc = git_entry(base, "opencreator", "FlashForge-C5-Modding-Group", "0.1.18-14", "a6df0920")
-        oc.update(remote_version="0.1.18-17", commits_behind_count=3)
-        UPDATE["entries"]["klipper"].update(remote_version="v0.13.0-52", commits_behind_count=12)
+        oc.update(remote_version="0.1.18-17", commits_behind_count=3, commits_behind=commits(
+            ["Read the chamber sensor on the Creator 5 Pro", "Restart the camera when it stops answering",
+             "Keep the tool offsets when a head is swapped during a pause, instead of measuring them again"]))
+        UPDATE["entries"]["klipper"].update(remote_version="v0.13.0-52", commits_behind_count=42, commits_behind=commits(
+            ["mcu: Report the reason of a shutdown", "docs: Fix a typo"] +
+            ["stepper: Tidy up step %d of the generator" % i for i in range(28)]))
         plugin = git_entry(base, "oc-plugin-shaketune", "FlashForge-C5-Modding-Group", "v0.0.0-4", "944c53cd")
         plugin.update(is_dirty=True, is_valid=False)
         UPDATE["entries"].update({

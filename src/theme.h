@@ -93,6 +93,9 @@ const lv_font_t *figure_font();
 // and dots only when the smallest does not either. Text that explains
 // something wraps instead.
 void fit_text(lv_obj_t *label);
+// Another size for such a label to start from. Setting the style's font alone is
+// missed when it is the one the label had taken by itself.
+void set_fit_font(lv_obj_t *label, const lv_font_t *font);
 // The same for text that is drawn without a label: font, or the smaller size that fits width.
 const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space = 0);
 

@@ -14,6 +14,7 @@
 #include <ctime>
 #include <functional>
 #include <map>
+#include <memory>
 
 class PrintStatusPanel : public NotifyConsumer {
  public:
@@ -29,6 +30,8 @@ class PrintStatusPanel : public NotifyConsumer {
   bool is_foreground() const;
   // "Done at 14:35", what is left without a clock, or "" when that is unknown
   std::string finish_text(bool or_left);
+  // the print is done: called at once, also while the display sleeps
+  void note_finished();
   // it went away by itself: Back, or the print stopped
   std::function<void()> closed;
 
@@ -43,9 +46,9 @@ class PrintStatusPanel : public NotifyConsumer {
   void consume(json &j);
   void update_time_progress(uint32_t time_passed);
   void update_flow_rate(double filament_used);
-  void update_layers(json &info);
-  int max_layer(json &info);
-  int current_layer(json &info);
+  void update_layers(const json &info);
+  int max_layer(const json &info);
+  int current_layer(const json &info);
 
   FineTunePanel &get_finetune_panel();
   // the small printing chip shown on the main tab
@@ -69,6 +72,7 @@ class PrintStatusPanel : public NotifyConsumer {
   ButtonContainer resume_btn;
   ButtonContainer cancel_btn;
   ButtonContainer again_btn;
+  ButtonContainer cool_btn;
   lv_obj_t *thumbnail_cont;
   lv_obj_t *thumbnail;
   // how far it is, over the readings
@@ -92,6 +96,7 @@ class PrintStatusPanel : public NotifyConsumer {
   ImageLabel elapsed;
   /* ImageLabel fan1; */
   ImageLabel time_left;
+  std::unique_ptr<ImageLabel> filament_used;  // only once the print is done
   lv_obj_t *finish_label;  // when it will be done, while there is a clock
   /* ImageLabel fan2; */
 
@@ -99,6 +104,7 @@ class PrintStatusPanel : public NotifyConsumer {
   uint32_t estimated_time_s;
   int32_t remaining_s = -1;  // -1 unknown
   int64_t finish_at = 0;     // as shown; heating and pauses move it
+  int64_t finished_at = 0;   // 0 while it is not, or when that was not seen
 
   // flow rate
   std::time_t flow_ts;
@@ -111,10 +117,16 @@ class PrintStatusPanel : public NotifyConsumer {
   void update_active_extruder(const json &update);
   void show_filename();
   void show_fans();
+  void show_motion(const json &motion);
   void show_progress(int percent);
+  void show_filament_used();
+  void show_cooldown();
   void show_finish();
   // the state above the file name, and the buttons that go with it
   void show_print_state(const std::string &state);
+  void show_title(const std::string &state);
+  // why it is paused, "" when nothing says so
+  std::string pause_reason();
   json current_file;
   std::string filename;
 
@@ -122,6 +134,9 @@ class PrintStatusPanel : public NotifyConsumer {
   std::string chamber_sensor_key_;
   bool is_foreground_ = false;
   std::string print_state_;
+  bool paused_here_ = false;   // with this page's button
+  bool resumed_ = false;       // at least once in this print
+  std::string pause_message_;  // M117 while paused, as an M600 macro sends
 };
 
 #endif // __PRINT_STATUS_PANEL_H__

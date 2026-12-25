@@ -225,9 +225,14 @@ void PreheatPopout::open(int navigation) {
     lv_obj_set_user_data(card, reinterpret_cast<void *>(i));
     cards.push_back(card);
   }
-  auto *off = add("Cooldown", "", [](lv_event_t *e) {
+  // a macro of the user's own may do something else
+  const bool plain = Config::get_instance()->get<std::string>("/default_macros/cooldown") == "TURN_OFF_HEATERS";
+  auto *off = add("Cooldown", plain ? "All heaters off" : "", [](lv_event_t *e) {
     static_cast<PreheatPopout *>(lv_event_get_user_data(e))->cool_down();
   });
+  auto *says = lv_obj_get_child(off, 1);
+  lv_obj_set_size(says, LV_PCT(75), lv_font_get_line_height(scale_font(14)));  // beside the picture
+  fit_text(says);
   paint(off, theme_primary());
   auto *flake = lv_img_create(off);
   lv_img_set_src(flake, Icons::COOLDOWN_IMG);

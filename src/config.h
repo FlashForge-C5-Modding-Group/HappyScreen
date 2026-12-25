@@ -2,6 +2,7 @@
 #include "config_override.h"
 #include "hv/json.hpp"
 #include <string>
+#include <string_view>
 #include <vector>
 #include <fstream>
 #include <cctype>
@@ -119,11 +120,11 @@ public:
 
     template <typename T>
     T get(const std::string& json_ptr, T def = T{}) const {
-        const auto jp = json::json_pointer(json_ptr);
-        if (!j_.contains(jp)) {
+        const json* found = find(json_ptr);
+        if (found == nullptr) {
             return def;
         }
-        const json& v = j_.at(jp);
+        const json& v = *found;
         if constexpr (std::is_same_v<T, std::string>) {
             return v.is_string() ? v.get<std::string>() : def;
         }
@@ -169,9 +170,29 @@ public:
 
 private:
     static constexpr const char* SAVED_KEYS[] = {
-        "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar", "/ui/macros", "/ui/clock_utc_offset_min",
-        "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays", "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/snake_best",
-        "/ui/preheat_presets", "/theme/mode", "/moonraker/host_2", "/moonraker/port_2", "/moonraker/use"};
+        "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar",
+        "/ui/macros", "/ui/clock_utc_offset_min", "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete",
+        "/ui/light_off_sec", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays",
+        "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/snake_best",
+        "/ui/recent_filaments", "/ui/cleared_print", "/ui/files_by_name", "/ui/preheat_presets",
+        "/theme/mode", "/moonraker/host_2", "/moonraker/port_2", "/moonraker/use", "/ui/move_area"};
+
+    // Some are asked for with every update: this follows "/ui/language" without
+    // the strings a json_pointer makes of it.
+    const json* find(std::string_view path) const {
+        const json* at = &j_;
+        while (!path.empty()) {
+            path.remove_prefix(1);
+            const auto key = path.substr(0, path.find('/'));
+            const auto it = at->find(key);
+            if (it == at->end()) {
+                return nullptr;
+            }
+            at = &*it;
+            path.remove_prefix(key.size());
+        }
+        return at;
+    }
 
     Config() = default;
     Config(const Config&) = delete;

@@ -60,6 +60,9 @@ class HomeLayout {
   bool swap(const std::string &a, const std::string &b);
   // false, changing nothing, when something is in the way
   bool move(const std::string &id, size_t page, Cell cell);
+  // the same for one dragged there: a widget at the cell over, where the finger
+  // is, takes its place
+  bool drag(const std::string &id, size_t page, Cell cell, Cell over);
   bool resize(const std::string &id, int cols, int rows);
   bool can_resize(const std::string &id, int cols, int rows) const;
   bool add_page();

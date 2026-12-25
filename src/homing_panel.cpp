@@ -7,12 +7,14 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 
 using namespace Theme;
 
 HomingPanel::HomingPanel(KWebSocketClient &websocket_client, std::mutex &lock)
   : NotifyConsumer(lock)
   , ws(websocket_client)
+  , position_page(websocket_client)
   , homing_cont(create_screen(NULL))
   , wheel_box(create_row(homing_cont))
   , wheel(create_row(wheel_box))
@@ -25,33 +27,67 @@ HomingPanel::HomingPanel(KWebSocketClient &websocket_client, std::mutex &lock)
   , z_up_btn(homing_cont, Icons::Z_CLOSER, "Z+", &HomingPanel::_handle_callback, this)
   , z_down_btn(homing_cont, Icons::Z_FARTHER, "Z-", &HomingPanel::_handle_callback, this)
   , motoroff_btn(homing_cont, Icons::MOTOR_OFF_IMG, "Motors Off", &HomingPanel::_handle_callback, this)
+  , position_tile(lv_obj_create(homing_cont))
+  , position_label(lv_label_create(position_tile))
   // the keys fill whatever the row leaves below the title; the trailing "" is
   // the btnmatrix map terminator
   , distance_selector(homing_cont, "Move Distance (mm)",
 		     {".1", ".5", "1", "5", "10", "25", "50", ""}, 2, &HomingPanel::_handle_selector_cb, this)
 {
-  static lv_coord_t grid_main_row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  // six rows, for two tiles beside three
+  static lv_coord_t grid_main_row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
+                                           LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
   static lv_coord_t grid_main_col_dsc[] = {LV_GRID_FR(3), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 
-  // upright: the wheel, the four buttons two by two, the distance
+  // upright: the wheel, the four buttons two by two beside the coordinates, the distance
   static lv_coord_t tall_rows[] = {LV_GRID_FR(5), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t tall_cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static lv_coord_t tall_cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   const bool upright = tall();
   lv_obj_set_grid_dsc_array(homing_cont, upright ? tall_cols : grid_main_col_dsc, upright ? tall_rows : grid_main_row_dsc);
 
   // a page of the home screen, which pads it
   lv_obj_set_style_pad_all(homing_cont, 0, 0);
-  // XY wheel | Z | Home All and Motors Off, over the distance
-  lv_obj_set_grid_cell(wheel_box, LV_GRID_ALIGN_STRETCH, 0, upright ? 2 : 1, LV_GRID_ALIGN_STRETCH, 0, upright ? 1 : 2);
-  ButtonContainer *tiles[] = {&z_up_btn, &home_all_btn, &z_down_btn, &motoroff_btn};
-  for (int i = 0; i < 4; i++) {
-    tiles[i]->use_plain();
-    lv_obj_set_style_pad_hor(tiles[i]->get_container(), gap() / 2, 0);
-    lv_obj_set_grid_cell(tiles[i]->get_container(), LV_GRID_ALIGN_STRETCH, (upright ? 0 : 1) + i % 2, 1,
-                         LV_GRID_ALIGN_STRETCH, (upright ? 1 : 0) + i / 2, 1);
+  // XY wheel | Z | Home All, the coordinates and Motors Off, over the distance
+  lv_obj_set_grid_cell(wheel_box, LV_GRID_ALIGN_STRETCH, 0, upright ? 3 : 1, LV_GRID_ALIGN_STRETCH, 0, upright ? 1 : 6);
+  const auto place = [](lv_obj_t *obj, int column, int row, int rows) {
+    lv_obj_set_style_pad_hor(obj, gap() / 2, 0);
+    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_STRETCH, column, 1, LV_GRID_ALIGN_STRETCH, row, rows);
+  };
+  for (ButtonContainer *tile : {&z_up_btn, &home_all_btn, &z_down_btn, &motoroff_btn}) {
+    tile->use_plain();
   }
-  lv_obj_set_grid_cell(distance_selector.get_container(), LV_GRID_ALIGN_STRETCH, 0, upright ? 2 : 3, LV_GRID_ALIGN_END,
-                       upright ? 3 : 2, 1);
+  // what a press of Home All would make possible
+  paint(home_all_btn.get_container(), theme_primary(), LV_STATE_USER_1);
+  lv_obj_add_style(position_tile, &styles().tile, 0);
+  lv_obj_add_style(position_tile, &styles().card_pressed, LV_STATE_PRESSED);
+  lv_obj_add_style(position_tile, &styles().tile_disabled, LV_STATE_DISABLED);
+  lv_obj_clear_flag(position_tile, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(position_tile, [](lv_event_t *e) {
+    auto *self = static_cast<HomingPanel *>(lv_event_get_user_data(e));
+    Travel travel;
+    if (Travel::read(&travel)) {
+      self->position_page.open(self->navigation, travel);
+    }
+  }, LV_EVENT_CLICKED, this);
+  position_page.area_changed = [this] { update_controls(); };
+  lv_obj_set_style_text_font(position_label, scale_font(upright ? 14 : 10), 0);
+  lv_obj_set_style_text_color(position_label, col(DISABLED), LV_STATE_DISABLED);
+  lv_obj_center(position_label);
+  if (upright) {
+    place(z_up_btn.get_container(), 0, 1, 1);
+    place(z_down_btn.get_container(), 0, 2, 1);
+    place(home_all_btn.get_container(), 1, 1, 1);
+    place(motoroff_btn.get_container(), 1, 2, 1);
+    place(position_tile, 2, 1, 2);
+  } else {
+    place(z_up_btn.get_container(), 1, 0, 3);
+    place(z_down_btn.get_container(), 1, 3, 3);
+    place(home_all_btn.get_container(), 2, 0, 2);
+    place(position_tile, 2, 2, 2);
+    place(motoroff_btn.get_container(), 2, 4, 2);
+  }
+  lv_obj_set_grid_cell(distance_selector.get_container(), LV_GRID_ALIGN_STRETCH, 0, 3, LV_GRID_ALIGN_END,
+                       upright ? 3 : 6, 1);
 
   lv_obj_set_align(wheel, LV_ALIGN_CENTER);
   lv_obj_add_event_cb(wheel, [](lv_event_t *e) {
@@ -131,69 +167,104 @@ void HomingPanel::set_allowed(bool now) {
   foreground();
 }
 
-void HomingPanel::update_homing_controls(const std::string &homed_axes) {
-  if (!allowed) {
-    for (ButtonContainer *b : {&home_all_btn, &home_xy_btn, &y_up_btn, &y_down_btn, &x_up_btn, &x_down_btn,
-                               &z_up_btn, &z_down_btn, &motoroff_btn}) {
-      b->disable();
-    }
-    lv_obj_invalidate(wheel);
-    return;
-  }
+// Status updates call this too, so it only touches what differs.
+void HomingPanel::update_controls() {
+  const auto homed_axes = State::get_instance()->get_data("/printer_state/toolhead/homed_axes"_json_pointer);
+  // nothing known, nothing homed
+  const std::string homed = homed_axes.is_string() ? homed_axes.template get<std::string>() : std::string();
   // a finished or idle machine can always be homed again; a paused print cannot
   // be, with the part in the way
   const auto state = State::get_instance()->get_data("/printer_state/print_stats/state"_json_pointer);
   const bool paused = state.is_string() && state.template get<std::string>() == "paused";
+  bool wheel_changed = false;
+  const auto enable = [&](ButtonContainer &b, bool on) {
+    if (lv_obj_has_state(b.get_container(), LV_STATE_DISABLED) == on) {
+      if (on) {
+        b.enable();
+      } else {
+        b.disable();
+      }
+      wheel_changed = wheel_changed || lv_obj_get_parent(b.get_container()) == wheel;
+    }
+  };
   for (ButtonContainer *b : {&home_all_btn, &home_xy_btn, &motoroff_btn}) {
-    if (paused) {
-      b->disable();
-    } else {
-      b->enable();
+    enable(*b, allowed && !paused);
+  }
+  ButtonContainer *arrows[][2] = {{&x_down_btn, &x_up_btn}, {&y_down_btn, &y_up_btn}, {&z_down_btn, &z_up_btn}};
+  Travel travel;
+  const bool known = allowed && Travel::read(&travel);
+  bool all_homed = true;
+  for (int i = 0; i < 3; i++) {
+    const bool axis_homed = homed.find("xyz"[i]) != std::string::npos;
+    all_homed = all_homed && axis_homed;
+    for (const int up : {0, 1}) {
+      // X and Y only inside the allowed area
+      enable(*arrows[i][up], allowed && axis_homed &&
+                             (i == 2 || (known && travel.step(i, up ? 1 : -1) != travel.at[i])));
     }
   }
-  const bool x_axis_homed = homed_axes.find("x") != std::string::npos;
-  const bool y_axis_homed = homed_axes.find("y") != std::string::npos;
-  const bool z_axis_homed = homed_axes.find("z") != std::string::npos;
-
-  if (x_axis_homed) {
-    x_up_btn.enable();
-    x_down_btn.enable();
-  } else {
-    x_up_btn.disable();
-    x_down_btn.disable();
+  if (wheel_changed) {
+    lv_obj_invalidate(wheel);
   }
+  set_label_if_changed(position_label, known && all_homed ? travel.text().c_str() : "X --\nY --\nZ --");
 
-  if (y_axis_homed) {
-    y_up_btn.enable();
-    y_down_btn.enable();
-  } else {
-    y_up_btn.disable();
-    y_down_btn.disable();
+  const auto mark = [](lv_obj_t *obj, lv_state_t which, bool on) {
+    if (lv_obj_has_state(obj, which) != on) {
+      if (on) {
+        lv_obj_add_state(obj, which);
+      } else {
+        lv_obj_clear_state(obj, which);
+      }
+    }
+  };
+  const bool can_go = known && all_homed && !paused;
+  mark(home_all_btn.get_container(), LV_STATE_USER_1, allowed && !paused && !all_homed);
+  mark(position_tile, LV_STATE_DISABLED, !can_go);
+  mark(position_label, LV_STATE_DISABLED, !can_go);
+  const bool home_first = allowed && !paused && homed.empty();
+  if (home_first != asks_home) {
+    asks_home = home_first;
+    lv_label_set_text(distance_selector.get_label(), home_first ? "Home the printer first to move it" : "Move Distance (mm)");
   }
+  if (can_go) {
+    position_page.update(travel);
+  } else {
+    position_page.close();
+  }
+}
 
-  if (z_axis_homed) {
-    z_up_btn.enable();
-    z_down_btn.enable();
-  } else {
-    z_up_btn.disable();
-    z_down_btn.disable();
+// To a place rather than by a distance, so taps in a row cannot add up to one
+// beyond the edge.
+void HomingPanel::step(int axis, int direction) {
+  static constexpr double STEPS[] = {0.1, 0.5, 1, 5, 10, 25, 50};
+  Travel travel;
+  const auto index = distance_selector.get_selected_idx();
+  if (index >= std::size(STEPS) || !Travel::read(&travel)) {
+    return;
   }
-  lv_obj_invalidate(wheel);
+  if (aimed_at != 0 && lv_tick_elaps(aimed_at) < 1000) {
+    std::copy(aim.begin(), aim.end(), travel.at.begin());
+  }
+  const double end = travel.step(axis, direction * STEPS[index]);
+  if (end == travel.at[axis]) {
+    return;
+  }
+  aim = {travel.at[0], travel.at[1]};
+  aim[axis] = end;
+  aimed_at = lv_tick_get();
+  ws.gcode_script(fmt::format("SAVE_GCODE_STATE NAME=_screen_move\nG90\nG1 {}{:g} F7800\nRESTORE_GCODE_STATE NAME=_screen_move",
+                              "XY"[axis], end));
 }
 
 void HomingPanel::consume(json &j) {
   std::lock_guard<std::mutex> lock(lv_lock);
-  auto v = j["/params/0/toolhead/homed_axes"_json_pointer];
-  if (!v.is_null()) {
-    std::string homed_axes = v.template get<std::string>();
-
-    LOG_DEBUG("homed_axes is {}", homed_axes);
-
-    update_homing_controls(homed_axes);
-  }
-
-  if (!j["/params/0/print_stats/state"_json_pointer].is_null()) {
+  const json &status = changed_status(j);
+  if (!json_at(status, {"print_stats", "state"}).is_null()) {
     foreground();
+  } else if (!json_at(status, {"toolhead", "homed_axes"}).is_null() ||
+             (allowed && (!json_at(status, {"gcode_move", "gcode_position"}).is_null() ||
+                          !json_at(status, {"toolhead", "position"}).is_null()))) {
+    update_controls();
   }
 }
 
@@ -202,9 +273,7 @@ lv_obj_t *HomingPanel::get_container() {
 }
 
 void HomingPanel::foreground() {
-  auto v = State::get_instance()->get_data("/printer_state/toolhead/homed_axes"_json_pointer);
-  // nothing known, nothing homed
-  update_homing_controls(v.is_string() ? v.template get<std::string>() : std::string());
+  update_controls();
 
   const char *invert_env = std::getenv("INVERT_Z_ICON");
   const bool inverted = invert_env != nullptr
@@ -227,6 +296,9 @@ void HomingPanel::handle_callback(lv_event_t *event) {
   lv_obj_t *btn = lv_event_get_current_target(event);  
   const char * distance = lv_btnmatrix_get_btn_text(distance_selector.get_selector(),
 						    distance_selector.get_selected_idx());
+  if (btn == home_all_btn.get_container() || btn == home_xy_btn.get_container()) {
+    aimed_at = 0;  // it ends somewhere else
+  }
   if (btn == home_all_btn.get_container()) {
     if (!home_all_btn.start_pressed_transition(2000)) {
       return;
@@ -241,16 +313,16 @@ void HomingPanel::handle_callback(lv_event_t *event) {
     ws.gcode_script("G28 X Y");
   } else if (btn == y_up_btn.get_container()) {
     LOG_DEBUG("y up pressed");
-    ws.gcode_script(fmt::format("_CLIENT_LINEAR_MOVE Y={} F=7800", distance));
+    step(1, 1);
   } else if (btn == y_down_btn.get_container()) {
     LOG_DEBUG("y down pressed");
-    ws.gcode_script(fmt::format("_CLIENT_LINEAR_MOVE Y=-{} F=7800", distance));
+    step(1, -1);
   } else if (btn == x_up_btn.get_container()) {
     LOG_DEBUG("x up pressed");
-    ws.gcode_script(fmt::format("_CLIENT_LINEAR_MOVE X={} F=7800", distance));
+    step(0, 1);
   } else if (btn == x_down_btn.get_container()) {
     LOG_DEBUG("x down pressed");
-    ws.gcode_script(fmt::format("_CLIENT_LINEAR_MOVE X=-{} F=7800", distance));
+    step(0, -1);
   } else if (btn == z_up_btn.get_container()) {
     LOG_DEBUG("z up pressed");
     ws.gcode_script(fmt::format("_CLIENT_LINEAR_MOVE Z={} F=600", distance));

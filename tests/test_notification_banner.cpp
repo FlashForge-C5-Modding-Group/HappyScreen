@@ -1,3 +1,6 @@
+#include "error_help.h"
+#include "message_log.h"
+#include "message_sheet.h"
 #include "notification_banner.h"
 #include "theme.h"
 #include <cassert>
@@ -17,6 +20,67 @@ const lv_font_t *scale_font(int) {
 }
 lv_color_t col(Colour colour) { return lv_color_hex(0x101010 * (int(colour) + 1)); }
 lv_color_t text_on(lv_color_t) { return lv_color_white(); }
+}
+static int sheets_opened = 0;
+void open_message_sheet() { ++sheets_opened; }
+
+static void test_message_log() {
+  MessageLog::clear();
+  MessageLog::add("Filament jam", true);
+  MessageLog::add("Filament jam", true);
+  assert(MessageLog::size() == 1);
+  assert(MessageLog::recent(0).count == 2);
+  for (size_t i = 0; i < MessageLog::CAPACITY + 5; ++i) {
+    MessageLog::add("Error " + std::to_string(i), i % 2 == 0);
+  }
+  assert(MessageLog::size() == MessageLog::CAPACITY);
+  assert(MessageLog::recent(0).text == "Error 24");
+  assert(MessageLog::recent(MessageLog::CAPACITY - 1).text == "Error 5");
+  assert(!MessageLog::recent(MessageLog::CAPACITY - 1).error);
+
+  // A long one is cut before a letter of several bytes, not through it, and
+  // still counts as the same when it comes again.
+  const std::string text = std::string(299, 'a') + "\xc3\xa4 and more";
+  MessageLog::add(text, true);
+  MessageLog::add(text, true);
+  assert(MessageLog::recent(0).text == std::string(299, 'a'));
+  assert(MessageLog::recent(0).count == 2);
+
+  // The reason of a shutdown wins over the shutdown itself.
+  assert(std::strstr(error_help("MCU 'mcu' shutdown: ADC out of range"), "sensor"));
+  assert(std::strstr(error_help("MCU 'mcu' shutdown: Watchdog timer!"), "Restart the firmware"));
+  assert(error_help("Filament jam") == nullptr);
+  MessageLog::clear();
+  assert(MessageLog::size() == 0);
+}
+
+static void test_tap(NotificationBanner &banner, lv_obj_t *overlay, lv_obj_t *text) {
+  using Source = NotificationBanner::Source;
+  using Level = NotificationBanner::Level;
+  int acknowledgements = 0;
+
+  // What was said stays readable below the explanation, and messages that are
+  // no problem are not kept.
+  banner.show(Source::Display, "Heating", Level::Info);
+  assert(!lv_obj_has_flag(overlay, LV_OBJ_FLAG_CLICKABLE));
+  assert(MessageLog::size() == 0);
+  banner.show(Source::Klipper, "Must home axis first: 0 0 5 [0]", Level::Error);
+  assert(std::strcmp(lv_label_get_text(text), "Home the printer first.\nMust home axis first: 0 0 5 [0]") == 0);
+  assert(MessageLog::recent(0).text == "Must home axis first: 0 0 5 [0]");
+
+  // Reading an error puts it away; a fault that has to be acknowledged stays.
+  lv_event_send(overlay, LV_EVENT_CLICKED, nullptr);
+  assert(sheets_opened == 1);
+  assert(!banner.visible(Source::Klipper));
+  banner.show(Source::Mmu, "Filament jam", Level::Error, [&]() { ++acknowledgements; });
+  lv_event_send(overlay, LV_EVENT_CLICKED, nullptr);
+  assert(sheets_opened == 2);
+  assert(banner.visible(Source::Mmu));
+  assert(acknowledgements == 0);
+
+  // Going offline takes the banner away, not the history.
+  banner.clear_all();
+  assert(MessageLog::size() == 2);
 }
 
 int main() {
@@ -112,5 +176,7 @@ int main() {
   banner.clear_all();
   banner.clear_all(); // repeated disconnect/shutdown events are harmless
   assert(lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN));
+  test_message_log();
+  test_tap(banner, overlay, text);
   std::puts("notification banner tests passed");
 }

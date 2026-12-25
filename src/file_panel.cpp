@@ -19,10 +19,11 @@ FilePanel::FilePanel(lv_obj_t *parent)
   , thumbnail_box(lv_obj_create(file_cont))
   , thumbnail(lv_img_create(thumbnail_box))
   , text(create_row(file_cont))
-  , fname_label(lv_label_create(text))
-  , facts(create_row(text))
-  , filaments(create_row(text))
-  , message_label(lv_label_create(text))
+  , details(create_row(text))
+  , fname_label(lv_label_create(details))
+  , facts(create_row(details))
+  , filaments(create_row(details))
+  , message_label(lv_label_create(details))
   , action_row(NULL)
 {
   // the preview on a card; the name, the facts and the actions beside it
@@ -36,7 +37,13 @@ FilePanel::FilePanel(lv_obj_t *parent)
   lv_obj_set_size(text, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(text, 1);
   lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(text, 2 * gap(), 0);
+  lv_obj_set_style_pad_row(text, gap(), 0);
+  // the height the actions leave
+  lv_obj_set_width(details, LV_PCT(100));
+  lv_obj_set_flex_grow(details, 1);
+  lv_obj_set_flex_flow(details, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(details, 3 * gap() / 2, 0);
+  manage_scroll(details);
 
   // REAL: the object is the zoomed bitmap; refresh_view() picks the zoom
   // that fits its card
@@ -79,10 +86,8 @@ FilePanel::FilePanel(lv_obj_t *parent)
   lv_obj_set_width(message_label, LV_PCT(100));
   lv_label_set_long_mode(message_label, LV_LABEL_LONG_WRAP);
   lv_label_set_text(message_label, "");
+  lv_label_set_recolor(message_label, true);
 
-  // takes the rest of the height, so the actions sit at the bottom
-  lv_obj_t *spacer = create_row(text);
-  lv_obj_set_flex_grow(spacer, 1);
   action_row = create_row(text);
   lv_obj_set_size(action_row, LV_PCT(100), scale_r(50));
   lv_obj_set_flex_flow(action_row, LV_FLEX_FLOW_ROW);
@@ -113,6 +118,7 @@ void FilePanel::clear_view(const std::string &gcode_path, const char *message) {
   lv_label_set_text(fname_label, gcode_path.c_str());
   lv_label_set_text(message_label, message);
   show_details(false);
+  lv_obj_scroll_to_y(details, 0, LV_ANIM_OFF);
   lv_img_set_src(thumbnail, NULL);
   lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
 }
@@ -167,6 +173,7 @@ void FilePanel::refresh_view(json &j, const std::string &gcode_path, const std::
   if (tools.size() > MAX_FILAMENTS) {
     chip(fmt::format("+{}", tools.size() - MAX_FILAMENTS), false, lv_color_t());
   }
+  refresh_scroll(details);
 
   if (!thumbnail_path.empty()) {
     lv_img_set_src(thumbnail, ("A:" + thumbnail_path).c_str());
@@ -180,6 +187,11 @@ void FilePanel::refresh_view(json &j, const std::string &gcode_path, const std::
     lv_img_set_src(thumbnail, NULL);
     lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
   }
+}
+
+void FilePanel::show_note(const std::string &note) {
+  lv_label_set_text(message_label, note.c_str());
+  refresh_scroll(details);
 }
 
 lv_obj_t *FilePanel::get_container() {

@@ -58,6 +58,39 @@ void Numpad::set_callback(std::function<void(double)> cb, double min, double max
   range_max = max;
 }
 
+void Numpad::set_presets(const std::vector<std::pair<std::string, int>> &values) {
+  if (presets != nullptr) {
+    lv_obj_del(presets);
+    presets = nullptr;
+  }
+  if (values.empty()) {
+    return;
+  }
+  presets = Theme::create_row(edit_cont);
+  lv_obj_move_to_index(presets, 1);  // between the entry and the keys
+  lv_obj_set_size(presets, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(presets, LV_FLEX_FLOW_ROW_WRAP);
+  // three across at most, whatever is left over sharing the last row
+  size_t index = 0;
+  for (const auto &value : values) {
+    auto *button = Theme::create_text_btn(presets, value.first.c_str(), [](lv_event_t *e) {
+      auto *self = static_cast<Numpad *>(lv_event_get_user_data(e));
+      const auto value = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      self->ready_cb(static_cast<double>(value));
+      self->background();
+    }, this);
+    lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(value.second)));
+    lv_obj_set_style_pad_hor(button, Theme::gap() / 2, 0);
+    lv_obj_set_style_text_font(lv_obj_get_child(button, 0), Theme::scale_font(10), 0);  // all one size
+    lv_obj_set_size(button, 0, Theme::scale_r(32));
+    lv_obj_set_flex_grow(button, 1);
+    if (index > 0 && index % 3 == 0) {
+      lv_obj_add_flag(button, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
+    }
+    index++;
+  }
+}
+
 void Numpad::handle_input(lv_event_t *e) {
   const lv_event_code_t code = lv_event_get_code(e);
 
@@ -66,9 +99,7 @@ void Numpad::handle_input(lv_event_t *e) {
   }
 
   if (code == LV_EVENT_CANCEL) {
-    lv_obj_add_flag(edit_cont, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_background(edit_cont);
-    set_highlight_target(NULL);
+    background();
   }
   
   if (code == LV_EVENT_READY) {
@@ -88,11 +119,7 @@ void Numpad::handle_input(lv_event_t *e) {
       }
       ready_cb(v);
     }
-
-    lv_obj_add_flag(edit_cont, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_background(edit_cont);
-    set_highlight_target(NULL);
-    lv_textarea_set_text(input, "");
+    background();
   }
 }
 
@@ -184,6 +211,10 @@ void Numpad::foreground_reset() {
 }
 
 void Numpad::background() {
+  if (presets != nullptr) {
+    lv_obj_del_async(presets);  // one of them may be what was tapped
+    presets = nullptr;
+  }
   lv_obj_add_flag(edit_cont, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_background(edit_cont);
   set_highlight_target(NULL);

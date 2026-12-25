@@ -76,9 +76,17 @@ class PrintPanel : public NotifyConsumer {
     lv_obj_t *loading_spinner = NULL;
     std::string filename_material;
     lv_obj_t *name = NULL;
+    lv_obj_t *mark = NULL;  // how its last print ended
   };
 
   void show_files(int scroll_y);
+  void update_tools(bool needed);
+  void open_search();
+  void close_search();
+  void set_filter(const std::string &text);
+  size_t count_matches(const std::string &text) const;
+  void load_last_print(const std::string &path, const std::string &job_id);
+  void show_last_print(const PrintFile &file);
   FileTile create_tile(int width, int height);
   void assign_tile(FileTile &tile, const PrintFile &file);
   size_t tile_offset_for_scroll(int scroll_y, size_t tile_count) const;
@@ -108,6 +116,10 @@ class PrintPanel : public NotifyConsumer {
   lv_obj_t *usb_tab = NULL;
   lv_obj_t *browser_view;
   lv_obj_t *file_grid;
+  lv_obj_t *tools = NULL;  // file count, order and search, once there is more than one page
+  lv_obj_t *search = NULL;
+  std::string filter;
+  bool by_name;
   bool glide_caught = false;     // a finger landing ended the list's glide
   bool stopping_scroll = false;  // this touch only did that
   lv_obj_t *file_view;
@@ -134,6 +146,7 @@ class PrintPanel : public NotifyConsumer {
   bool usb_available = false;
   bool active_usb = false;
   int source_scroll_y[2] = {0, 0};
+  double newest_seen = 0;  // the list opens where it was left unless something newer came in
   bool metadata_pending = false;
   bool detail_requested = false;
   bool refreshing_files;

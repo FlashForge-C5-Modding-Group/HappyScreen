@@ -4,6 +4,9 @@
 #include "state.h"
 #include "logger.h"
 #include "klipper_temp_filter.h"
+#include "message_sheet.h"
+#include "mmu_panel.h"  // create_popout
+#include "print_panel.h"
 #include "icons.h"
 #include "theme.h"
 
@@ -15,6 +18,8 @@ using namespace Theme;
 
 LV_FONT_DECLARE(dejavusans_mono_14);
 
+static constexpr size_t HISTORY = 5;  // as many as fit above each other
+
 ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock, lv_obj_t *parent)
   : ws(websocket_client)
   , lv_lock(lock)
@@ -25,6 +30,10 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   , bottom_cont(create_row(lower_cont))
   , input(lv_textarea_create(bottom_cont))
   , kb(lv_keyboard_create(lower_cont))
+  , history_btn(bottom_cont, Icons::CLOCK_IMG, "", [](lv_event_t *e) {
+      static_cast<ConsolePanel *>(lv_event_get_user_data(e))->open_history();
+    }, this)
+  , messages_btn(bottom_cont, Icons::INFO_IMG, "", [](lv_event_t *) { open_message_sheet(); }, nullptr)
   , delete_btn(bottom_cont, Icons::DELETE_IMG, "", &ConsolePanel::_handle_delete_btn, this)
 {
   lv_obj_set_flex_flow(console_cont, LV_FLEX_FLOW_COLUMN);
@@ -40,12 +49,20 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   lv_obj_set_style_text_font(output, &dejavusans_mono_14, 0);
   lv_obj_set_size(output, LV_PCT(100), LV_PCT(100));
   lv_obj_set_style_border_width(output, 0, LV_STATE_FOCUSED | LV_PART_CURSOR);
+  // a tap must not move the place the next line goes to
+  lv_textarea_set_cursor_click_pos(output, false);
+  lv_obj_add_event_cb(output, [](lv_event_t *e) {
+    static_cast<ConsolePanel *>(lv_event_get_user_data(e))->handle_scroll();
+  }, LV_EVENT_SCROLL, this);
+  lv_obj_add_event_cb(output, [](lv_event_t *e) {
+    static_cast<ConsolePanel *>(lv_event_get_user_data(e))->close_keyboard();
+  }, LV_EVENT_CLICKED, this);
   // each line coloured by what it is (see colourize); the log's label reads the
   // #rrggbb ...# colour commands
   colours = Config::get_instance()->get<bool>("/ui/console_colors", true);
   lv_label_set_recolor(lv_textarea_get_label(output), colours);
 
-  // A gcode entry line under the log, beside the clear tile; the keyboard
+  // A gcode entry line under the log, beside its tiles; the keyboard
   // slides over the log while the line has focus and sends on enter. The entry
   // row and its keyboard share a box that is content-sized while the keyboard
   // is away and most of the tab while it is up; the log takes the rest.
@@ -82,10 +99,13 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
     lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICK_FOCUSABLE);
   }
 
-  // the clear tile is a square icon-only tile the height of the entry line
-  delete_btn.use_plain();
-  delete_btn.hide_label();
-  lv_obj_set_size(delete_btn.get_container(), scale_r(34), scale_r(34));
+  // square icon-only tiles the height of the entry line
+  for (auto *tile : {&history_btn, &messages_btn, &delete_btn}) {
+    tile->use_plain();
+    tile->hide_label();
+    lv_obj_set_size(tile->get_container(), scale_r(34), scale_r(34));
+  }
+  update_history_btn();
 
   lv_obj_set_size(console_cont, LV_PCT(100), LV_PCT(100));
 
@@ -106,23 +126,37 @@ lv_obj_t *ConsolePanel::get_container() {
 
 void ConsolePanel::set_gcode_input_enabled(bool enabled) {
   gcode_input_enabled = enabled;
+  update_history_btn();
   if (enabled) {
     lv_obj_clear_state(input, LV_STATE_DISABLED);
     return;
   }
 
   lv_obj_add_state(input, LV_STATE_DISABLED);
+  close_history();
+  close_keyboard();
+}
+
+void ConsolePanel::close_keyboard() {
   lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_height(lower_cont, LV_SIZE_CONTENT);
   lv_obj_clear_state(input, LV_STATE_FOCUSED);
+  // the indev only sends FOCUSED when a different object is pressed; forget
+  // this one so the next tap on it focuses again
   lv_indev_reset(NULL, input);
 }
 
 // thanks Chad
-void ta_add_text_limit_lines(lv_obj_t * ta, const std::string &line) {
+void ConsolePanel::add_line(const std::string &line) {
+  lv_obj_t *ta = output;
   // Always append a newline at the end
   std::string msg = line + "\n";
-  lv_textarea_add_text(ta, msg.c_str());
+  if (reading) {
+    // past the textarea, which would scroll to it
+    lv_label_ins_text(lv_textarea_get_label(ta), LV_LABEL_POS_LAST, msg.c_str());
+  } else {
+    lv_textarea_add_text(ta, msg.c_str());
+  }
 
   // Get the full text after appending
   const char * full = lv_textarea_get_text(ta);
@@ -141,7 +175,10 @@ void ta_add_text_limit_lines(lv_obj_t * ta, const std::string &line) {
     line_count++;
   }
 
-  // Trim if too many lines
+  // Trim if too many lines, but not while someone reads the ones to go
+  if (reading && line_count <= 200) {
+    return;
+  }
   if (line_count > 100) {
     int drop = line_count - 100;
 
@@ -160,7 +197,11 @@ void ta_add_text_limit_lines(lv_obj_t * ta, const std::string &line) {
   }
 
   // Auto-scroll to bottom
-  lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST);
+  if (reading) {
+    follow();
+  } else {
+    lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST);
+  }
 }
 
 static std::string hex_colour(lv_color_t c) {
@@ -189,9 +230,16 @@ std::string ConsolePanel::colourize(const std::string &text) const {
 }
 
 void ConsolePanel::append_output(const std::string &text) {
-  if (!text.empty()) {
-    ta_add_text_limit_lines(output, colourize(text));
+  if (text.empty()) {
+    return;
   }
+  if (!colours) {
+    add_line(colourize(text));
+    return;
+  }
+  lv_obj_update_layout(output);
+  const int columns = lv_obj_get_content_width(output) / lv_font_get_glyph_width(&dejavusans_mono_14, 'M', 0);
+  add_line(wrap_console(colourize(text), std::max(20, columns)));
 }
 
 void ConsolePanel::handle_macro_response(json &j) {
@@ -202,10 +250,10 @@ void ConsolePanel::handle_macro_response(json &j) {
   if (j.contains("params")) {
     std::lock_guard<std::mutex> lock(lv_lock);
     for (auto &l : j["params"]) {
-      std::string v = l.template get<std::string>() + "\n";
+      std::string v = l.template get<std::string>();
       if (klipper_is_temp_report(v.c_str())) {
           // Ignore TEMPERATURE_WAIT spam
-          return;
+          continue;
       }
       append_output(v);
     }
@@ -239,27 +287,152 @@ void ConsolePanel::handle_input(lv_event_t *e) {
     return;
   }
   if (code == LV_EVENT_FOCUSED) {
-    // keys big enough for a finger: the lower box takes most of the tab
-    lv_obj_set_height(lower_cont, LV_PCT(65));
-    lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_scroll_to_y(output, LV_COORD_MAX, LV_ANIM_OFF);
+    open_keyboard();
     return;
   }
   if (code == LV_EVENT_READY) {
     const char *text = lv_textarea_get_text(input);
     if (text != NULL && text[0] != '\0') {
-      ws.gcode_script(text);
+      send(text);
       lv_textarea_set_text(input, "");
     }
   }
-  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_set_height(lower_cont, LV_SIZE_CONTENT);
-  lv_obj_clear_state(input, LV_STATE_FOCUSED);
-  // the indev only sends FOCUSED when a different object is pressed; forget
-  // this one so the next tap on it focuses again
-  lv_indev_reset(NULL, input);
+  close_keyboard();
+}
+
+void ConsolePanel::open_keyboard() {
+  // keys big enough for a finger: the lower box takes most of the tab
+  lv_obj_set_height(lower_cont, LV_PCT(65));
+  lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  follow();
+}
+
+void ConsolePanel::send(const std::string &gcode) {
+  // a copy: gcode may be the one in the list
+  const std::string line = gcode;
+  sent.erase(std::remove(sent.begin(), sent.end(), line), sent.end());
+  sent.insert(sent.begin(), line);
+  if (sent.size() > HISTORY) {
+    sent.pop_back();
+  }
+  update_history_btn();
+  follow();
+  ws.gcode_script(line);
+}
+
+void ConsolePanel::update_history_btn() {
+  if (gcode_input_enabled && !sent.empty()) {
+    history_btn.enable();
+  } else {
+    history_btn.disable();
+  }
+}
+
+// The last commands typed here: a tap puts one in the entry line to change it,
+// Send runs it as it is.
+void ConsolePanel::open_history() {
+  close_keyboard();
+  close_history();
+  auto *box = create_popout(&history_sheet, [](lv_event_t *e) {
+    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+      static_cast<ConsolePanel *>(lv_event_get_user_data(e))->close_history();
+    }
+  }, this);
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  auto *title = lv_label_create(box);
+  lv_label_set_text(title, "Last commands");
+  lv_obj_set_style_text_font(title, scale_font(18), 0);
+  lv_obj_set_style_pad_ver(title, gap(), 0);
+  auto *close = create_text_btn(box, LV_SYMBOL_CLOSE, [](lv_event_t *e) {
+    static_cast<ConsolePanel *>(lv_event_get_user_data(e))->close_history();
+  }, this);
+  lv_obj_add_flag(close, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_size(close, scale_r(44), scale_r(34));
+  lv_obj_align(close, LV_ALIGN_TOP_RIGHT, 0, 0);
+  auto *list = create_row(box);
+  lv_obj_set_size(list, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+  // a second tap would be too easy a way to disturb a print
+  const bool can_send = !PrintPanel::printer_busy();
+  for (const auto &gcode : sent) {
+    auto *row = create_row(list);
+    lv_obj_set_size(row, LV_PCT(100), scale_r(36));
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    auto *command = create_text_btn(row, "", [](lv_event_t *e) {
+      auto *self = static_cast<ConsolePanel *>(lv_event_get_user_data(e));
+      const char *text = lv_label_get_text(lv_obj_get_child(lv_event_get_current_target(e), 0));
+      lv_textarea_set_text(self->input, text);
+      self->close_history();
+      lv_obj_add_state(self->input, LV_STATE_FOCUSED);
+      self->open_keyboard();
+    }, this);
+    lv_obj_set_height(command, LV_PCT(100));
+    lv_obj_set_flex_grow(command, 1);
+    lv_obj_set_style_pad_hor(command, 2 * gap(), 0);
+    auto *text = lv_obj_get_child(command, 0);
+    lv_obj_set_width(text, LV_PCT(100));
+    lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
+    (lv_label_set_text)(text, gcode.c_str());
+    if (!can_send) {
+      continue;
+    }
+    auto *again = create_text_btn(row, "Send", [](lv_event_t *e) {
+      auto *self = static_cast<ConsolePanel *>(lv_event_get_user_data(e));
+      const size_t index = lv_obj_get_index(lv_obj_get_parent(lv_event_get_current_target(e)));
+      self->close_history();
+      self->send(self->sent[index]);
+    }, this);
+    lv_obj_set_size(again, scale_w(80), LV_PCT(100));
+    set_action_btn(again, true, theme_primary());
+  }
+  show_popout(history_sheet);
+}
+
+void ConsolePanel::close_history() {
+  if (history_sheet != nullptr) {
+    lv_obj_del_async(history_sheet);
+    history_sheet = nullptr;
+  }
+}
+
+// Back to the newest line, and along with the ones that come.
+void ConsolePanel::follow() {
+  reading = false;
+  if (newest_btn != nullptr) {
+    lv_obj_add_flag(newest_btn, LV_OBJ_FLAG_HIDDEN);
+  }
+  lv_textarea_set_cursor_pos(output, LV_TEXTAREA_CURSOR_LAST);
+  lv_obj_scroll_to_y(output, LV_COORD_MAX, LV_ANIM_OFF);
+}
+
+void ConsolePanel::handle_scroll() {
+  // only a finger decides: a new line scrolls the log as well
+  lv_indev_t *indev = lv_indev_get_act();
+  if (indev == nullptr || lv_indev_get_scroll_obj(indev) != output) {
+    return;
+  }
+  const bool up = lv_obj_get_scroll_bottom(output) > touch_h();
+  if (up == reading) {
+    return;
+  }
+  reading = up;
+  if (newest_btn == nullptr) {
+    newest_btn = create_text_btn(top_cont, LV_SYMBOL_DOWN, [](lv_event_t *e) {
+      static_cast<ConsolePanel *>(lv_event_get_user_data(e))->follow();
+    }, this);
+    lv_obj_clear_flag(newest_btn, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_obj_set_size(newest_btn, touch_h(), touch_h());
+    lv_obj_align(newest_btn, LV_ALIGN_BOTTOM_RIGHT, -gap(), -gap());
+    set_action_btn(newest_btn, true, theme_primary());
+  }
+  if (reading) {
+    lv_obj_clear_flag(newest_btn, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(newest_btn, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 void ConsolePanel::handle_delete_btn(lv_event_t *e) {
   lv_textarea_set_text(output, "");
+  follow();
 }

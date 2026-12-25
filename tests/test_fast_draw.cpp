@@ -93,6 +93,71 @@ static void compare_blending(lv_disp_t *disp) {
   (void)disp;
 }
 
+// an icon's alpha alone, against LVGL drawing it as a picture in white
+static void compare_icons(lv_disp_t *disp) {
+  std::vector<lv_color_t> before(W * H), ours(W * H), theirs(W * H);
+  auto *ctx = static_cast<lv_draw_ctx_t *>(lv_mem_alloc(sizeof(lv_draw_sw_ctx_t)));
+  fast_draw_ctx_init(disp->driver, ctx);
+  lv_area_t whole = {0, 0, W - 1, H - 1};
+  ctx->buf_area = &whole;
+  for (int run = 0; run < 20000; run++) {
+    const int w = number(1, 40);
+    const int h = number(1, 40);
+    std::vector<uint8_t> alpha(w * h);
+    std::vector<lv_color_t> picture(w * h);
+    for (int i = 0; i < w * h; i++) {
+      alpha[i] = opacity();
+      picture[i].full = static_cast<uint32_t>(alpha[i]) << 24 | 0xFFFFFF;
+    }
+    lv_img_dsc_t icon{};
+    icon.header.cf = LV_IMG_CF_ALPHA_8BIT;
+    icon.header.w = w;
+    icon.header.h = h;
+    icon.data = alpha.data();
+    lv_img_dsc_t image = icon;
+    image.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+    image.data = reinterpret_cast<const uint8_t *>(picture.data());
+
+    lv_draw_img_dsc_t dsc;
+    lv_draw_img_dsc_init(&dsc);
+    dsc.zoom = number(0, 3) ? number(40, 600) : LV_IMG_ZOOM_NONE;
+    dsc.pivot = {static_cast<lv_coord_t>(number(0, w)), static_cast<lv_coord_t>(number(0, h))};
+    dsc.recolor = pixel();
+    dsc.recolor_opa = number(0, 2) ? LV_OPA_COVER : number(3, 255);
+    const lv_coord_t x = number(-w, W);
+    const lv_coord_t y = number(-h, H);
+    const lv_area_t at = {x, y, static_cast<lv_coord_t>(x + w - 1), static_cast<lv_coord_t>(y + h - 1)};
+    const lv_area_t clip = part(W, H);
+    ctx->clip_area = &clip;
+    lv_draw_mask_radius_param_t round;
+    lv_draw_mask_radius_init(&round, &whole, H / 2, false);
+    const int16_t mask = number(0, 1) ? lv_draw_mask_add(&round, nullptr) : LV_MASK_ID_INV;
+
+    for (auto &p : before) {
+      p = pixel();
+    }
+    ours = before;
+    theirs = before;
+    ctx->buf = theirs.data();
+    lv_draw_img(ctx, &dsc, &at, &image);
+    lv_img_cache_invalidate_src(&image);
+    ctx->buf = ours.data();
+    lv_draw_img(ctx, &dsc, &at, &icon);
+    if (mask != LV_MASK_ID_INV) {
+      lv_draw_mask_remove_id(mask);
+    }
+    lv_draw_mask_free_param(&round);
+    for (int i = 0; i < W * H; i++) {
+      if (ours[i].full != theirs[i].full) {
+        printf("icon %d pixel %d,%d: %08x not %08x (zoom %d recolour %d)\n", run, i % W, i / W, ours[i].full,
+               theirs[i].full, dsc.zoom, dsc.recolor_opa);
+        assert(false);
+      }
+    }
+  }
+  lv_mem_free(ctx);
+}
+
 // a panel of its own, drawn on through LVGL's turning and through ours
 static std::vector<lv_color_t> panel;
 static int panel_w;
@@ -227,6 +292,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   compare_blending(disp);
+  compare_icons(disp);
   compare_turning();
   return 0;
 }

@@ -209,6 +209,7 @@ void LedPanel::show(Led &led, double value) {
   led.value = value;
   if (value > 0) {
     led.last_on = value;
+    led.rested = false;
   }
   dials.show(led.key, static_cast<int>(std::lround(value * 100)));
   if (led.key == dials.current()) {
@@ -289,8 +290,45 @@ void LedPanel::toggle() {
   const bool on = !is_on();
   for (auto &led : leds) {
     const double value = !on ? 0.0 : led.dimmable ? led.last_on : 1.0;
-    ws.gcode_script(led_gcode(led, value));
-    show(led, value);
+    set(led, value);
+  }
+}
+
+void LedPanel::set(Led &led, double value) {
+  ws.gcode_script(led_gcode(led, value));
+  show(led, value);
+}
+
+void LedPanel::rest() {
+  for (auto &led : leds) {
+    if (led.value > 0) {
+      set(led, 0);
+      led.rested = true;
+    }
+  }
+  tell_klipper();
+}
+
+void LedPanel::restore() {
+  for (auto &led : leds) {
+    if (led.rested) {
+      set(led, led.dimmable ? led.last_on : 1.0);
+    }
+  }
+  tell_klipper();
+}
+
+bool LedPanel::rests() const {
+  return std::any_of(leds.begin(), leds.end(), [](const Led &led) { return led.rested; });
+}
+
+// Klipper takes nothing from the screen while it heats for a print, so there
+// OpenCreator's print start turns the light on, if it knows to.
+void LedPanel::tell_klipper() {
+  const Led *led = find("led chamber_led");
+  const json &objects = State::get_instance()->get_data("/printer_objs/objects"_json_pointer);
+  if (led != nullptr && objects.is_array() && std::find(objects.begin(), objects.end(), "gcode_macro _OC_LIGHT") != objects.end()) {
+    ws.gcode_script(fmt::format("SET_GCODE_VARIABLE MACRO=_OC_LIGHT VARIABLE=back VALUE={}", led->rested ? led->last_on : 0));
   }
 }
 

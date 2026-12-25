@@ -223,6 +223,23 @@ static void test_activity(KWebSocketClient &ws) {
     CHECK_EQ(afc.busy(), c.activity != MmuActivity::Idle);
   }
 
+  // which slot it is about; AFC leaves current_lane behind when it rests or ejects
+  const auto moving = [&ws](const char *state) {
+    json j = afc_status();
+    j["printer_state"]["AFC"]["current_state"] = state;
+    j["printer_state"]["AFC"]["current_lane"] = "lane2";
+    j["printer_state"]["AFC"]["next_lane"] = "lane1";
+    load_state(j);
+    AfcBackend afc(ws);
+    afc.refresh();
+    return afc.moving_slot;
+  };
+  CHECK_EQ(moving("Loading"), 1);
+  CHECK_EQ(moving("Unloading"), 1);
+  CHECK_EQ(moving("ToolSwap"), 0);
+  CHECK_EQ(moving("Ejecting"), -1);
+  CHECK_EQ(moving("Idle"), -1);
+
   // error_state on its own is a fault, whatever the state string says
   json j = afc_status();
   j["printer_state"]["AFC"]["error_state"] = true;
@@ -790,6 +807,7 @@ static void test_hh_activity(KWebSocketClient &ws) {
   HhBackend hh(ws);
   hh.refresh();
   CHECK(hh.activity == MmuActivity::Swapping);
+  CHECK_EQ(hh.moving_slot, mmu["ttg_map"][2].get<int>());
   CHECK_EQ(hh.loaded_slot, -1);
   CHECK(!hh.slots[2].tool_loaded);
 }

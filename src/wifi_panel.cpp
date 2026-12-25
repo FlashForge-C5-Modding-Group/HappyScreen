@@ -118,6 +118,7 @@ static std::string wifi_address() {
 }
 
 static constexpr const char *SECURITY[] = {"WPA", "RSN", "SAE", "WEP"};
+static constexpr const char *WRONG_PASSWORD = "Wrong password";
 
 // Four bars, as many of them lit as the signal is worth.
 static void draw_signal(lv_event_t *e) {
@@ -420,11 +421,11 @@ void WifiPanel::start_network() {
 }
 
 void WifiPanel::ask_forget(const std::string &ssid) {
-  static const char *btns[] = {"OK", "Cancel", ""};
+  static const char *btns[] = {"Cancel", "Forget", ""};
   forgetting = ssid;
   SimpleDialogOptions opts;
   opts.buttons = btns;
-  opts.highlighted_button_idx = 0;  // deleting is the destructive choice
+  opts.highlighted_button_idx = 1;  // deleting is the destructive choice
   opts.result_cb = _remove_network;
   opts.user_data = this;
   opts.body_font = Theme::scale_font(16);
@@ -433,7 +434,7 @@ void WifiPanel::ask_forget(const std::string &ssid) {
 }
 
 void WifiPanel::remove_network(uint32_t btn_idx) {
-  if (btn_idx != 0) {
+  if (btn_idx != 1) {
     return;
   }
   LOG_INFO("Removing network {}", ssid_label(forgetting));
@@ -475,7 +476,11 @@ void WifiPanel::choose(const std::string &ssid) {
   end_attempt();  // of another network
   discard_pending_network();
   stop_ip_poll();
-  failures.erase(ssid);
+  const auto failure = failures.find(ssid);
+  const bool wrong_password = failure != failures.end() && failure->second == WRONG_PASSWORD;
+  if (failure != failures.end()) {
+    failures.erase(failure);
+  }
   selected_network = ssid;
   restart_wifi_after_connect = cur_network != ssid;
   restart_wifi_from_network = restart_wifi_after_connect ? cur_network : "";
@@ -484,6 +489,12 @@ void WifiPanel::choose(const std::string &ssid) {
   const auto network = std::find_if(networks.begin(), networks.end(), [&](const Network &n) { return n.ssid == ssid; });
   if (saved == list_networks.end() && (network == networks.end() || network->secured)) {
     show_password_dialog();
+    return;
+  }
+  if (saved != list_networks.end() && wrong_password) {
+    // trying the same one again would only fail again
+    show_password_dialog();
+    lv_label_set_text(credential_status, "The saved password does not work. Enter the new one.");
     return;
   }
   start_attempt();
@@ -691,6 +702,12 @@ void WifiPanel::handle_wpa_event(const std::string &event) {
     const bool has_current = find_current_network();
     const bool joined = has_current && cur_network == selected_network;
     if (joined && !pending_network_id.empty()) {
+      // entered anew for a saved network: the one with the old password goes
+      std::string &saved = list_networks[selected_network];
+      if (saved != pending_network_id) {
+        wpa_event.send_command(fmt::format("REMOVE_NETWORK {}", saved));
+        saved = pending_network_id;
+      }
       // Persist the newly authenticated network before restart_wifi() tears
       // down supplicant and DHCP state.
       wpa_event.send_command("SAVE_CONFIG");
@@ -716,7 +733,7 @@ void WifiPanel::handle_wpa_event(const std::string &event) {
     if (credential_connecting) {
       show_connection_error("Incorrect password. Please try again.");
     } else if (connection_in_progress) {
-      fail_attempt("Connection failed");
+      fail_attempt(WRONG_PASSWORD);
     }
   } else if (event.find("CTRL-EVENT-ASSOC-REJECT") != std::string::npos) {
     std::lock_guard<std::mutex> lock(lv_lock);
@@ -982,7 +999,7 @@ void WifiPanel::show_connection_error(const char *message) {
   refresh();
   lv_label_set_text(credential_status, message);
   lv_obj_set_style_text_color(credential_status, Theme::col(Theme::DANGER), 0);
-  lv_textarea_set_text(password_input, "");
+  // what was typed stays: one letter to correct, or only OK to try again
   lv_obj_clear_state(password_input, LV_STATE_DISABLED);
   lv_obj_clear_state(kb, LV_STATE_DISABLED);
 }

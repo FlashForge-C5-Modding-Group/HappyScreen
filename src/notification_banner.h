@@ -27,6 +27,7 @@ private:
   };
   void render();
   void dismiss();
+  void open_log();
   std::array<Message, 3> messages;
   unsigned long sequence = 0;
   int current = -1;

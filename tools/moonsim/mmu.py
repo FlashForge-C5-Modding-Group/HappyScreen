@@ -259,7 +259,7 @@ async def afc_unload(during_change=False):
         await respond_info("No lane is currently loaded")
         return
     name = afc["current_load"]
-    afc["current_state"] = "Unloading"
+    afc.update(current_lane=name, current_state="Unloading")
     mark("AFC")
     await asyncio.sleep(LOAD_TIME)
     lane = STATE[lane_key(name)]
@@ -480,7 +480,7 @@ async def hh_load(gate, tool):
     mmu = STATE["mmu"]
     if mmu["print_state"] in ("printing", "started"):
         mmu["next_tool"] = tool       # a pending next_tool is what says "swapping"
-    mmu["action"] = "Loading"
+    mmu.update(action="Loading", gate=gate, filament="Unloaded")
     mark("mmu")
     await asyncio.sleep(LOAD_TIME)
     mmu["next_tool"] = -1

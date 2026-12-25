@@ -84,8 +84,7 @@ void FanPanel::create_fans(json &f) {
 int FanPanel::speed() const {
   int fastest = 0;
   for (const auto &fan : fans) {
-    fastest = std::max(fastest, read_percent(State::get_instance()->get_data(
-        json::json_pointer(fmt::format("/printer_state/{}", fan)))));
+    fastest = std::max(fastest, read_percent(State::get_instance()->get({"printer_state", fan})));
   }
   return fastest;
 }

@@ -35,6 +35,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   , cancel_btn(buttons_cont, Icons::CANCEL, "Cancel", &PrintStatusPanel::_handle_callback, this,
 	       "Cancel Print", "Do you want to cancel the print?", {"Back", "Cancel Print"})
   , again_btn(buttons_cont, Icons::RESTART_IMG, "Print again", &PrintStatusPanel::_handle_callback, this)
+  , cool_btn(buttons_cont, Icons::COOLDOWN_IMG, "Cooldown", &PrintStatusPanel::_handle_callback, this)
   , thumbnail_cont(lv_obj_create(body))
   , thumbnail(lv_img_create(thumbnail_cont))
   , progress_card(lv_obj_create(body))
@@ -121,7 +122,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   style_progress(progress_bar);
   lv_bar_set_value(progress_bar, 0, LV_ANIM_OFF);
   time_left.use_inline(18);
-  lv_obj_set_size(time_left.get_container(), LV_PCT(42), scale_r(22));
+  lv_obj_set_size(time_left.get_container(), LV_PCT(40), scale_r(22));
   lv_obj_set_flex_grow(progress_label, 1);
   for (ImageLabel *item : {&layers, &elapsed}) {
     item->use_inline(12);
@@ -131,7 +132,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   lv_obj_set_height(time_row, scale_r(16));
   // under the time left, and in line with it
   lv_label_set_text(finish_label, "");
-  lv_obj_set_width(finish_label, LV_PCT(42));
+  lv_obj_set_width(finish_label, LV_PCT(40));
   lv_obj_set_style_text_font(finish_label, scale_font(12), 0);
   fit_text(finish_label);
   lv_obj_move_foreground(finish_label);
@@ -152,14 +153,15 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
 
   // a row of equal buttons, the word beside its icon
   lv_obj_set_flex_flow(buttons_cont, LV_FLEX_FLOW_ROW);
-  for (ButtonContainer *b : {&pause_btn, &resume_btn, &again_btn, &cancel_btn, &finetune_btn, &objects_btn}) {
+  for (ButtonContainer *b : {&pause_btn, &resume_btn, &again_btn, &cool_btn, &cancel_btn, &finetune_btn, &objects_btn}) {
     if (tall() || lv_disp_get_hor_res(NULL) < 640) {
       b->use_plain();  // no room beside the icon
     } else {
       b->use_line();
     }
     lv_obj_set_style_pad_column(b->get_container(), gap(), 0);
-    lv_obj_set_style_text_font(lv_obj_get_child(b->get_container(), 1), scale_font(9), 0);
+    lv_obj_set_style_pad_hor(b->get_container(), gap(), 0);
+    lv_obj_set_style_text_font(lv_obj_get_child(b->get_container(), 1), scale_font(12), 0);
     lv_obj_set_size(b->get_container(), 0, LV_PCT(100));
     lv_obj_set_flex_grow(b->get_container(), 1);
     lv_obj_move_foreground(b->get_container());
@@ -192,6 +194,7 @@ void PrintStatusPanel::foreground() {
     resume_btn.enable();
   }
   is_foreground_ = true;
+  show_motion(s->get({"printer_state", "motion_report"}));
   open_page(status_cont);
 }
 
@@ -232,7 +235,7 @@ void PrintStatusPanel::show_filename() {
 void PrintStatusPanel::show_print_state(const std::string &state) {
   const bool finished = state == "complete";
   const bool paused = state == "paused";
-  back_btn.set_label(finished ? "Print complete" : paused ? "Paused" : "Printing");
+  show_title(state);
   paint(progress_bar, finished ? col(SUCCESS) : paused ? col(WARNING) : theme_primary(), LV_PART_INDICATOR);
   const auto show = [](ButtonContainer &b, bool visible) {
     if (visible) {
@@ -247,13 +250,107 @@ void PrintStatusPanel::show_print_state(const std::string &state) {
   show(pause_btn, !finished && !paused);
   show(resume_btn, !finished && paused);
   show(again_btn, finished);
+  show_cooldown();
+  // nothing moves any more: what it used takes the place of these
+  for (ImageLabel *item : {&print_speed, &flow_rate}) {
+    if (finished) {
+      lv_obj_add_flag(item->get_container(), LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_clear_flag(item->get_container(), LV_OBJ_FLAG_HIDDEN);
+    }
+  }
   if (finished) {
+    show_filament_used();
     // Klipper winds its progress back once the file is closed
     show_progress(100);
     lv_obj_add_flag(time_left.get_container(), LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_clear_flag(time_left.get_container(), LV_OBJ_FLAG_HIDDEN);
   }
+}
+
+void PrintStatusPanel::show_title(const std::string &state) {
+  std::string title = I18n::tr(state == "complete" ? "Print complete" : state == "paused" ? "Paused" : "Printing");
+  if (state == "paused") {
+    const std::string reason = pause_reason();
+    if (!reason.empty()) {
+      title += "  •  " + reason;
+    }
+    mini_print_status.update_note(reason);
+  }
+  set_label_if_changed(lv_obj_get_child(back_btn.get_container(), 1), title.c_str());
+}
+
+// The most telling first: a failed filament change also leaves the head empty.
+std::string PrintStatusPanel::pause_reason() {
+  // the guard stops a print once, and stays tripped for the rest of it
+  if (!resumed_ && printer_value("/c5_motion_guard/tripped").is_string() &&
+      printer_value("/c5_motion_guard/action") == "pause") {
+    return I18n::tr("Skipped steps");
+  }
+  const json failed = printer_value("/AFC/error_state");
+  if (failed.is_boolean() && failed.get<bool>()) {
+    return I18n::tr("Filament system error");
+  }
+  // a printer with a sensor per head has empty ones all the time, so only the one that prints
+  const std::string head = active_extruder_.size() > 8 ? active_extruder_.substr(8) : "0";
+  json filament = printer_value("/filament_switch_sensor extruder" + head + "_tool_start/filament_detected");
+  if (filament.is_null() && head == "0") {
+    filament = printer_value("/filament_switch_sensor extruder_tool_start/filament_detected");
+  }
+  if (filament.is_boolean() && !filament.get<bool>()) {
+    return fmt::format(I18n::tr("T{} is out of filament"), head);
+  }
+  return !pause_message_.empty() ? pause_message_ : paused_here_ ? I18n::tr("From this screen") : "";
+}
+
+// Most end their print with the heaters off, and then there is nothing to offer.
+void PrintStatusPanel::show_cooldown() {
+  bool hot = false;
+  if (print_state_ == "complete") {
+    for (const auto &object : State::get_instance()->get_data("/printer_state"_json_pointer).items()) {
+      const std::string &name = object.key();
+      const bool heater = name.rfind("extruder", 0) == 0 || name.rfind("heater_", 0) == 0;
+      if (heater && object.value().is_object()) {
+        const auto target = object.value().find("target");
+        hot = hot || (target != object.value().end() && target->is_number() && target->get<double>() > 0);
+      }
+    }
+  }
+  if (hot) {
+    cool_btn.show();
+  } else {
+    cool_btn.hide();
+  }
+}
+
+void PrintStatusPanel::show_filament_used() {
+  const json used = printer_value("/print_stats/filament_used");
+  const double mm = used.is_number() ? used.get<double>() : 0;
+  if (mm <= 0) {
+    return;
+  }
+  std::string text = fmt::format("{:.{}f} m", mm / 1000, mm < 10000 ? 2 : 1);
+  const auto of_file = [this](const char *key) {
+    const json value = current_file.is_object() ? current_file.value(key, json()) : json();
+    return value.is_number() ? value.get<double>() : 0;
+  };
+  // the file's weight for what really went through: objects can be left out
+  const double weight = of_file("filament_weight_total"), length = of_file("filament_total");
+  if (weight > 0 && length > 0) {
+    text = fmt::format("{:.1f} g  •  {}", weight * mm / length, text);
+  }
+  if (!filament_used) {
+    filament_used = std::make_unique<ImageLabel>(progress_row, Icons::NAV_SPOOL, "");
+    filament_used->use_inline(16);
+    lv_obj_set_size(filament_used->get_container(), LV_PCT(60), scale_r(22));
+  }
+  filament_used->update_label(text.c_str());
+}
+
+void PrintStatusPanel::note_finished() {
+  finished_at = std::time(nullptr);
+  show_finish();
 }
 
 void PrintStatusPanel::show_progress(int percent) {
@@ -266,6 +363,10 @@ std::string PrintStatusPanel::finish_text(bool or_left) {
   Config *conf = Config::get_instance();
   // printers run on UTC, so there is no time of day until its zone is chosen
   const int offset = conf->get<int32_t>("/ui/clock_utc_offset_min", KUtils::CLOCK_OFF);
+  const bool hours_24 = conf->get<bool>("/ui/clock_24h", true);
+  if (print_state_ == "complete" && finished_at != 0 && offset != KUtils::CLOCK_OFF) {
+    return fmt::format(I18n::tr("Done at {}"), KUtils::clock_text(finished_at + offset * 60, hours_24));
+  }
   if (print_state_ != "printing" || remaining_s < 0) {
     return "";
   }
@@ -277,7 +378,7 @@ std::string PrintStatusPanel::finish_text(bool or_left) {
       finish_at = now + remaining_s;
     }
     text = fmt::format(I18n::tr("Done at {}"), KUtils::finish_text(now + offset * 60, finish_at + offset * 60,
-                                                                   conf->get<bool>("/ui/clock_24h", true)));
+                                                                   hours_24));
   } else if (or_left) {
     text = KUtils::eta_string(remaining_s);
   }
@@ -293,13 +394,15 @@ void PrintStatusPanel::show_finish() {
     } else {
       lv_obj_add_flag(finish_label, LV_OBJ_FLAG_HIDDEN);
     }
-    lv_obj_set_width(layers.get_container(), shown ? LV_PCT(25) : LV_PCT(56));
+    lv_obj_set_width(layers.get_container(), shown ? LV_PCT(28) : LV_PCT(56));
     lv_obj_set_width(elapsed.get_container(), shown ? LV_PCT(28) : LV_PCT(42));
   }
   if (shown) {
     set_label_if_changed(finish_label, text.c_str());
   }
-  mini_print_status.update_finish(text);
+  if (print_state_ != "paused") {  // that says why instead
+    mini_print_status.update_note(text);
+  }
 }
 
 bool PrintStatusPanel::is_foreground() const {
@@ -315,6 +418,10 @@ void PrintStatusPanel::reset() {
   time_left.update_label("...");
   estimated_time_s = 0;
   remaining_s = -1;
+  finished_at = 0;
+  filament_used.reset();
+  resumed_ = false;
+  finetune_panel.new_print();
 
   auto v = State::get_instance()->get_data("/printer_state/configfile/settings/extruder/filament_diameter"_json_pointer);
   filament_diameter = v.is_number() ? v.template get<double>() : 1.750;
@@ -447,7 +554,8 @@ void PrintStatusPanel::handle_metadata(const std::string &gcode_file, json &j) {
 void PrintStatusPanel::consume(json &j) {
   std::lock_guard<std::mutex> lock(lv_lock);
 
-  auto& pstate = j["/params/0/print_stats/state"_json_pointer];
+  const json &status = changed_status(j);
+  const json &pstate = json_at(status, {"print_stats", "state"});
   if (!pstate.is_null()) {
     auto print_status = pstate.template get<std::string>();
 	  
@@ -460,6 +568,11 @@ void PrintStatusPanel::consume(json &j) {
       foreground(); // auto move to front when print is detected
     }
     const bool just_finished = print_status == "complete" && print_state_ != "complete";
+    if (print_status == "printing") {
+      resumed_ = resumed_ || print_state_ == "paused";
+      paused_here_ = false;
+      pause_message_.clear();
+    }
     print_state_ = print_status;
     show_print_state(print_status);
 
@@ -481,21 +594,20 @@ void PrintStatusPanel::consume(json &j) {
 
   json v;
   if (!active_extruder_.empty()) {
-    v = j[json::json_pointer("/params/0/" + active_extruder_ + "/target")];
+    v = json_at(status, {active_extruder_, "target"});
     if (v.is_number()) {
       extruder_target = v.get<int>();
       extruder_temp.set_hot(extruder_target > 0);
     }
   }
 
-  v = j["/params/0/heater_bed/target"_json_pointer];
+  v = json_at(status, {"heater_bed", "target"});
   if (!v.is_null()) {
     heater_bed_target = v.template get<int>();
     bed_temp.set_hot(heater_bed_target > 0);
   }
 
-  v = active_extruder_.empty() ? json()
-      : j[json::json_pointer("/params/0/" + active_extruder_ + "/temperature")];
+  v = json_at(status, {active_extruder_, "temperature"});
   if (v.is_number()) {
     if (extruder_target > 0) {
       extruder_temp.update_label(fmt::format("{}° / {}°", v.template get<int>(), extruder_target).c_str());
@@ -504,7 +616,7 @@ void PrintStatusPanel::consume(json &j) {
     }
   }
 
-  v = j["/params/0/heater_bed/temperature"_json_pointer];
+  v = json_at(status, {"heater_bed", "temperature"});
   if (!v.is_null()) {
     if (heater_bed_target > 0) {
       bed_temp.update_label(fmt::format("{}° / {}°", v.template get<int>(), heater_bed_target).c_str());
@@ -513,39 +625,29 @@ void PrintStatusPanel::consume(json &j) {
     }
   }
 
-  v = j[json::json_pointer(fmt::format("/params/0/{}/temperature", chamber_sensor_key_))];
+  v = json_at(status, {chamber_sensor_key_, "temperature"});
   if (!v.is_null()) {
     chamber_temp.update_label(fmt::format("{}°", v.template get<int>()).c_str());
   }
 
-  // speed
-  auto speed = j["/params/0/motion_report/live_velocity"_json_pointer];
-  if (!speed.is_null()) {
-    int s = static_cast<int>(speed.template get<double>());
-    print_speed.update_label((std::to_string(s) + " mm/s").c_str());
+  if (is_foreground_) {
+    show_motion(json_at(status, {"motion_report"}));
   }
   
   for (auto &f : fan_speeds) {
-    std::string fan_name = f.first;
-
-    int fv = f.second;
-    auto fan_value = j[json::json_pointer(fmt::format("/params/0/{}/value", fan_name))];
-    if (!fan_value.is_null()) {
-      fv = static_cast<int>(fan_value.template get<double>() * 100);
-      f.second = fv;
-    }
-
-    fan_value = j[json::json_pointer(fmt::format("/params/0/{}/speed", fan_name))];
-    if (!fan_value.is_null()) {
-      fv = static_cast<int>(fan_value.template get<double>() * 100);
-      f.second = fv;
+    const json &fan = json_at(status, {f.first});
+    for (const char *field : {"value", "speed"}) {
+      const json &fan_value = json_at(fan, {field});
+      if (!fan_value.is_null()) {
+        f.second = static_cast<int>(fan_value.template get<double>() * 100);
+      }
     }
   }
 
   show_fans();
 
   // progress
-  v = j["/params/0/print_stats/print_duration"_json_pointer];
+  v = json_at(status, {"print_stats", "print_duration"});
   if (!v.is_null()) {
     uint32_t passed = static_cast<uint32_t>(v.template get<float>());
     update_time_progress(passed);
@@ -553,18 +655,12 @@ void PrintStatusPanel::consume(json &j) {
   show_finish();
 
   // progress percentage
-  v = j["/params/0/virtual_sdcard/progress"_json_pointer];
+  v = json_at(status, {"virtual_sdcard", "progress"});
   if (!v.is_null() && print_state_ != "complete") {
     show_progress(static_cast<int>(v.template get<double>() * 100));
   }
 
-  v = j["/params/0/motion_report/live_extruder_velocity"_json_pointer];
-  if (!v.is_null()) {
-    double flow = pi() / 4 * std::pow(filament_diameter, 2) * v.template get<double>();
-    flow_rate.update_label(fmt::format("{:.1f} mm3/s", flow > 0.0 ? flow : 0.0).c_str());
-  }
-
-  v = j["/params/0/pause_resume/is_paused"_json_pointer];
+  v = json_at(status, {"pause_resume", "is_paused"});
   if (!v.is_null()) {
     bool is_paused = v.template get<bool>();
     if (is_paused) {
@@ -577,19 +673,39 @@ void PrintStatusPanel::consume(json &j) {
     show_print_state(is_paused ? "paused" : print_state_ == "paused" ? "printing" : print_state_);
   }
 
+  if (print_state_ == "paused") {
+    v = j["/params/0/display_status/message"_json_pointer];
+    if (v.is_string()) {
+      pause_message_ = v.template get<std::string>();
+    }
+    show_title(print_state_);  // the filament can be taken out, or put back in
+  } else if (print_state_ == "complete") {
+    show_cooldown();
+  }
+
   // layers
-  v = j["/params/0/print_stats/info"_json_pointer];
-  update_layers(v);
+  update_layers(json_at(status, {"print_stats", "info"}));
+}
+
+// New with every update, and only on this page: it is not kept up while closed.
+void PrintStatusPanel::show_motion(const json &motion) {
+  const json &speed = json_at(motion, {"live_velocity"});
+  if (!speed.is_null()) {
+    print_speed.update_label(fmt::format("{} mm/s", static_cast<int>(speed.template get<double>())).c_str());
+  }
+  const json &extruding = json_at(motion, {"live_extruder_velocity"});
+  if (!extruding.is_null()) {
+    double flow = pi() / 4 * std::pow(filament_diameter, 2) * extruding.template get<double>();
+    flow_rate.update_label(fmt::format("{:.1f} mm3/s", flow > 0.0 ? flow : 0.0).c_str());
+  }
 }
 
 void PrintStatusPanel::update_active_extruder(const json &update) {
   // toolhead.extruder is Klipper's active heater (also after ACTIVATE_EXTRUDER).
   // Notifications are patches, so use the saved state when this field is absent.
-  json reported = update.value("/params/0/toolhead/extruder"_json_pointer, json());
-  if (reported.is_null()) {
-    reported = State::get_instance()->get_data(
-        "/printer_state/toolhead/extruder"_json_pointer);
-  }
+  const json &changed = json_at(changed_status(update), {"toolhead", "extruder"});
+  const json &reported = !changed.is_null()
+      ? changed : State::get_instance()->get({"printer_state", "toolhead", "extruder"});
   const std::string name = reported.is_string()
       ? reported.get<std::string>() : "extruder";
   if (name == active_extruder_) {
@@ -632,6 +748,7 @@ void PrintStatusPanel::handle_callback(lv_event_t *event) {
     if (!pause_btn.start_pressed_transition(2000)) {
       return;
     }
+    paused_here_ = true;
     ws.send_jsonrpc("printer.print.pause");
   } else if (btn == resume_btn.get_container()) {
     if (!resume_btn.start_pressed_transition(2000)) {
@@ -645,6 +762,8 @@ void PrintStatusPanel::handle_callback(lv_event_t *event) {
       return;
     }
     ws.send_jsonrpc("printer.print.start", {{"filename", filename}});
+  } else if (btn == cool_btn.get_container()) {
+    ws.gcode_script(Config::get_instance()->get<std::string>("/default_macros/cooldown"));
   } else if (btn == finetune_btn.get_container()) {
     finetune_panel.foreground();
   } else if (btn == objects_btn.get_container()) {
@@ -669,37 +788,32 @@ void PrintStatusPanel::update_time_progress(uint32_t time_passed) {
     elapsed.update_label(KUtils::eta_string(time_passed).c_str());
 }
 
-void PrintStatusPanel::update_layers(json &info) {
+void PrintStatusPanel::update_layers(const json &info) {
   layers.update_label(fmt::format("{} / {}", current_layer(info), max_layer(info)).c_str());
 }
 
-int PrintStatusPanel::max_layer(json &info) {
-  if (!info.is_null()) {
-    auto v = info["/total_layer"_json_pointer];
-    if (!v.is_null()) {
-      return v.template get<int>();
-    }
+int PrintStatusPanel::max_layer(const json &info) {
+  const json &reported = json_at(info, {"total_layer"});
+  if (!reported.is_null()) {
+    return reported.template get<int>();
   }
 
   // Status notifications are patches, so print_stats.info is normally absent
   // from updates unrelated to a layer change.  State retains the last value
   // reported by SET_PRINT_STATS_INFO.
-  auto &stats_info = State::get_instance()->get_data("/printer_state/print_stats/info"_json_pointer);
-  if (!stats_info.is_null()) {
-    auto v = stats_info["/total_layer"_json_pointer];
-    if (!v.is_null()) {
-      return v.template get<int>();
-    }
+  const json &known = State::get_instance()->get({"printer_state", "print_stats", "info", "total_layer"});
+  if (!known.is_null()) {
+    return known.template get<int>();
   }
 
   if (!current_file.is_null()) {
-    auto v = current_file["/layer_count"_json_pointer];
+    const json &v = json_at(current_file, {"layer_count"});
     if (!v.is_null()) {
       return v.template get<int>();
     } else {
-      auto first_layer_height = current_file["/first_layer_height"_json_pointer];
-      auto layer_height = current_file["/layer_height"_json_pointer];
-      auto object_height = current_file["/object_height"_json_pointer];
+      const json &first_layer_height = json_at(current_file, {"first_layer_height"});
+      const json &layer_height = json_at(current_file, {"layer_height"});
+      const json &object_height = json_at(current_file, {"object_height"});
 
       if (!first_layer_height.is_null() && !layer_height.is_null() && !object_height.is_null()) {
         auto layer = static_cast<int>(std::ceil((object_height.template get<double>() - first_layer_height.template get<double>()) / layer_height.template get<double>() + 1));
@@ -710,38 +824,33 @@ int PrintStatusPanel::max_layer(json &info) {
   return 0;
 }
 
-int PrintStatusPanel::current_layer(json &info) {
-  if (!info.is_null()) {
-    auto v = info["/current_layer"_json_pointer];
-    if (!v.is_null()) {
-      return v.template get<int>();
-    }
+int PrintStatusPanel::current_layer(const json &info) {
+  const json &reported = json_at(info, {"current_layer"});
+  if (!reported.is_null()) {
+    return reported.template get<int>();
   }
 
   // See max_layer(): use the persisted slicer-reported layer before falling
   // back to an estimate derived from the current Z position.
-  auto &stats_info = State::get_instance()->get_data("/printer_state/print_stats/info"_json_pointer);
-  if (!stats_info.is_null()) {
-    auto v = stats_info["/current_layer"_json_pointer];
-    if (!v.is_null()) {
-      return v.template get<int>();
-    }
+  const json &known = State::get_instance()->get({"printer_state", "print_stats", "info", "current_layer"});
+  if (!known.is_null()) {
+    return known.template get<int>();
   }
 
   if (!current_file.is_null()) {
     State *s = State::get_instance();
-    auto pd = s->get_data("/printer_state/print_stats/print_duration"_json_pointer);
-    auto zpos = s->get_data("/printer_state/gcode_move/gcode_position/2"_json_pointer);
+    const json &pd = s->get({"printer_state", "print_stats", "print_duration"});
+    const json &position = s->get({"printer_state", "gcode_move", "gcode_position"});
 
-    auto first_layer_height = current_file["/first_layer_height"_json_pointer];
-    auto layer_height = current_file["/layer_height"_json_pointer];
+    const json &first_layer_height = json_at(current_file, {"first_layer_height"});
+    const json &layer_height = json_at(current_file, {"layer_height"});
 
     if (!pd.is_null()
         && pd.template get<int>() > 0
-        && !zpos.is_null()
+        && position.is_array() && position.size() > 2
         && !first_layer_height.is_null()
         && !layer_height.is_null()) {
-      auto layer = static_cast<int>(std::ceil((zpos.template get<double>() - first_layer_height.template get<double>()) / layer_height.template get<double>() + 1));
+      auto layer = static_cast<int>(std::ceil((position[2].template get<double>() - first_layer_height.template get<double>()) / layer_height.template get<double>() + 1));
       auto total = max_layer(info);
       if (layer > total) {
         return total;

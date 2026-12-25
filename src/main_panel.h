@@ -11,6 +11,7 @@
 #include "extruder_panel.h"
 #include "fan_panel.h"
 #include "led_panel.h"
+#include "auto_light.h"
 #include "print_panel.h"
 #include "console_panel.h"
 #include "setting_panel.h"
@@ -55,6 +56,8 @@ class MainPanel : public NotifyConsumer {
   void follow_printer_name();
   bool printing() const { return print_percent >= 0; }  // or paused
   Screensaver::Info screensaver_info();
+  // turns the light off and on as it is set to; whether it is off by that now
+  bool tend_light(uint32_t idle_ms);
   void open_console_page() { open_console(); }
   // the sidebar's buttons as [ui] sidebar has them
   void order_tabs();
@@ -128,6 +131,11 @@ class MainPanel : public NotifyConsumer {
   // here, where a zone was chosen; false while the clock is not set
   static bool local_date(std::tm *date);
   void poke_greeting();
+  // the last print by its name, to start it again; asks Moonraker for it
+  void load_last_print();
+  void show_last_print();
+  void print_again();
+  void start_last_print();
   void create_temperatures();
   void create_control();
   void update_status_bar();
@@ -171,6 +179,7 @@ class MainPanel : public NotifyConsumer {
   HomingPanel homing_panel;
   FanPanel fan_panel;
   LedPanel led_panel;
+  AutoLight auto_light;
   lv_obj_t *tabview;
   lv_obj_t *main_tab;
   // Added on first MMU or Spoolman detection, with MMU checked first.
@@ -234,6 +243,14 @@ class MainPanel : public NotifyConsumer {
 
   lv_obj_t *hero;
   lv_obj_t *greeting = nullptr;  // on the card shown while nothing prints
+  lv_obj_t *greeting_hint = nullptr;
+  lv_obj_t *again_btn = nullptr;
+  lv_obj_t *forget_btn = nullptr;  // puts it away until the next print
+  std::string last_print;  // its file, "" when there is none
+  std::string last_job;    // Moonraker's id for it
+  std::string last_preview;  // its picture, "" without one
+  lv_obj_t *preview_box = nullptr;
+  lv_obj_t *print_icon = nullptr;  // instead of the picture and the cross
   size_t greeting_line = 0;
   int greeting_pokes = 0;
   uint32_t greeting_poked = 0;

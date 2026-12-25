@@ -18,7 +18,7 @@ bool AfcBackend::detect() {
 }
 
 bool AfcBackend::owns_update(json &j) {
-  auto &status = j["/params/0"_json_pointer];
+  const json &status = changed_status(j);
   if (!status.is_object()) {
     return false;
   }
@@ -78,6 +78,7 @@ void AfcBackend::refresh() {
   slots.clear();
   lane_ids.clear();
   loaded_slot = -1;
+  moving_slot = -1;
   activity = MmuActivity::Idle;
   message = "";
   message_error = false;
@@ -329,9 +330,16 @@ void AfcBackend::refresh() {
     }
   }
 
+  // AFC keeps the last lane it moved in current_lane, and does not set it for an eject
+  const std::string moving = activity == MmuActivity::Swapping ? text_field(afc, "next_lane")
+                             : activity == MmuActivity::Loading || activity == MmuActivity::Unloading
+                                 ? text_field(afc, "current_lane") : "";
   for (size_t i = 0; i < slots.size(); i++) {
     if (lane_ids[i] == current_load) {
       loaded_slot = (int)i;
+    }
+    if (lane_ids[i] == moving) {
+      moving_slot = (int)i;
     }
     if (runout[i].empty()) {
       continue;
