@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates assets/lang_accents_<size>.c: the accented Latin letters LVGL's
+"""Generates assets/lang_accents_<size>.c: the accented Latin letters (and ¡ ¿) LVGL's
 built-in Montserrat leaves out. Needs Pillow. Usage: gen_accent_fonts.py <ttf>"""
 import pathlib
 import sys
@@ -7,9 +7,9 @@ import sys
 from PIL import ImageFont
 
 SIZES = (12, 14, 16, 18, 20, 22, 24, 26, 28)
-# Western European, then Romanian (Ă ă Ș ș Ț ț), Czech (Č č Ď ď Ě ě Ň ň Ř ř Š š Ť ť Ů ů Ž ž) and
+# Spanish ¡ and ¿, Western European, then Romanian (Ă ă Ș ș Ț ț), Czech (Č č Ď ď Ě ě Ň ň Ř ř Š š Ť ť Ů ů Ž ž) and
 # Polish (Ą ą Ć ć Ę ę Ł ł Ń ń Ś ś Ź ź Ż ż)
-RANGES = ((0xC0, 0xFF), (0x102, 0x107), (0x10C, 0x10F), (0x118, 0x11B), (0x141, 0x144), (0x147, 0x148),
+RANGES = ((0xA1, 0xA1), (0xBF, 0xBF), (0xC0, 0xFF), (0x102, 0x107), (0x10C, 0x10F), (0x118, 0x11B), (0x141, 0x144), (0x147, 0x148),
           (0x158, 0x161), (0x164, 0x165), (0x16E, 0x16F), (0x179, 0x17E), (0x218, 0x21B))
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 BIG_SIZE = 24  # the small-screen build leaves this size and up out of flash
