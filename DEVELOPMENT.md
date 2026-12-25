@@ -49,6 +49,19 @@ The second form directly deploys it to your printer or dev box.
 
 The second form directly deploys it to your rpi based printer or dev box.
 
+### Build for arm64 and arm32
+
+The release's static builds use Bootlin's musl toolchains
+(`aarch64--musl--stable-2024.05-1`, `armv7-eabihf--musl--stable-2024.05-1`):
+
+```
+make -j BUILD_DIR=build/arm64 GUPPY_CALIBRATE=true DEPS_KEY=arm64 CROSS_COMPILE=/path/to/bin/aarch64-buildroot-linux-musl-
+./release.sh happyscreen-arm64 build/arm64
+```
+
+For arm32 the prefix is `arm-buildroot-linux-musleabihf-`, and the name
+`happyscreen-arm32`.
+
 ### Build Locally (SDL2)
 
 Mostly this is about getting good screenshots for the moment but you can build HappyScreen locally with SDL2.

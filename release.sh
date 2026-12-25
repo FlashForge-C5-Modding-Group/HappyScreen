@@ -28,4 +28,11 @@ if [ "$ASSET_NAME" = "happyscreen-rpi" ]; then
   # rpi does not have a restart wifi tool
   sed -i 's:/usr/data/pellcorp/k1/tools/restart_wifi.sh::g' $RELEASES_DIR/happyscreen.cfg
 fi
+# any Linux board with a screen of its own, talking to a printer over Moonraker
+if [ "$ASSET_NAME" = "happyscreen-arm64" ] || [ "$ASSET_NAME" = "happyscreen-arm32" ]; then
+  # none of the printer's own scripts are there
+  sed -i 's/^gui_restart_cmd:.*/gui_restart_cmd: systemctl restart happyscreen/' $RELEASES_DIR/happyscreen.cfg
+  sed -i 's/^\(factory_reset_cmd\|support_zip_cmd\|restart_wifi_cmd\):.*/\1:/' $RELEASES_DIR/happyscreen.cfg
+  sed -i 's/^display_rotate:.*/display_rotate: 0/' $RELEASES_DIR/happyscreen.cfg
+fi
 tar czf $ASSET_NAME.tar.gz -C releases .
