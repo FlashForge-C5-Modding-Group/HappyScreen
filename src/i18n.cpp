@@ -60,12 +60,15 @@ const char *tr(const char *text) {
     return found->second.c_str();
   }
 
-  // "Extruder 0": translate the name and keep the number. In the table, the
-  // result outlives this call.
+  // "Extruder 0", "Head T1": translate the name and keep the number. In the
+  // table, the result outlives this call.
   const std::string whole(text);
   const size_t space = whole.find_last_of(' ');
-  if (space == std::string::npos || space == 0 || space + 1 == whole.size() ||
-      whole.find_first_not_of("0123456789", space + 1) != std::string::npos) {
+  if (space == std::string::npos || space == 0) {
+    return text;
+  }
+  const size_t number = space + (whole[space + 1] == 'T' ? 2 : 1);
+  if (number >= whole.size() || whole.find_first_not_of("0123456789", number) != std::string::npos) {
     return text;
   }
   const auto name = table.find(whole.substr(0, space));

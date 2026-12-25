@@ -51,6 +51,9 @@ int main() {
     assert(std::strcmp(I18n::tr("Other 2"), "Other 2") == 0);
     assert(std::strcmp(I18n::tr("Stop 2b"), "Stop 2b") == 0);
     assert(std::strcmp(I18n::tr("Stop "), "Stop ") == 0);
+    assert(std::strcmp(I18n::tr("Stop T2"), "Ferma T2") == 0);
+    assert(std::strcmp(I18n::tr("Stop T"), "Stop T") == 0);
+    assert(std::strcmp(I18n::tr("Stop T2b"), "Stop T2b") == 0);
     // the next language replaces the last, it does not add to it
     assert(I18n::load(dir.string(), "de"));
     assert(I18n::loaded_strings() == 1);

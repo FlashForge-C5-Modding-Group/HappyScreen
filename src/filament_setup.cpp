@@ -307,7 +307,7 @@ void FilamentSetup::show(Step next) {
 
   switch (step) {
     case Step::Ask:
-      lv_label_set_text(title, fmt::format(I18n::tr("New filament in {}"), slot_name).c_str());
+      lv_label_set_text(title, fmt::format(I18n::tr("New filament in {}"), I18n::tr(slot_name.c_str())).c_str());
       if (!before.material.empty()) {
         add_dot(add_tile(fmt::format(I18n::tr("Same as before: {}"), describe(before)).c_str(),
                          SAME_AS_BEFORE, 1, false), before.colour);
@@ -318,7 +318,7 @@ void FilamentSetup::show(Step next) {
       break;
 
     case Step::Material:
-      lv_label_set_text(title, fmt::format(I18n::tr("{}: which material?"), slot_name).c_str());
+      lv_label_set_text(title, fmt::format(I18n::tr("{}: which material?"), I18n::tr(slot_name.c_str())).c_str());
       if (!inserted) {  // else they were on the first screen
         add_recent();
       }
@@ -330,7 +330,7 @@ void FilamentSetup::show(Step next) {
       break;
 
     case Step::Vendor:
-      lv_label_set_text(title, fmt::format(I18n::tr("{}: which brand?"), slot_name).c_str());
+      lv_label_set_text(title, fmt::format(I18n::tr("{}: which brand?"), I18n::tr(slot_name.c_str())).c_str());
       add_tile("No brand", NO_VENDOR, 4, draft.vendor.empty());
       for (size_t i = 0; i < vendors.size(); i++) {
         auto *label = lv_obj_get_child(add_tile("", (int)i, 4, vendors[i] == draft.vendor), 0);
@@ -341,7 +341,7 @@ void FilamentSetup::show(Step next) {
       break;
 
     case Step::Colour: {
-      lv_label_set_text(title, fmt::format(I18n::tr("{}: which colour is the {}?"), slot_name,
+      lv_label_set_text(title, fmt::format(I18n::tr("{}: which colour is the {}?"), I18n::tr(slot_name.c_str()),
                                            draft.material).c_str());
       const std::string chosen = draft.colour.empty() ? "" : mmu_colour_name(draft.colour);
       const std::vector<MmuColour> &colours = mmu_colours();
@@ -358,7 +358,7 @@ void FilamentSetup::show(Step next) {
 
     case Step::Amount: {
       const int slot = slot_index();
-      lv_label_set_text(title, fmt::format("{}: {}", slot_name, describe(draft)).c_str());
+      lv_label_set_text(title, fmt::format("{}: {}", I18n::tr(slot_name.c_str()), describe(draft)).c_str());
       if (backend->can_set_weight()) {
         lv_obj_t *ask = lv_label_create(body);
         lv_obj_set_width(ask, LV_PCT(100));

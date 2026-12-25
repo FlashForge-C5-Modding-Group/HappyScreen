@@ -83,8 +83,9 @@ static lv_color_t left_colour(int percent) {
 // name stands in: "ACE 1 (T0)", and "Head T1" while T1 prints from it.
 static std::string slot_label(const MmuSlot &s, size_t idx) {
   if (s.head >= 0) {
+    const std::string name = I18n::tr(s.name.c_str());
     return s.map.empty() || (s.direct && s.map == fmt::format("T{}", s.head))
-               ? s.name : fmt::format("{} ({})", s.name, s.map);
+               ? name : fmt::format("{} ({})", name, s.map);
   }
   return s.map.empty() ? fmt::format("S{}", idx + 1) : fmt::format("S{} ({})", idx + 1, s.map);
 }
@@ -483,7 +484,7 @@ std::string MmuPanel::activity_line() const {
     return I18n::tr(activity_text(activity)) + std::string(activity == MmuActivity::Error ? "" : "...");
   }
   const MmuSlot &slot = slots[moving_idx];
-  const std::string name = slot.head >= 0 ? slot.name : slot_label(slot, moving_idx);
+  const std::string name = slot.head >= 0 ? I18n::tr(slot.name.c_str()) : slot_label(slot, moving_idx);
   // a head's own slot is named after that head
   const bool named_head = slot.head >= 0 && !slot.direct;
   switch (activity) {
@@ -1302,7 +1303,7 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int w
   lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
 
-  std::string name = by_name ? l.name : slot_label(l, idx);
+  std::string name = by_name ? I18n::tr(l.name.c_str()) : slot_label(l, idx);
   if (l.tool_loaded) {
     name += " *";
   }
