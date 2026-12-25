@@ -280,6 +280,8 @@
   "Light mode": "Modo claro",
   "Colour": "Color",
   "Tile colours": "Colores de los botones",
+  "Gradients": "Degradados",
+  "Lighter at the top, darker at the bottom. Off is flat.": "Más claro arriba, más oscuro abajo. Desactivado es liso.",
   "Of Move, Extruder and the others. Holding a tile does the same.": "De Mover, Extrusor y los demás. Mantener pulsado uno hace lo mismo.",
   "Custom": "Personalizado",
   "Eject": "Expulsar",

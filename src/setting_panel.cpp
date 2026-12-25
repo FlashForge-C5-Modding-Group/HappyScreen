@@ -444,6 +444,14 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     saved_switches.push_back(control);
     return control;
   };
+  lv_obj_t *gradients = add_switch(display_cont, "Gradients", "gradients", true,
+                                   "Lighter at the top, darker at the bottom. Off is flat.");
+  lv_obj_add_event_cb(gradients, [](lv_event_t *e) {
+    // saved by now; everything is painted when it is made
+    if (Config::get_instance()->get<bool>("/ui/gradients", true) != Theme::gradients()) {
+      static_cast<SettingPanel *>(lv_event_get_user_data(e))->restart_here();
+    }
+  }, LV_EVENT_VALUE_CHANGED, this);
   add_switch(language_cont, "24-hour clock", "clock_24h");
   if (!tall()) {  // there is no room for it
     add_switch(home_cont, "Show the IP address on the home screen", "show_ip");

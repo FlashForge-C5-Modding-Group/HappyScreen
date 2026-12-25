@@ -280,6 +280,8 @@
   "Light mode": "Světlý režim",
   "Colour": "Barva",
   "Tile colours": "Barvy dlaždic",
+  "Gradients": "Přechody barev",
+  "Lighter at the top, darker at the bottom. Off is flat.": "Nahoře světlejší, dole tmavší. Vypnuto je bez přechodu.",
   "Of Move, Extruder and the others. Holding a tile does the same.": "Přesun, Extruder a další. Podržení dlaždice udělá totéž.",
   "Custom": "Vlastní",
   "Eject": "Vysunout",

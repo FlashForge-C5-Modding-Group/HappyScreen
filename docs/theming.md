@@ -22,6 +22,9 @@ and icons have one colour per look, so `paint()` makes a fill paler or darker
 until they read on it; `paint_exact()` is for showing a colour as it is, such as
 a filament's.
 
+`gradients: false` under `[ui]`, also in Settings, Display, makes `paint()` fill
+with the colour itself instead of a gradient around it.
+
 Any other look is an override block of the keys that differ.
 
 For a deliberately excessive example, use the included `themes/garish.cfg`

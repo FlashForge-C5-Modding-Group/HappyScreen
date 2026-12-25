@@ -137,11 +137,16 @@ lv_color_t toned(lv_color_t c) {
 }
 }  // namespace
 
+bool gradients() {
+  static const bool on = Config::get_instance()->get<bool>("/ui/gradients", true);
+  return on;
+}
+
 void paint(lv_style_t *style, lv_color_t c) {
   c = toned(c);
-  lv_style_set_bg_color(style, lit(c));
+  lv_style_set_bg_color(style, gradients() ? lit(c) : c);
   lv_style_set_bg_grad_color(style, shaded(c));
-  lv_style_set_bg_grad_dir(style, LV_GRAD_DIR_VER);
+  lv_style_set_bg_grad_dir(style, gradients() ? LV_GRAD_DIR_VER : LV_GRAD_DIR_NONE);
 }
 
 void paint(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
@@ -150,9 +155,9 @@ void paint(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
 }
 
 void paint_exact(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
-  lv_obj_set_style_bg_color(obj, lit(c), selector);
+  lv_obj_set_style_bg_color(obj, gradients() ? lit(c) : c, selector);
   lv_obj_set_style_bg_grad_color(obj, shaded(c), selector);
-  lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_VER, selector);
+  lv_obj_set_style_bg_grad_dir(obj, gradients() ? LV_GRAD_DIR_VER : LV_GRAD_DIR_NONE, selector);
 }
 
 const lv_font_t *figure_font() {

@@ -56,6 +56,8 @@ lv_color_t heat_colour();
 // top, a little darker at the bottom. LVGL works the gradient out as it draws,
 // so it costs no bitmap. Use paint() instead of lv_obj_set_style_bg_color() on
 // a button, tile or card, or its fill fades into the shared style's colour.
+// [ui] gradients: false leaves the colour flat.
+bool gradients();
 void paint(lv_style_t *style, lv_color_t c);
 void paint(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector = 0);
 // paint() keeps every fill readable under the theme's one text colour: paler

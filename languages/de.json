@@ -280,6 +280,8 @@
   "Light mode": "Hell",
   "Colour": "Farbe",
   "Tile colours": "Kachelfarben",
+  "Gradients": "Farbverläufe",
+  "Lighter at the top, darker at the bottom. Off is flat.": "Oben heller, unten dunkler. Aus ist einfarbig.",
   "Of Move, Extruder and the others. Holding a tile does the same.": "Für Bewegen, Extruder und die anderen. Eine Kachel gedrückt halten geht auch.",
   "Custom": "Eigene",
   "Eject": "Auswerfen",

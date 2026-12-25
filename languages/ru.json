@@ -280,6 +280,8 @@
   "Light mode": "Светлая",
   "Colour": "Цвет",
   "Tile colours": "Цвета плиток",
+  "Gradients": "Градиенты",
+  "Lighter at the top, darker at the bottom. Off is flat.": "Сверху светлее, снизу темнее. Если выключено, цвет ровный.",
   "Of Move, Extruder and the others. Holding a tile does the same.": "Движение, Экструдер и другие. Удержание плитки делает то же самое.",
   "Custom": "Свой цвет",
   "Eject": "Извлечь",

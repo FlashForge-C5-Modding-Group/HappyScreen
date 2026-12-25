@@ -192,7 +192,7 @@ private:
         "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar",
         "/ui/macros", "/ui/calibrations", "/ui/tile_colours", "/ui/first_setup", "/ui/clock_utc_offset_min", "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete",
         "/ui/light_off_sec", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays",
-        "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/snake_best",
+        "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/gradients", "/ui/snake_best",
         "/ui/recent_filaments", "/ui/cleared_print", "/ui/files_by_name", "/ui/preheat_presets",
         "/theme/mode", "/moonraker/host_2", "/moonraker/port_2", "/moonraker/use", "/ui/move_area"};
 
