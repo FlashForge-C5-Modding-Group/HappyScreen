@@ -22,7 +22,7 @@ Logs from previous runs are kept. A failed screen process also makes `sim.sh`
 return its failure status. `SIM_DEBUG=1 ./sim.sh` runs the screen under GDB and
 adds thread backtraces to that log when it stops on a crash; GDB must be installed.
 
-Each run gets a fresh session in `/tmp/grumpy-sim-<port>`: a copy of the test prints, the UI config written for the session, saved UI settings, and the logs (`moonraker.log`, `wpa.log`). Deleting files, factory reset, shutdown, updates and wifi changes only ever touch that folder. The `[commands]` in the session config run `tools/sim_hook.py` instead of the printer's scripts.
+Each run gets a fresh session in `/tmp/happy-sim-<port>`: a copy of the test prints, the UI config written for the session, saved UI settings, and the logs (`moonraker.log`, `wpa.log`). Deleting files, factory reset, shutdown, updates and wifi changes only ever touch that folder. The `[commands]` in the session config run `tools/sim_hook.py` instead of the printer's scripts.
 
 ## On their own
 

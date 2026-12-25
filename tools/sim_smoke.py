@@ -162,7 +162,7 @@ async def run():
     previews = []
     for name in ("spare_parts/knob.gcode", "spare_parts/blue/knob.gcode"):
         sample = (await c.call("server.files.metadata", {"filename": name}))["result"]
-        thumb_path = os.path.join("/tmp/grumpy-sim-%d/gcodes" % PORT,
+        thumb_path = os.path.join("/tmp/happy-sim-%d/gcodes" % PORT,
                                   os.path.dirname(name), sample["thumbnails"][-1]["relative_path"])
         with open(thumb_path, "rb") as f:
             previews.append(f.read())
@@ -174,7 +174,7 @@ async def run():
     check(meta["slicer"] == "OrcaSlicer" and meta["estimated_time"] > 0 and len(meta["thumbnails"]) == 2,
           "metadata parsed from the file (slicer, time, thumbnails)")
     thumb = meta["thumbnails"][1]["relative_path"]
-    check(os.path.exists("/tmp/grumpy-sim-%d/gcodes/%s" % (PORT, thumb)), "thumbnail extracted to .thumbs")
+    check(os.path.exists("/tmp/happy-sim-%d/gcodes/%s" % (PORT, thumb)), "thumbnail extracted to .thumbs")
 
     # --- a whole print
     await c.call("printer.print.start", {"filename": "quick_cube.gcode"})
@@ -195,7 +195,7 @@ async def run():
     r = await c.call("server.files.delete_file", {"path": "gcodes/quick_cube.gcode"})
     check(r.get("result", {}).get("action") == "delete_file", "delete after the print")
     check(await c.until(lambda: c.notes_of("notify_filelist_changed"), 3), "filelist change notified")
-    check(not os.path.exists("/tmp/grumpy-sim-%d/gcodes/quick_cube.gcode" % PORT)
+    check(not os.path.exists("/tmp/happy-sim-%d/gcodes/quick_cube.gcode" % PORT)
           and os.path.exists(os.path.join(HERE, "sim_gcodes", "quick_cube.gcode")),
           "delete only touched the session copy")
 
@@ -323,13 +323,13 @@ async def run_usb():
     check({sample, path} <= {item["path"] for item in listing}, "USB has a separate copy of the print")
     meta = (await c.call("server.files.metadata", {"filename": path}))["result"]
     thumb = meta["thumbnails"][-1]["relative_path"]
-    check(os.path.isfile(os.path.join("/tmp/grumpy-sim-%d/gcodes/usb" % PORT, thumb)),
+    check(os.path.isfile(os.path.join("/tmp/happy-sim-%d/gcodes/usb" % PORT, thumb)),
           "USB preview is extracted next to the file")
     await c.ws.close()
 
 
 def with_mock(flags, coro):
-    session = "/tmp/grumpy-sim-%d" % PORT
+    session = "/tmp/happy-sim-%d" % PORT
     mock = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_moonraker.py"), "--port", str(PORT),
                              "--speed", "400", "--latency", "0"] + flags,
                             stdout=open(session + ".log", "a"), stderr=subprocess.STDOUT)
@@ -344,7 +344,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hh-console-only", action="store_true", help="only check Happy Hare console captures")
     args = parser.parse_args()
-    open("/tmp/grumpy-sim-%d.log" % PORT, "w").close()
+    open("/tmp/happy-sim-%d.log" % PORT, "w").close()
     if args.hh_console_only:
         with_mock(["--backend", "hh"], run_hh_console)
         sys.exit(1 if FAILS else 0)

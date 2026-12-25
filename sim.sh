@@ -6,7 +6,7 @@
 #
 # Starts tools/fake_moonraker.py and tools/fake_wpa_supplicant.py, then the
 # screen with a config made for this session. Everything happens in
-# /tmp/grumpy-sim-$SIM_PORT (logs too); nothing outside it is touched.
+# /tmp/happy-sim-$SIM_PORT (logs too); nothing outside it is touched.
 #
 #   SIM_BACKEND=hh SIM_LANES=8 ./sim.sh
 #   SIM_USB=1 ./sim.sh
@@ -17,7 +17,7 @@
 set -e
 cd "$(dirname "$0")"
 PORT="${SIM_PORT:-7125}"
-SESSION=/tmp/grumpy-sim-$PORT
+SESSION=/tmp/happy-sim-$PORT
 
 if [ -z "${SIM_BUILD:-}" ]; then
     for d in build/sdl-small build/sdl build; do

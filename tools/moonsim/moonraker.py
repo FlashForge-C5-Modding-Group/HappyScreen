@@ -529,7 +529,7 @@ def server_info(ws, params):
 
 
 def printer_info(ws, params):
-    return {"state": S.KLIPPY["state"], "state_message": S.KLIPPY["message"], "hostname": "grumpy-sim",
+    return {"state": S.KLIPPY["state"], "state_message": S.KLIPPY["message"], "hostname": "happy-sim",
             "klipper_path": "/home/pi/klipper", "config_file": "/home/pi/printer_data/config/printer.cfg",
             "software_version": "v0.13.0-40-g5ea84ea0", "cpu_info": "4 core aarch64"}
 

@@ -85,7 +85,7 @@ Add `--setup` before the target when you want to clean that target before buildi
 SIM_BACKEND=hh SIM_LANES=8 ./sim.sh
 ```
 
-Everything happens in `/tmp/grumpy-sim-7125`, so deleting files, factory reset or shutdown never touch your machine. See [docs/simulator.md](docs/simulator.md) for the options, test prints and commands.
+Everything happens in `/tmp/happy-sim-7125`, so deleting files, factory reset or shutdown never touch your machine. See [docs/simulator.md](docs/simulator.md) for the options, test prints and commands.
 
 ## Code quality
 

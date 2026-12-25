@@ -208,7 +208,7 @@ def parse_args(argv=None):
     g = ap.add_argument_group("server")
     g.add_argument("--port", type=int, default=7125, help="websocket/http port")
     g.add_argument("--host", default="127.0.0.1", help="address to listen on")
-    g.add_argument("--session-dir", help="this session's sandbox (default /tmp/grumpy-sim-<port>); "
+    g.add_argument("--session-dir", help="this session's sandbox (default /tmp/happy-sim-<port>); "
                                          "its gcodes/ copy is recreated on every start")
     g.add_argument("--gcodes", default=files.SAMPLE_GCODES,
                    help="library of test prints copied into the session")
@@ -270,7 +270,7 @@ def parse_args(argv=None):
     g.add_argument("--shutdown-time", type=float, default=15.0,
                    help="seconds a shutdown keeps the host down before the sim brings it back")
     a = ap.parse_args(argv)
-    a.session_dir = a.session_dir or "/tmp/grumpy-sim-%d" % a.port
+    a.session_dir = a.session_dir or "/tmp/happy-sim-%d" % a.port
     return a
 
 

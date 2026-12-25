@@ -55,7 +55,7 @@ def main():
     ap.add_argument("action")
     ap.add_argument("--port", type=int, default=7125)
     a = ap.parse_args()
-    session = "/tmp/grumpy-sim-%d" % a.port
+    session = "/tmp/happy-sim-%d" % a.port
     print("[sim_hook] %s" % a.action, flush=True)
     if a.action == "factory-reset":
         r = asyncio.run(rpc(a.port, "sim.reset"))
