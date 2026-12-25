@@ -24,6 +24,7 @@
 #include "macro_panel.h"
 #include "macro_editor.h"
 #include "history_page.h"
+#include "tile_colours.h"
 #include "dryer_panel.h"
 #include "screensaver.h"
 #include "lvgl/lvgl.h"
@@ -219,6 +220,7 @@ class MainPanel : public NotifyConsumer {
   MacroPanel macro_panel;
   MacroEditor macro_editor;
   HistoryPage history;
+  TileColours tile_colours;
   DryerPanel dryers;
   lv_obj_t *setting_tab;
   SettingPanel setting_panel;
@@ -285,6 +287,8 @@ class MainPanel : public NotifyConsumer {
   ButtonContainer temp_preheat_btn;
   ButtonContainer cooldown_btn;
   // the control page's tiles
+  ButtonContainer *control_tile(const std::string &id);
+  void paint_tile(const TileColours::Tile &tile);
   ButtonContainer homing_btn;
   ButtonContainer extrude_btn;
   ButtonContainer preheat_btn;

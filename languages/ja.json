@@ -278,6 +278,8 @@
   "Dark mode": "ダークモード",
   "Light mode": "ライトモード",
   "Colour": "色",
+  "Tile colours": "タイルの色",
+  "Of Move, Extruder and the others. Holding a tile does the same.": "移動やエクストルーダーなどの色。タイルの長押しでも変更できます。",
   "Custom": "カスタム",
   "Eject": "排出",
   "Use": "使う",

@@ -403,6 +403,10 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   if (!preset) {
     paint_swatch(custom, accent);
   }
+  add_button(add_setting(display_cont, "Tile colours", "Of Move, Extruder and the others. Holding a tile does the same."),
+             "Edit", [](lv_event_t *e) {
+    static_cast<SettingPanel *>(lv_event_get_user_data(e))->edit_tile_colours();
+  });
 
   // half hours cover every zone but Nepal, Eucla and the Chathams, which are 45
   clock_selector = lv_dropdown_create(add_setting(language_cont, "Clock", "Your time zone, for the time on the home screen"));

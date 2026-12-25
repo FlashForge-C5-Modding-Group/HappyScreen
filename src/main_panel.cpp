@@ -169,6 +169,7 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   home.held = [this](const std::string &id) { return id == "light" && klipper_ready && open_led_page(); };
   setting_panel.edit_sidebar = [this] { open_sidebar_editor(); };
   setting_panel.edit_macros = [this] { macro_editor.open([this] { macro_panel.reload(); }); };
+  setting_panel.edit_tile_colours = [this] { tile_colours.open(""); };
   setting_panel.open_history = [this] { history.open(); };
   history.print = [this](const std::string &file) { ask_print_again(file); };
   setting_panel.clock_changed = [this] { update_clock(); };
@@ -710,7 +711,7 @@ void MainPanel::update_led() {
   const bool on = led_panel.is_on();
   for (ButtonContainer *tile : {&led_btn, home_tiles["light"].get()}) {
     tile->set_image(on ? Icons::LIGHT_IMG : Icons::LIGHT_OFF);
-    tile->tint(on ? col(WARNING) : col(RAISED));
+    tile->tint(on ? TileColours::of("light", col(WARNING)) : col(RAISED));
     tile->set_value(value.c_str());
   }
 }
@@ -1146,7 +1147,7 @@ std::vector<HomeWidget> MainPanel::tile_widgets() {
     }},
     {"extruder", "Extruder", Icons::EXTRUDE_IMG, EXTRUDER_TILE, &MainPanel::_handle_extrude_cb},
     {"fans", "Fans", Icons::FAN, theme_primary(), &MainPanel::_handle_fanpanel_cb},
-    {"light", "LED", Icons::LIGHT_IMG, col(RAISED), &MainPanel::_handle_ledpanel_cb},
+    {"light", "LED", Icons::LIGHT_IMG, col(WARNING), &MainPanel::_handle_ledpanel_cb},
     {"finetune", "Fine Tune", Icons::SPEED_UP_IMG, FINETUNE_TILE, [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->print_status_panel.get_finetune_panel().foreground();
     }},
@@ -1163,7 +1164,7 @@ std::vector<HomeWidget> MainPanel::tile_widgets() {
   for (const auto &t : tiles) {
     auto &tile = home_tiles[t.id];
     tile = std::make_unique<ButtonContainer>(home.shelf(), t.icon, t.name, t.cb, this);
-    tile->use_widget(t.colour);
+    tile->use_widget(TileColours::of(t.id, t.colour));
     widgets.push_back({t.id, t.name, tile->get_container(), 1, 1, t.icon});
   }
   return widgets;
@@ -1419,17 +1420,63 @@ void MainPanel::create_control() {
   const int across = tall() ? 2 : 4;
   lv_obj_set_grid_dsc_array(control_tab, tall() ? two : four, tall() ? four : two);
   // the light is last: a printer without one leaves no hole
-  const std::pair<ButtonContainer *, lv_color_t> tiles[] = {
-    {&homing_btn, lv_color_hex(0x4E9A47)}, {&extrude_btn, EXTRUDER_TILE},
-    {&preheat_btn, heat_colour()},         {&action_btn, theme_primary()},
-    {&finetune_btn, FINETUNE_TILE},        {&macros_btn, MACROS_TILE},
-    {&console_btn, col(RAISED)},           {&led_btn, col(RAISED)}};
+  tile_colours.tiles = {
+    {"move", "Move", Icons::MOVE, lv_color_hex(0x4E9A47)},
+    {"extruder", "Extruder", Icons::EXTRUDE_IMG, EXTRUDER_TILE},
+    {"preheat", "Preheat", Icons::BED, heat_colour()},
+    {"fans", "Fans", Icons::FAN, theme_primary()},
+    {"finetune", "Fine Tune", Icons::SPEED_UP_IMG, FINETUNE_TILE},
+    {"macros", "Macros", Icons::NAV_TOOLS, MACROS_TILE},
+    {"console", "Console", Icons::NAV_CONSOLE, col(RAISED)},
+    {"light", "LED", Icons::LIGHT_IMG, col(WARNING)}};  // while it is on
+  tile_colours.changed = [this](const TileColours::Tile &tile) { paint_tile(tile); };
   int i = 0;
-  for (const auto &tile : tiles) {
-    tile.first->use_widget(tile.second);
-    lv_obj_set_grid_cell(tile.first->get_container(), LV_GRID_ALIGN_STRETCH, i % across, 1,
+  for (const auto &tile : tile_colours.tiles) {
+    ButtonContainer *button = control_tile(tile.id);
+    button->use_widget(TileColours::of(tile.id, tile.usual));
+    lv_obj_set_grid_cell(button->get_container(), LV_GRID_ALIGN_STRETCH, i % across, 1,
                          LV_GRID_ALIGN_STRETCH, i / across, 1);
     i++;
+    if (button == &led_btn) {
+      continue;  // that opens its page
+    }
+    lv_obj_add_event_cb(button->get_container(), [](lv_event_t *e) {
+      auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
+      lv_indev_wait_release(lv_indev_get_act());  // or letting go would also open it
+      for (const auto &tile : self->tile_colours.tiles) {
+        if (self->control_tile(tile.id)->get_container() == lv_event_get_current_target(e)) {
+          self->tile_colours.open(tile.id);
+          break;
+        }
+      }
+    }, LV_EVENT_LONG_PRESSED, this);
+  }
+}
+
+ButtonContainer *MainPanel::control_tile(const std::string &id) {
+  const std::pair<const char *, ButtonContainer *> buttons[] = {
+    {"move", &homing_btn}, {"extruder", &extrude_btn}, {"preheat", &preheat_btn}, {"fans", &action_btn},
+    {"finetune", &finetune_btn}, {"macros", &macros_btn}, {"console", &console_btn}, {"light", &led_btn}};
+  for (const auto &button : buttons) {
+    if (id == button.first) {
+      return button.second;
+    }
+  }
+  return nullptr;
+}
+
+// here and on the home pages
+void MainPanel::paint_tile(const TileColours::Tile &tile) {
+  if (std::string(tile.id) == "light") {
+    led_value.clear();  // it has its colour only while it is on
+    update_led();
+    return;
+  }
+  const lv_color_t colour = TileColours::of(tile.id, tile.usual);
+  control_tile(tile.id)->tint(colour);
+  const auto at_home = home_tiles.find(tile.id);
+  if (at_home != home_tiles.end()) {
+    at_home->second->tint(colour);
   }
 }
 

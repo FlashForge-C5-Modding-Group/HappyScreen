@@ -278,6 +278,8 @@
   "Dark mode": "Dunkel",
   "Light mode": "Hell",
   "Colour": "Farbe",
+  "Tile colours": "Kachelfarben",
+  "Of Move, Extruder and the others. Holding a tile does the same.": "Für Bewegen, Extruder und die anderen. Eine Kachel gedrückt halten geht auch.",
   "Custom": "Eigene",
   "Eject": "Auswerfen",
   "Use": "Verwenden",

@@ -60,6 +60,7 @@ class SettingPanel {
   std::function<void()> reset_home;
   std::function<void()> edit_sidebar;
   std::function<void()> edit_macros;
+  std::function<void()> edit_tile_colours;
   std::function<void()> open_history;
   std::function<void()> clock_changed;
 

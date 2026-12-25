@@ -2027,6 +2027,71 @@ static void test_lights(MainPanel &main, lv_obj_t *home, lv_obj_t *control) {
   (void)home;
 }
 
+// Holding a tile gives it another colour, on the home pages too.
+static void test_tile_colours(MainPanel &main, lv_obj_t *home, lv_obj_t *control) {
+  const std::string path = "/tmp/happyscreen-tiles-" + std::to_string(getpid()) + ".cfg";
+  auto *conf = Config::get_instance();
+  const std::string before = conf->get_path();
+  std::ofstream(path) << "[ui]\nlanguage: en\n";
+  assert(conf->load(path));
+  const auto fill = [](lv_obj_t *obj) { return lv_color_to32(lv_obj_get_style_bg_color(obj, 0)); };
+  const auto row = [](uint32_t i) {  // the names, the tiles, the colours
+    return lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 0), i);
+  };
+  const auto tap = [](lv_obj_t *obj) { lv_event_send(obj, LV_EVENT_CLICKED, nullptr); };
+  auto *fans = button_of(control, "Fans");
+  auto *home_fans = button_of(home, "Fans");
+  auto *macros = button_of(control, "Macros");
+  const uint32_t usual = fill(fans), other = fill(macros);
+  const uint32_t pages = lv_obj_get_child_cnt(lv_scr_act());
+  lv_event_send(fans, LV_EVENT_LONG_PRESSED, nullptr);
+  assert(lv_obj_get_child_cnt(lv_scr_act()) == pages + 1 && find_label(row(0), "Fans"));
+  auto *reset = lv_obj_get_child(row(0), 1);
+  assert(lv_obj_has_state(reset, LV_STATE_DISABLED));
+  tap(lv_obj_get_child(row(2), 3));
+  assert(fill(fans) != usual && fill(fans) == fill(home_fans) && fill(macros) == other);
+  assert(conf->get<std::string>("/ui/tile_colours") == "fans D0557F" && !lv_obj_has_state(reset, LV_STATE_DISABLED));
+  // another tile from the same popout
+  tap(lv_obj_get_child(row(1), 5));
+  assert(find_label(row(0), "Macros") && lv_obj_has_state(reset, LV_STATE_DISABLED));
+  tap(lv_obj_get_child(row(2), 8));
+  assert(fill(macros) != other);
+  assert(conf->load(path) && conf->get<std::string>("/ui/tile_colours") == "fans D0557F, macros 424951");
+  tap(reset);
+  assert(fill(macros) == other && conf->get<std::string>("/ui/tile_colours") == "fans D0557F");
+  tap(lv_obj_get_child(row(1), 3));
+  tap(reset);
+  assert(fill(fans) == usual && fill(home_fans) == usual);
+  // the light has its colour only while it is on
+  auto *light = button_of(control, "LED");
+  json state = {{"output_pin light", {{"value", 0.0}}}};
+  json only = json::array({{{"id", "output_pin light"}, {"display_name", "Light"}, {"pwm", true}}});
+  const auto lit = [&](double value) {
+    state["output_pin light"]["value"] = value;
+    State::get_instance()->set_data("printer_state", state, "");
+    main.create_leds(only);
+    json nothing = json::object();
+    main.consume(nothing);
+    return fill(light);
+  };
+  const uint32_t off = lit(0), on = lit(1);
+  tap(lv_obj_get_child(row(1), 7));
+  tap(lv_obj_get_child(row(2), 1));
+  assert(fill(light) != on && fill(light) != off);
+  assert(lit(0) == off);
+  tap(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 0), 3));  // Done
+  lv_timer_handler();
+  assert(lv_obj_get_child_cnt(lv_scr_act()) == pages);
+  // what is not a colour is not one
+  std::ofstream(path) << "[ui]\nlanguage: en\ntile_colours: fans, , macros zzz, light\n";
+  assert(conf->load(path));
+  assert(TileColours::of("fans", lv_color_black()).full == lv_color_black().full);
+  assert(TileColours::of("macros", lv_color_black()).full == lv_color_black().full);
+  unlink(path.c_str());
+  assert(conf->load(before));
+  requests.clear();
+}
+
 static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   auto *pages = lv_tabview_get_content(tabs);
   auto *home = lv_obj_get_child(pages, 0);
@@ -2052,6 +2117,7 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   json leds = json::array({{{"id", "output_pin light"}, {"display_name", "Light"}, {"pwm", true}}});
   main.create_leds(leds);
   test_lights(main, home, control);
+  test_tile_colours(main, home, control);
   test_home_temperatures(main, home);
   test_print_lockout(main, home, control);
   test_home_editor(tabs, home);
