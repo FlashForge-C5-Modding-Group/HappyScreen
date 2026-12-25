@@ -12,6 +12,7 @@
 #include "colour_picker.h"
 #include "snake_game.h"
 #include "switches_page.h"
+#include "calibration_page.h"
 #include "updates_page.h"
 #include "printers_page.h"
 #include "lvgl/lvgl.h"
@@ -40,7 +41,7 @@ class SettingPanel {
 #ifndef COSMOS
   void moonraker_connected();
 #endif
-  // Klipper's switches are known, and change
+  // Klipper's switches and calibrations are known, and change
   void show_switches();
   void consume(const json &status);
   void set_printer_name(const std::string &name);
@@ -59,6 +60,7 @@ class SettingPanel {
   std::function<void()> reset_home;
   std::function<void()> edit_sidebar;
   std::function<void()> edit_macros;
+  std::function<void()> open_history;
   std::function<void()> clock_changed;
 
   void handle_callback(lv_event_t *event);
@@ -117,6 +119,7 @@ class SettingPanel {
   lv_obj_t *home_cont;
   lv_obj_t *prints_cont;
   lv_obj_t *switches_cont;
+  lv_obj_t *calibration_cont;
   lv_obj_t *display_cont;
   lv_obj_t *language_cont;
   lv_obj_t *wifi_cont;
@@ -144,6 +147,7 @@ class SettingPanel {
 #endif
 
   SwitchesPage switches;
+  CalibrationPage calibration;
   WifiPanel wifi_panel;
 #ifndef COSMOS
   UpdatesPage updates;

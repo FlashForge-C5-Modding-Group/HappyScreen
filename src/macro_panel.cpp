@@ -95,7 +95,7 @@ std::vector<std::string> split_gcode(const std::string &gcode) {
 }  // namespace
 
 // at commas, but not in a {parameter declaration}
-static std::vector<std::string> split_macros(const std::string &text) {
+std::vector<std::string> split_macros(const std::string &text) {
   std::vector<std::string> out;
   std::string part;
   int braces = 0;
@@ -115,7 +115,7 @@ static std::vector<std::string> split_macros(const std::string &text) {
 }
 
 // CLEAN_NOZZLE: "Clean Nozzle", with an icon that goes by its words
-static MacroButton make_button(const std::string &gcode) {
+MacroButton make_macro_button(const std::string &gcode) {
   static const std::pair<const char *, const char *> WORDS[] = {
     {"UNLOAD", "unload_filament"}, {"LOAD", "load_filament"}, {"EXTRUDE", "extrude"}, {"PURGE", "extrude"},
     {"HOME", "home"}, {"HEAT", "heater"}, {"PID", "heater"}, {"COOL", "cooldown"}, {"BED", "bed"}, {"FAN", "fan"},
@@ -170,7 +170,7 @@ std::vector<MacroButton> macro_buttons() {
     const auto known = std::find_if(configured.begin(), configured.end(),
                                     [&](const MacroButton &m) { return m.gcode == gcode; });
     if (!has_macro(out, gcode)) {
-      out.push_back(known != configured.end() ? *known : make_button(gcode));
+      out.push_back(known != configured.end() ? *known : make_macro_button(gcode));
     }
   }
   return out;
@@ -198,7 +198,7 @@ std::vector<MacroButton> macro_candidates() {
       // Klipper keeps the names of its sections in lower case, and takes any
       std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::toupper(c); });
       if (!has_macro(out, name) && !has_macro(rest, name)) {
-        rest.push_back(make_button(name));
+        rest.push_back(make_macro_button(name));
       }
     }
   }
@@ -207,12 +207,16 @@ std::vector<MacroButton> macro_candidates() {
   return out;
 }
 
-bool save_macro_buttons(const std::vector<std::string> &gcodes) {
+bool save_macro_list(const char *key, const std::vector<std::string> &gcodes) {
   std::string text;
   for (const std::string &gcode : gcodes) {
     text += (text.empty() ? "" : ", ") + gcode;
   }
-  return Config::get_instance()->set_ui("macros", text.empty() ? "none" : text);
+  return Config::get_instance()->set_ui(key, text.empty() ? "none" : text);
+}
+
+bool save_macro_buttons(const std::vector<std::string> &gcodes) {
+  return save_macro_list("macros", gcodes);
 }
 
 MacroPanel::MacroPanel(lv_obj_t *parent, std::function<void(const std::string &)> send_gcode)

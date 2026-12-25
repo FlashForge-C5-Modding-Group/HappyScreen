@@ -1,4 +1,5 @@
 #include "print_panel.h"
+#include "print_result.h"
 #include "config.h"
 #include "state.h"
 #include "utils.h"
@@ -56,22 +57,6 @@ int compare_names(const std::string &a, const std::string &b) {
     ++y;
   }
   return (unsigned char)*x - (unsigned char)*y;
-}
-
-struct PrintResult {
-  const char *symbol;
-  Colour colour;
-  const char *text;
-};
-
-PrintResult print_result(const std::string &status) {
-  if (status == "completed") {
-    return {LV_SYMBOL_OK, SUCCESS, "Printed {}"};
-  }
-  if (status == "cancelled") {
-    return {LV_SYMBOL_CLOSE, TEXT_DIM, "Cancelled {}"};
-  }
-  return {LV_SYMBOL_WARNING, DANGER, "Failed {}"};
 }
 
 std::pair<std::string, std::string> tile_caption(const std::string &filename) {

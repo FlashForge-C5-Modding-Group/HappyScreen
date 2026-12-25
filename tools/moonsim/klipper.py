@@ -21,6 +21,10 @@ CONFIG = {}            # section -> typed settings; the object names, case kept
 MACROS = ["LOAD_FILAMENT", "C5_LOAD_ATTACHED_FILAMENT", "UNLOAD_FILAMENT", "_GUPPYSCREEN_EXTRUDE", "_GUPPYSCREEN_RETRACT",
           "_CLIENT_LINEAR_MOVE"]
 
+# a Creator 5's calibrations, for --creator5
+C5_CALIBRATIONS = ["C5_FIRST_SETUP", "LEVEL_SAVE_MENU", "C5_SCREWS_TILT", "TOOL_OFFSETS_MENU", "CAL_DOCK_MENU",
+                   "SHAPER_MENU", "VFA_MENU", "C5_PID_CALIBRATE", "C5_COLD_PULL", "C5_CENTER_Z_CHECK"]
+
 # happyscreen.cfg names these; --fans N / --leds N expose the first N
 FAN_IDS = ["fan", "fan_generic part", "fan_generic chamber", "output_pin fan0",
            "output_pin fan1", "fan_generic auxiliary", "output_pin fan2"]
@@ -83,6 +87,9 @@ def build_config():
     CONFIG["virtual_sdcard"] = {"path": a.session_dir + "/gcodes", "on_error_gcode": "TURN_OFF_HEATERS"}
     CONFIG["idle_timeout"] = {"timeout": float(a.idle_timeout), "gcode": "TURN_OFF_HEATERS\nM84"}
     CONFIG["screws_tilt_adjust"] = {"screw_thread": "CW-M3", "speed": 50.0, "horizontal_move_z": 5.0}
+    if not a.creator5:
+        CONFIG.update({"bed_mesh": {"speed": 100.0}, "resonance_tester": {"min_freq": 5.0}, "z_tilt": {"speed": 50.0}})
+        CONFIG["extruder"]["control"] = CONFIG["heater_bed"]["control"] = "pid"
     for i, (name, x, y) in enumerate(SCREWS, 1):
         CONFIG["screws_tilt_adjust"]["screw%d" % i] = [x, y]
         CONFIG["screws_tilt_adjust"]["screw%d_name" % i] = name
@@ -90,6 +97,10 @@ def build_config():
 
 SCREWS = (("front left", 30.0, 30.0), ("front right", 226.0, 30.0),
           ("rear right", 226.0, 226.0), ("rear left", 30.0, 226.0))
+
+
+def macros():
+    return MACROS + (C5_CALIBRATIONS if S.ARGS.creator5 else [])
 
 
 def raw_config():
@@ -116,7 +127,7 @@ def build_objects(keep=()):
     ext = extruder_names()
     STATE["webhooks"] = {"state": S.KLIPPY["state"], "state_message": S.KLIPPY["message"]}
     STATE["configfile"] = {"config": raw_config(),
-                           "settings": {**{"gcode_macro " + m.lower(): {"gcode": ""} for m in MACROS},
+                           "settings": {**{"gcode_macro " + m.lower(): {"gcode": ""} for m in macros()},
                                         **{k.lower(): dict(v) for k, v in CONFIG.items()}},
                            "warnings": [], "save_config_pending": False,
                            "save_config_pending_items": {}}
@@ -162,7 +173,7 @@ def build_objects(keep=()):
         # virtual switches: outputs the config does not have
         for name, on in C5_SWITCHES.items():
             STATE["output_pin " + name] = {"value": float(on)}
-    for m in MACROS:
+    for m in macros():
         STATE["gcode_macro " + m] = {}
     dryer.build(S.ARGS)
     STATE["print_stats"] = {"filename": "", "total_duration": 0.0, "print_duration": 0.0,
@@ -843,6 +854,17 @@ async def g_screws_tilt(cmd):
     st.update(results=results, error=False)
     mark("screws_tilt_adjust")
     await respond_info("\n".join(lines))
+
+
+@gcode("BED_MESH_CALIBRATE", "SHAPER_CALIBRATE", "Z_TILT_ADJUST", "PID_CALIBRATE")
+async def g_calibrate(cmd):
+    if cmd.name != "PID_CALIBRATE" and len(STATE["toolhead"]["homed_axes"]) < 3:
+        raise GcodeError("Must home axis first")
+    await asyncio.sleep(2.0)
+    if cmd.name != "Z_TILT_ADJUST":
+        STATE["configfile"]["save_config_pending"] = True
+        mark("configfile")
+    await respond_info("%s finished" % cmd.name)
 
 
 @gcode("TESTZ", "ACCEPT", "ABORT")

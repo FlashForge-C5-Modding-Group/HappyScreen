@@ -227,6 +227,14 @@ int KWebSocketClient::gcode_script(const std::string &gcode) {
   return send_jsonrpc("printer.gcode.script", cmd);
 }
 
+int KWebSocketClient::gcode_script(const std::string &gcode, std::function<void(json&)> cb) {
+  LOG_TRACE("{}", gcode);
+  if (gcode_sent_callback) {
+    gcode_sent_callback(gcode);
+  }
+  return send_jsonrpc("printer.gcode.script", json{{"script", gcode}}, std::move(cb));
+}
+
 void KWebSocketClient::set_gcode_sent_callback(std::function<void(const std::string &)> cb) {
   gcode_sent_callback = std::move(cb);
 }

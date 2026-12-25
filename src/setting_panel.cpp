@@ -194,6 +194,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   , home_cont(add_section("Home", Icons::NAV_HOME))
   , prints_cont(add_section("Prints", Icons::PRINT))
   , switches_cont(add_section("Switches", Icons::NAV_SWITCHES))
+  , calibration_cont(add_section("Calibration", Icons::FINE_TUNE_IMG))
   , display_cont(add_section("Display", Icons::GUI_IMG))
   , language_cont(add_section("Language", Icons::CLOCK_IMG))
   , wifi_cont(add_section("Network", LV_SYMBOL_WIFI))
@@ -213,6 +214,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   , update_manager(c, l)
 #endif
   , switches(c, l, switches_cont)
+  , calibration(c, l, calibration_cont)
   , wifi_panel(l, embedded_wifi_options(wifi_cont))
 #ifndef COSMOS
   , updates(c, l, updates_cont)
@@ -323,6 +325,10 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   add_button(add_setting(printer_row, "Printer", shown == "127.0.0.1" || shown == "localhost" ? "This printer" : shown.c_str()),
              "Change", [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->printers.open();
+  });
+  add_button(add_setting(prints_cont, "Print history", "Every print, how it went, and printing it again"), "Open",
+             [](lv_event_t *e) {
+    static_cast<SettingPanel *>(lv_event_get_user_data(e))->open_history();
   });
   add_button(add_setting(prints_cont, "Preheat temperatures"), "Edit", [](lv_event_t *e) {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->preheat_editor.open();
@@ -693,18 +699,18 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
 }
 
 void SettingPanel::show_switches() {
-  const bool any = !SwitchesPage::names().empty();
   for (size_t i = 0; i < sections.size(); i++) {
-    if (sections[i].page != switches_cont) {
+    lv_obj_t *section = sections[i].page;
+    if (section != switches_cont && section != calibration_cont) {
       continue;
     }
-    if (any) {
+    if (section == switches_cont ? !SwitchesPage::names().empty() : CalibrationPage::any()) {
       lv_obj_clear_flag(sections[i].button, LV_OBJ_FLAG_HIDDEN);
     } else {
       lv_obj_add_flag(sections[i].button, LV_OBJ_FLAG_HIDDEN);
     }
-    if (selected == i && lv_obj_is_visible(switches_cont)) {
-      switches.open();  // Klipper may have come back with others
+    if (selected == i && lv_obj_is_visible(section)) {
+      refresh_section();  // Klipper may have come back with others
     }
   }
 }
@@ -732,6 +738,7 @@ void SettingPanel::foreground() {
 
 void SettingPanel::background() {
   switches.close();
+  calibration.close();
 #ifndef COSMOS
   updates.close();
 #endif
@@ -758,6 +765,11 @@ void SettingPanel::refresh_section() {
     switches.open();
   } else {
     switches.close();
+  }
+  if (sections[selected].page == calibration_cont) {
+    calibration.open();
+  } else {
+    calibration.close();
   }
 #ifndef COSMOS
   if (sections[selected].page == updates_cont) {

@@ -21,6 +21,10 @@ std::vector<MacroButton> macro_buttons();
 // name, without hidden ones and the ones that replace a command.
 std::vector<MacroButton> macro_candidates();
 bool save_macro_buttons(const std::vector<std::string> &gcodes);
+// a list of G-codes as a [ui] key keeps it: at commas, "none" for no button at all
+std::vector<std::string> split_macros(const std::string &text);
+bool save_macro_list(const char *key, const std::vector<std::string> &gcodes);
+MacroButton make_macro_button(const std::string &gcode);
 
 // One button each, sent through the console.
 // A macro whose Klipper G-code takes parameters gets a settings badge; holding

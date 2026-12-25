@@ -92,6 +92,7 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
     }, this)
   , macros_body(create_row(macros_page))
   , macro_panel(macros_body, [this](const std::string &gcode) { ws.gcode_script(gcode); })
+  , history(websocket, lock)
   , dryers([this](const std::string &gcode) { ws.gcode_script(gcode); })
   , setting_tab(lv_tabview_add_tab(tabview, " "))
   , setting_panel(websocket, lock, setting_tab)
@@ -168,6 +169,8 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   home.held = [this](const std::string &id) { return id == "light" && klipper_ready && open_led_page(); };
   setting_panel.edit_sidebar = [this] { open_sidebar_editor(); };
   setting_panel.edit_macros = [this] { macro_editor.open([this] { macro_panel.reload(); }); };
+  setting_panel.open_history = [this] { history.open(); };
+  history.print = [this](const std::string &file) { ask_print_again(file); };
   setting_panel.clock_changed = [this] { update_clock(); };
   emergency_btn.set_prompt_condition([] {
     return Config::get_instance()->get<bool>("/ui/prompt_emergency_stop");
@@ -1284,17 +1287,24 @@ void MainPanel::show_last_print() {
 // Never at once: the tool map asks first, or a question where there is none.
 void MainPanel::print_again() {
   lv_obj_add_state(again_btn, LV_STATE_DISABLED);  // until there is an answer
-  ws.send_jsonrpc("server.files.metadata", {{"filename", last_print}}, [this](json &d) {
+  ask_print_again(last_print);
+}
+
+void MainPanel::ask_print_again(const std::string &file) {
+  again_file = file;
+  ws.send_jsonrpc("server.files.metadata", {{"filename", file}}, [this, file](json &d) {
     std::lock_guard<std::mutex> lock(lv_lock);
     if (d.contains("error")) {
-      last_print.clear();
+      if (file == last_print) {
+        last_print.clear();
+      }
       show_last_print();
       create_simple_dialog(lv_layer_top(), "Print again", "This file is no longer on the printer", true, true);
       return;
     }
     show_last_print();
-    const std::string name = print_name(last_print);
-    if (mmu_panel != NULL && mmu_panel->open_tool_map(d, name, [this] { start_last_print(); })) {
+    const std::string name = print_name(file);
+    if (mmu_panel != NULL && mmu_panel->open_tool_map(d, name, [this] { start_again(); })) {
       return;
     }
     static const char *buttons[] = {"Cancel", "Print", ""};
@@ -1303,7 +1313,7 @@ void MainPanel::print_again() {
     options.user_data = this;
     options.result_cb = [](lv_obj_t *, uint32_t button, void *self) {
       if (button == 1) {
-        static_cast<MainPanel *>(self)->start_last_print();
+        static_cast<MainPanel *>(self)->start_again();
       }
     };
     create_configurable_dialog(lv_layer_top(), "Print again",
@@ -1311,9 +1321,10 @@ void MainPanel::print_again() {
   });
 }
 
-void MainPanel::start_last_print() {
+void MainPanel::start_again() {
   if (klipper_ready && !PrintPanel::printer_busy()) {
-    ws.send_jsonrpc("printer.print.start", {{"filename", last_print}});
+    history.close();
+    ws.send_jsonrpc("printer.print.start", {{"filename", again_file}});
   }
 }
 

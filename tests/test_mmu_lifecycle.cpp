@@ -40,6 +40,10 @@ int KWebSocketClient::gcode_script(const std::string &code) {
   gcodes.push_back(code);
   return send_jsonrpc("printer.gcode.script", {{"script", code}});
 }
+int KWebSocketClient::gcode_script(const std::string &code, std::function<void(json &)> cb) {
+  gcodes.push_back(code);
+  return send_jsonrpc("printer.gcode.script", {{"script", code}}, std::move(cb));
+}
 void KWebSocketClient::set_gcode_sent_callback(std::function<void(const std::string &)>) {}
 void KWebSocketClient::register_notify_update(NotifyConsumer *) {}
 void KWebSocketClient::unregister_notify_update(NotifyConsumer *) {}

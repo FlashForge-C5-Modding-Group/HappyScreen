@@ -12,10 +12,16 @@ MacroEditor::~MacroEditor() {
 }
 
 void MacroEditor::open(std::function<void()> when_changed) {
+  open("Macro buttons", macro_candidates(), macro_buttons(), save_macro_buttons, std::move(when_changed));
+}
+
+void MacroEditor::open(const char *title, std::vector<MacroButton> candidates, const std::vector<MacroButton> &now,
+                       Save save_chosen, std::function<void()> when_changed) {
   close();
+  save = std::move(save_chosen);
   changed = std::move(when_changed);
-  macros = macro_candidates();
-  for (const MacroButton &m : macro_buttons()) {
+  macros = std::move(candidates);
+  for (const MacroButton &m : now) {
     chosen.push_back(m.gcode);
   }
   page = create_screen(NULL);
@@ -23,7 +29,7 @@ void MacroEditor::open(std::function<void()> when_changed) {
     // the header is what was tapped: let its event finish first
     lv_async_call([](void *p) { static_cast<MacroEditor *>(p)->close(); }, lv_event_get_user_data(e));
   }, this);
-  header->use_header("Macro buttons");
+  header->use_header(title);
   auto *body = create_row(page);
   style_subpage(page, body);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -78,7 +84,7 @@ void MacroEditor::toggle(size_t row) {
   } else {
     chosen.push_back(macros[row].gcode);
   }
-  if (!save_macro_buttons(chosen)) {
+  if (!save(chosen)) {
     chosen = before;
     create_simple_dialog(lv_layer_top(), "Unable to Save Setting", "The config file could not be updated.", true, true);
     return;

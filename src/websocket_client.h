@@ -36,6 +36,8 @@ class KWebSocketClient : public hv::WebSocketClient {
   int send_jsonrpc(const std::string &method, const json &params);
   int send_jsonrpc(const std::string &method);
   int gcode_script(const std::string &gcode);
+  // cb gets Klipper's answer, once all of it is done
+  int gcode_script(const std::string &gcode, std::function<void(json&)> cb);
   // Runs before sending, on the caller's thread. UI callers already hold the
   // LVGL lock; the console callback must not acquire it again.
   void set_gcode_sent_callback(std::function<void(const std::string &)> cb);

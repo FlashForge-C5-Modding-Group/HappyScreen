@@ -7,6 +7,8 @@
 #include "homing_panel.h"
 #include "numpad.h"
 #include "macro_editor.h"
+#include "calibration_page.h"
+#include "history_page.h"
 #include "printers_page.h"
 #include "dial_list.h"
 #include "icons.h"
@@ -61,6 +63,9 @@ int KWebSocketClient::send_jsonrpc(const std::string &method, const json &params
 int KWebSocketClient::send_jsonrpc(const std::string &method) { return send_jsonrpc(method, json::object()); }
 int KWebSocketClient::gcode_script(const std::string &code) {
   return send_jsonrpc("printer.gcode.script", {{"script", code}});
+}
+int KWebSocketClient::gcode_script(const std::string &code, std::function<void(json &)> cb) {
+  return send_jsonrpc("printer.gcode.script", {{"script", code}}, std::move(cb));
 }
 void KWebSocketClient::set_gcode_sent_callback(std::function<void(const std::string &)>) {}
 void KWebSocketClient::register_notify_update(NotifyConsumer *) {}
@@ -2585,6 +2590,227 @@ static void test_macro_buttons() {
   State::get_instance()->reset();
 }
 
+static std::string text_of(lv_obj_t *box) { return lv_label_get_text(lv_msgbox_get_text(box)); }
+static lv_obj_t *top_box() { return lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0); }
+static void answer_box(uint16_t button) {
+  lv_obj_t *box = top_box();
+  lv_btnmatrix_set_selected_btn(lv_msgbox_get_btns(box), button);
+  lv_event_send(lv_msgbox_get_btns(box), LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_timer_handler();
+}
+
+static void test_calibrations() {
+  const std::string path = "/tmp/happyscreen-calibrations-" + std::to_string(getpid()) + ".cfg";
+  const std::string before = Config::get_instance()->get_path();
+  std::ofstream(path) << "[ui]\nlanguage: en\n";
+  auto *conf = Config::get_instance();
+  assert(conf->load(path));
+  KWebSocketClient ws(nullptr);
+  lv_obj_t *root = Theme::create_screen(nullptr);
+  std::mutex lock;
+  CalibrationPage page(ws, lock, root);
+  assert(!CalibrationPage::any());  // Klipper has not said what it has
+  json state = {{"result", {{"status", {{"print_stats", {{"state", "standby"}}}, {"configfile", {{"settings", {
+    {"gcode_macro shaper_menu", json::object()}, {"gcode_macro level_save_menu", json::object()},
+    {"gcode_macro c5_screws_tilt", json::object()}, {"gcode_macro my_own", json::object()}}}}}}}}}};
+  State::get_instance()->set_data("printer_state", state, "/result/status");
+  const auto gcodes = [](const std::vector<MacroButton> &list) {
+    std::string text;
+    for (const MacroButton &m : list) {
+      text += m.gcode + ";";
+    }
+    return text;
+  };
+  const auto press = [root](uint32_t row) {
+    lv_event_send(lv_obj_get_child(lv_obj_get_child(root, row), -1), LV_EVENT_CLICKED, nullptr);
+  };
+  assert(CalibrationPage::any() && gcodes(CalibrationPage::shown()) == "LEVEL_SAVE_MENU;C5_SCREWS_TILT;SHAPER_MENU;");
+  assert(gcodes(CalibrationPage::candidates()) == "LEVEL_SAVE_MENU;C5_SCREWS_TILT;SHAPER_MENU;MY_OWN;");
+  page.open();
+  assert(lv_obj_get_child_cnt(root) == 4);  // and the way to choose others
+  // one with a question of its own starts at once, another asks here
+  press(0);
+  assert(take("printer.gcode.script").params["script"] == "LEVEL_SAVE_MENU");
+  press(1);
+  assert(requests.empty() && text_of(top_box()).find("Is the bed clear?") != std::string::npos);
+  answer_box(0);
+  assert(requests.empty());
+  press(1);
+  answer_box(1);
+  assert(take("printer.gcode.script").params["script"] == "C5_SCREWS_TILT");
+  printer_state("printing");
+  press(0);
+  assert(requests.empty());
+  answer_box(0);
+  // others, in the order they were chosen; one the printer lost is left out
+  state["result"]["status"]["print_stats"]["state"] = "standby";
+  State::get_instance()->set_data("printer_state", state, "/result/status");
+  assert(save_macro_list("calibrations", {"MY_OWN", "GONE", "SHAPER_MENU"}) && conf->load(path));
+  assert(gcodes(CalibrationPage::shown()) == "MY_OWN;SHAPER_MENU;");
+  page.open();
+  press(0);
+  answer_box(1);
+  assert(take("printer.gcode.script").params["script"] == "MY_OWN");
+  assert(save_macro_list("calibrations", {}) && CalibrationPage::shown().empty() && CalibrationPage::any());
+  page.open();
+  assert(lv_obj_get_child_cnt(root) == 1);
+  // OpenCreator's stand in for Klipper's own
+  json &settings = state["result"]["status"]["configfile"]["settings"];
+  const auto klipper = [&state] {
+    State::get_instance()->reset();  // or it is merged into what was there
+    State::get_instance()->set_data("printer_state", state, "/result/status");
+  };
+  settings["bed_mesh"] = json::object();
+  klipper();
+  assert(gcodes(CalibrationPage::candidates()) == "LEVEL_SAVE_MENU;C5_SCREWS_TILT;SHAPER_MENU;MY_OWN;");
+  // another printer: with macros alone there is still a page to choose them on
+  std::ofstream(path) << "[ui]\nlanguage: en\n";
+  assert(conf->load(path));
+  settings = {{"gcode_macro my_own", json::object()}};
+  klipper();
+  assert(CalibrationPage::any() && CalibrationPage::shown().empty());
+  page.open();
+  assert(lv_obj_get_child_cnt(root) == 1);
+  settings = json::object();
+  klipper();
+  assert(!CalibrationPage::any());
+  // and with Klipper's own; a heater that is not on PID is left alone
+  settings = {{"bed_mesh", json::object()}, {"screws_tilt_adjust", json::object()}, {"extruder", {{"control", "mpc"}}},
+              {"heater_bed", {{"control", "pid"}}}};
+  klipper();
+  assert(gcodes(CalibrationPage::shown()) ==
+         "SCREWS_TILT_CALCULATE;BED_MESH_CALIBRATE;PID_CALIBRATE HEATER=heater_bed TARGET=60;");
+  page.open();
+  const auto begin = [&](uint32_t row) {
+    press(row);
+    answer_box(1);
+    return take("printer.gcode.script");
+  };
+  assert(begin(0).params["script"] == "G28\nSCREWS_TILT_CALCULATE");
+  state["result"]["status"]["toolhead"]["homed_axes"] = "xy";
+  klipper();
+  assert(begin(1).params["script"] == "G28\nBED_MESH_CALIBRATE");
+  state["result"]["status"]["toolhead"]["homed_axes"] = "xyz";
+  klipper();
+  auto mesh = begin(1);
+  assert(mesh.params["script"] == "BED_MESH_CALIBRATE");
+  // it is done: save it or not, but never while something prints
+  json ok = {{"result", "ok"}};
+  json error = {{"error", {{"message", "probe"}}}};
+  const uint32_t boxes = lv_obj_get_child_cnt(lv_layer_top());
+  mesh.callback(error);
+  assert(lv_obj_get_child_cnt(lv_layer_top()) == boxes);
+  mesh.callback(ok);
+  assert(text_of(top_box()).find("Save the result?") != std::string::npos);
+  answer_box(0);
+  assert(requests.empty());
+  mesh.callback(ok);
+  answer_box(1);
+  assert(take("printer.gcode.script").params["script"] == "SAVE_CONFIG");
+  mesh.callback(ok);
+  printer_state("printing");
+  answer_box(1);
+  assert(requests.empty());
+  mesh.callback(ok);
+  assert(lv_obj_get_child_cnt(lv_layer_top()) == boxes);
+  klipper();
+  assert(begin(2).params["script"] == "PID_CALIBRATE HEATER=heater_bed TARGET=60");  // needs no homing
+  // the bed is made level before it is measured
+  for (const auto &[section, command] : {std::pair<const char *, std::string>{"quad_gantry_level", "QUAD_GANTRY_LEVEL"},
+                                         {"z_tilt", "Z_TILT_ADJUST"}, {"z_tilt_ng", "Z_TILT_ADJUST"}}) {
+    settings = {{section, json::object()}, {"bed_mesh", json::object()}};
+    klipper();
+    assert(gcodes(CalibrationPage::shown()) == command + ";BED_MESH_CALIBRATE;");
+    page.open();
+    assert(begin(0).params["script"] == command + "\nG28 Z");
+    assert(begin(1).params["script"] == command + "\nG28 Z\nBED_MESH_CALIBRATE");
+  }
+  page.close();
+  assert(lv_obj_get_child_cnt(root) == 0);
+  lv_obj_del(root);
+  unlink(path.c_str());
+  assert(conf->load(before));
+  State::get_instance()->reset();
+  std::puts("calibration page tests passed");
+}
+
+static void test_history() {
+  const auto job = [](int i, const char *status) {
+    return json{{"filename", "dir/part_" + std::to_string(i) + ".gcode"}, {"status", status}, {"start_time", 1766577900.0},
+                {"print_duration", 7980.0}, {"filament_used", 500.0}, {"exists", i % 2 == 0},
+                {"metadata", {{"filament_total", 1000.0}, {"filament_weight_total", 68.0}, {"filament_type", "PLA;PETG"}}}};
+  };
+  const std::string path = "/tmp/happyscreen-history-" + std::to_string(getpid()) + ".cfg";
+  const std::string before = Config::get_instance()->get_path();
+  std::ofstream(path) << "[ui]\nclock_utc_offset_min: 60\n";
+  assert(Config::get_instance()->load(path));
+  const auto read = HistoryPage::read(job(2, "cancelled"));
+  assert(read.grams == 34 && read.material == "PLA" && read.exists);  // half of it was printed
+  const std::string line = HistoryPage::line(read);
+  assert(line.rfind("2025-12-24 13:05", 0) == 0 && line.find("34 g PLA") != std::string::npos);
+  // what can be missing, null or something else
+  const json odd = {{"filename", nullptr}, {"status", 3}, {"start_time", nullptr}, {"metadata", nullptr}, {"exists", 1}};
+  assert(HistoryPage::line(HistoryPage::read(odd)).empty() && !HistoryPage::read(odd).exists);
+
+  std::mutex lock;
+  KWebSocketClient ws(nullptr);
+  HistoryPage history(ws, lock);
+  std::string again;
+  history.print = [&again](const std::string &file) { again = file; };
+  const uint32_t pages = lv_obj_get_child_cnt(lv_scr_act());
+  history.open();
+  auto stale = take("server.history.list");
+  history.close();
+  assert(lv_obj_get_child_cnt(lv_scr_act()) == pages);
+  json none = {{"result", {{"jobs", json::array()}}}};
+  stale.callback(none);  // for a page that is gone
+  history.open();
+  stale.callback(none);  // or for the one before
+  lv_obj_t *list = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 1), 1);
+  assert(lv_obj_check_type(list, &lv_table_class) && lv_obj_has_flag(list, LV_OBJ_FLAG_HIDDEN));
+  // a full answer means there can be more; the print that runs is not history
+  json jobs = json::array();
+  for (int i = 0; i < 30; i++) {
+    jobs.push_back(job(i, i == 0 ? "in_progress" : i % 10 == 1 ? "klippy_shutdown" : "completed"));
+  }
+  auto first = take("server.history.list");
+  assert(first.params["start"] == 0 && first.params["limit"] == 30);
+  json answer = {{"result", {{"jobs", jobs}}}};
+  first.callback(answer);
+  assert(requests.empty() && lv_table_get_row_cnt(list) == 29);
+  // few of them failed, so more are asked for at once
+  history.show(HistoryPage::UNFINISHED);
+  assert(lv_table_get_row_cnt(list) == 3);
+  auto second = take("server.history.list");
+  assert(second.params["start"] == 30);
+  answer = {{"result", {{"jobs", json::array({job(31, "error"), job(32, "completed")})}}}};
+  second.callback(answer);
+  assert(requests.empty() && lv_table_get_row_cnt(list) == 4);
+  history.show(HistoryPage::FINISHED);
+  assert(requests.empty() && lv_table_get_row_cnt(list) == 27);
+  // printed again only while the file is there, and not during a print
+  printer_state("standby");
+  history.select(0);  // part_2
+  answer_box(1);
+  assert(again == "dir/part_2.gcode");
+  history.select(1);  // part_3 is gone
+  assert(text_of(top_box()).find("no longer on the printer") != std::string::npos);
+  assert(std::strlen(lv_btnmatrix_get_btn_text(lv_msgbox_get_btns(top_box()), 1) ? "x" : "") == 0);
+  answer_box(0);
+  history.select(999);
+  history.close();
+  // an answer that is an error
+  history.open();
+  reply("server.history.list", {{"error", {{"message", "no history"}}}});
+  assert(requests.empty());
+  history.close();
+  lv_timer_handler();
+  unlink(path.c_str());
+  assert(Config::get_instance()->load(before));
+  State::get_instance()->reset();
+  std::puts("print history tests passed");
+}
+
 static void test_printers() {
   Config::Printer p;
   const auto good = [&](const char *text, const char *host, uint32_t port) {
@@ -2757,6 +2983,8 @@ int main(int argc, char **argv) {
   test_updates_page();
   test_printers();
   test_macro_buttons();
+  test_calibrations();
+  test_history();
   test_dryers();
   test_temperature_on_one_line();
   test_heat_eta();

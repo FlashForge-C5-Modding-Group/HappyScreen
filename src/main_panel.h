@@ -23,6 +23,7 @@
 #include "home_pages.h"
 #include "macro_panel.h"
 #include "macro_editor.h"
+#include "history_page.h"
 #include "dryer_panel.h"
 #include "screensaver.h"
 #include "lvgl/lvgl.h"
@@ -135,7 +136,8 @@ class MainPanel : public NotifyConsumer {
   void load_last_print();
   void show_last_print();
   void print_again();
-  void start_last_print();
+  void ask_print_again(const std::string &file);
+  void start_again();
   void create_temperatures();
   void create_control();
   void update_status_bar();
@@ -216,6 +218,7 @@ class MainPanel : public NotifyConsumer {
   lv_obj_t *macros_body;
   MacroPanel macro_panel;
   MacroEditor macro_editor;
+  HistoryPage history;
   DryerPanel dryers;
   lv_obj_t *setting_tab;
   SettingPanel setting_panel;
@@ -247,6 +250,7 @@ class MainPanel : public NotifyConsumer {
   lv_obj_t *again_btn = nullptr;
   lv_obj_t *forget_btn = nullptr;  // puts it away until the next print
   std::string last_print;  // its file, "" when there is none
+  std::string again_file;  // what is asked about
   std::string last_job;    // Moonraker's id for it
   std::string last_preview;  // its picture, "" without one
   lv_obj_t *preview_box = nullptr;

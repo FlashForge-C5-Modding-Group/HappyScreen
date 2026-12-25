@@ -3,6 +3,7 @@
 #include "utils.h"
 #include "state.h"
 #include "config.h"
+#include "macro_panel.h"
 #include "message_log.h"
 #include "mmu_panel.h"
 #include "notification_banner.h"
@@ -21,22 +22,31 @@ using namespace Theme;
 #include <cstdio>
 
 // Klipper's settings are mostly the text of every macro: some 200 KB on a
-// Creator 5, for the handful of values the panels read. Keep those, and the
-// macros that have a button here (their parameters are in the text).
+// Creator 5, for the handful of values the panels read. Keep those, the names of
+// the macros there could be a button for, and the text of those that have one
+// (their parameters are in it).
 static void drop_unused_settings(json &reply) {
   const auto ptr = "/result/status/configfile/settings"_json_pointer;
   if (!reply.contains(ptr) || !reply[ptr].is_object()) {
     return;
   }
   std::set<std::string> macros;
+  std::vector<std::string> buttons;
   for (const auto &macro : Config::get_instance()->get_objects("/macro")) {
-    std::string name = macro.value("id", std::string());
+    buttons.push_back(macro.value("id", std::string()));
+  }
+  for (const MacroButton &button : macro_buttons()) {
+    buttons.push_back(button.gcode);
+  }
+  for (std::string &name : buttons) {
     name.erase(std::min(name.find(' '), name.size()));
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
     macros.insert("gcode_macro " + name);
   }
   static constexpr const char *READ[] = {"extruder", "heater_", "temperature_fan ", "stepper_x", "stepper_y",
                                          "screws_tilt_adjust", "output_pin ", "led ", "neopixel ", "dotstar ", "pca9"};
+  // that these are there is all there is to know
+  static constexpr const char *NAMES[] = {"bed_mesh", "quad_gantry_level", "resonance_tester", "z_tilt", "z_tilt_ng"};
   json kept = json::object();
   for (auto &section : reply[ptr].items()) {
     const std::string &name = section.key();
@@ -46,6 +56,11 @@ static void drop_unused_settings(json &reply) {
       kept[name] = std::move(section.value());
     } else if (macros.count(name) != 0 && section.value().contains("gcode")) {
       kept[name]["gcode"] = std::move(section.value()["gcode"]);
+    } else if (std::find(std::begin(NAMES), std::end(NAMES), name) != std::end(NAMES)) {
+      kept[name] = json::object();
+    } else if (name.rfind("gcode_macro ", 0) == 0 && name.compare(12, 1, "_") != 0
+               && !section.value().contains("rename_existing")) {
+      kept[name] = json::object();
     }
   }
   reply[ptr] = std::move(kept);

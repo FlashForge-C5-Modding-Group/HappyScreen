@@ -9,12 +9,15 @@
 #include <memory>
 #include <vector>
 
-// Which macros have a button, from Settings: a tap on one gives it one or takes
-// it away. It exists only while it is open.
+// Which macros have a button on a page, from Settings: a tap on one gives it one
+// or takes it away. It exists only while it is open.
 class MacroEditor {
  public:
   ~MacroEditor();
-  void open(std::function<void()> changed);
+  using Save = std::function<bool(const std::vector<std::string> &)>;
+  void open(std::function<void()> changed);  // those of the Macros page
+  void open(const char *title, std::vector<MacroButton> candidates, const std::vector<MacroButton> &now, Save save,
+            std::function<void()> changed);
   void toggle(size_t row);
 
  private:
@@ -26,6 +29,7 @@ class MacroEditor {
   std::unique_ptr<ButtonContainer> header;
   std::vector<MacroButton> macros;   // in the order they had when it was opened
   std::vector<std::string> chosen;   // in the order of their buttons
+  Save save;
   std::function<void()> changed;
   bool edited = false;
 };
