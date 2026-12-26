@@ -311,6 +311,10 @@ test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu
 		tests/test_backends.cpp src/mmu_tools.cpp src/notify_consumer.cpp -o $(BUILD_DIR)/test_backends \
 		-L$(DEPS_LIB_DIR) -l:libhv.a -lpthread
 	$(BUILD_DIR)/test_backends
+	g++ -std=gnu++17 -O2 -I./src -I./fmt/include -Ilibhv/include/ tests/test_network_manager.cpp \
+		src/network_manager.cpp src/net_utils.cpp -o $(BUILD_DIR)/test_network_manager \
+		-L$(DEPS_LIB_DIR) -l:libhv.a -lpthread -lstdc++fs
+	$(BUILD_DIR)/test_network_manager
 	g++ -std=gnu++17 -O2 -I./src -I$(DEPS_DIR)/include/ tests/test_i18n.cpp src/i18n.cpp -o $(BUILD_DIR)/test_i18n -lstdc++fs
 	$(BUILD_DIR)/test_i18n
 	python3 tools/check_languages.py

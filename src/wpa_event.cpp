@@ -2,6 +2,7 @@
 #include "wpa_ctrl.h"
 #include "config.h"
 #include "logger.h"
+#include "network_manager.h"
 
 #include <memory>
 #include <experimental/filesystem>
@@ -115,8 +116,30 @@ void WpaEvent::schedule_reconnect() {
   });
 }
 
+// Only where wpa_supplicant cannot be reached directly. It may still be
+// starting, so ask again now and then.
+bool WpaEvent::use_network_manager(const std::string &wpa_socket) {
+  if (!network_manager) {
+    if (std::getenv("WPA_SUPPLICANT_SOCKET") != nullptr || fs::is_socket(fs::status(wpa_socket)) ||
+        attempts++ % 20 != 0 || !NetworkManager::running()) {
+      return false;
+    }
+    LOG_INFO("using NetworkManager for Wi-Fi");
+    auto manager = std::make_shared<NetworkManager>(loop(), [this](const std::string &event) {
+      handle_wpa_events(const_cast<char *>(event.data()), event.size());
+    });
+    std::lock_guard<std::mutex> lock(conn_mutex);
+    network_manager = manager;
+  }
+  network_manager->command("SCAN");
+  return true;
+}
+
 void WpaEvent::init_wpa() {
   const std::string wpa_socket = find_wpa_socket();
+  if (use_network_manager(wpa_socket)) {
+    return;
+  }
 
   {
     std::lock_guard<std::mutex> lock(conn_mutex);
@@ -174,7 +197,12 @@ void WpaEvent::handle_wpa_events(void *data, int len) {
 }
 
 std::string WpaEvent::send_command(const std::string &cmd) {
-  std::lock_guard<std::mutex> lock(conn_mutex);
+  std::unique_lock<std::mutex> lock(conn_mutex);
+  if (network_manager) {
+    const auto manager = network_manager;
+    lock.unlock();
+    return manager->command(cmd);
+  }
   char resp[4096];
   size_t len = sizeof(resp) - 1;
   if (conn != NULL) {

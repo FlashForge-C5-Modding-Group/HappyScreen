@@ -7,6 +7,7 @@ extern "C" {
 #include "config.h"
 #include "utils.h"
 #include "logger.h"
+#include "ssid.h"
 #include "theme.h"
 #include "subprocess.hpp"
 #include "simple_dialog.h"
@@ -67,18 +68,6 @@ std::string ssid_label(const std::string &encoded) {
     }
   }
   return text;
-}
-
-// typed text the way WPA escapes a name
-std::string ssid_encode(const std::string &text) {
-  std::string encoded;
-  for (const unsigned char c : text) {
-    if (c == '"' || c == '\\') {
-      encoded += '\\';
-    }
-    encoded += c >= 0x20 && c <= 0x7E ? std::string(1, static_cast<char>(c)) : fmt::format("\\x{:02x}", c);
-  }
-  return encoded;
 }
 
 std::string ssid_hex(const std::string &encoded) {

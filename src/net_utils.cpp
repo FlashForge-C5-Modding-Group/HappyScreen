@@ -55,7 +55,19 @@ namespace KUtils {
         }
       }
     }
-    return "";
+    // without wpa_supplicant's own socket, as with NetworkManager
+    const fs::path interfaces = "/sys/class/net";
+    std::string found;
+    if (fs::is_directory(fs::status(interfaces))) {
+      for (const auto &e : fs::directory_iterator(interfaces)) {
+        const std::string name = e.path().filename().string();
+        if (fs::exists(fs::status(e.path() / "phy80211")) && name.find("p2p") == std::string::npos &&
+            (found.empty() || name < found)) {
+          found = name;
+        }
+      }
+    }
+    return found;
   }
 
   template <typename Out>

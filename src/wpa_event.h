@@ -7,7 +7,10 @@
 
 #include <map>
 #include <functional>
+#include <memory>
 #include <mutex>
+
+class NetworkManager;
 
 class WpaEvent : private hv::EventLoopThread {
  public:
@@ -31,6 +34,7 @@ class WpaEvent : private hv::EventLoopThread {
 
  private:
   std::string find_wpa_socket() const;
+  bool use_network_manager(const std::string &wpa_socket);
   void close_connections();
   void schedule_reconnect();
 
@@ -39,6 +43,8 @@ class WpaEvent : private hv::EventLoopThread {
   hio_t *mon_io;
   std::mutex conn_mutex;
   bool reconnect_scheduled = false;
+  int attempts = 0;
+  std::shared_ptr<NetworkManager> network_manager;
   std::map<std::string, std::function<void(const std::string&)>> callbacks;
 };
 
