@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "android_app.h"
 #include "background.h"
 
 #include <unistd.h>
@@ -161,9 +162,11 @@ void paint_exact(lv_obj_t *obj, lv_color_t c, lv_style_selector_t selector) {
 }
 
 const lv_font_t *figure_font() {
+#ifndef __ANDROID__  // it has every size
   if (scale_r(24) >= 40) {
     return &digits_40;
   }
+#endif
   return scale_font(24);
 }
 
@@ -186,6 +189,22 @@ struct SizedFont {
   lv_font_t language{};  // between the two before and the accents, when loaded
 };
 
+#ifdef __ANDROID__
+// A phone's screen has many more pixels than a printer's: sizes up to a large
+// tablet's, drawn by the app, each with all the letters there are.
+static std::vector<SizedFont> &text_fonts() {
+  static std::vector<SizedFont> fonts = [] {
+    std::vector<SizedFont> sizes;
+    for (int px = 12; px <= 256; px += std::max(1, px / 20)) {
+      sizes.push_back({px, *AndroidApp::text_font(px), {}});
+    }
+    return sizes;
+  }();
+  return fonts;
+}
+
+void load_language_font(const std::string &, const std::string &) {}
+#else
 // Every built-in size, smallest first. LVGL's fonts stop at ASCII: each falls
 // back to its Cyrillic letters, and those to the accented Latin ones.
 static std::vector<SizedFont> &text_fonts() {
@@ -243,6 +262,7 @@ void load_language_font(const std::string &dir, const std::string &code) {
   }
 }
 #endif
+#endif  // __ANDROID__
 
 const lv_font_t *scale_font(int px) {
   const int target = scale_r(px);

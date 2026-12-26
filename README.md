@@ -2,6 +2,8 @@
 
 HappyScreen is a fork of GrumpyScreen specifically for OpenCreator and Others
 
+There is also an [Android app](android/README.md): download `happyscreen.apk` from the [latest release](https://github.com/FlashForge-C5-Modding-Group/HappyScreen/releases/latest).
+
 ## Credits
 
 - [GrumpyScreen](https://github.com/pellcorp/grumpyscreen)

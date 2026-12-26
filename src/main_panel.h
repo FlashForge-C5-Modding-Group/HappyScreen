@@ -135,6 +135,7 @@ class MainPanel : public NotifyConsumer {
   // here, where a zone was chosen; false while the clock is not set
   static bool local_date(std::tm *date);
   void poke_greeting();
+  void giggle();
   // the last print by its name, to start it again; asks Moonraker for it
   void load_last_print();
   void show_last_print();

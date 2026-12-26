@@ -552,5 +552,12 @@
   "Finished": "Dokončené",
   "Not finished": "Nedokončené",
   "Could not load the print history": "Historii tisku nelze načíst",
-  "No prints here yet": "Zatím tu nejsou žádné tisky"
+  "No prints here yet": "Zatím tu nejsou žádné tisky",
+  "You found an easter egg!": "Našel jsi velikonoční vajíčko!",
+  "Happy birthday, Benchy!": "Všechno nejlepší, Benchy!",
+  "One small step for a nozzle.": "Malý krok pro trysku.",
+  "Friday the 13th. Fingers crossed!": "Pátek třináctého. Držme palce!",
+  "Another Benchy for the fleet!": "Další Benchy do flotily!",
+  "Tap to print a layer": "Klepni a vytiskni vrstvu",
+  "Missed! Tap to try again": "Vedle! Klepni a zkus to znovu"
 }

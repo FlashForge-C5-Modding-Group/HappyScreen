@@ -1,0 +1,16 @@
+// Generated from happy_fonts_data.S.in by CMakeLists.txt: the font files
+// happy_fonts.cpp hands to FreeType, embedded in the library as they are.
+    .section .rodata
+    .balign 16
+    .global happy_font_text
+happy_font_text:
+    .incbin "@HAPPY_FONT_TEXT@"
+    .global happy_font_text_end
+happy_font_text_end:
+    .balign 16
+    .global happy_font_symbols
+happy_font_symbols:
+    .incbin "@HAPPY_FONT_SYMBOLS@"
+    .global happy_font_symbols_end
+happy_font_symbols_end:
+    .section .note.GNU-stack,"",%progbits

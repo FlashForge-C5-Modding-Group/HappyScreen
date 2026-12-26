@@ -1,4 +1,7 @@
 #include "setting_panel.h"
+#include "android_app.h"
+#include "easter_eggs.h"
+#include "party.h"
 #include "accent.h"
 #include "background.h"
 #include "print_panel.h"
@@ -51,12 +54,14 @@ static int display_sleep_index(int32_t seconds) {
   return -1;
 }
 
+#ifndef __ANDROID__
 static WifiPanelOptions embedded_wifi_options(lv_obj_t *parent) {
   WifiPanelOptions opts;
   opts.parent = parent;
   opts.flush = true;
   return opts;
 }
+#endif
 static int call_command(const std::string &cmd) {
     try {
         return sp::call(cmd);
@@ -197,7 +202,11 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   , calibration_cont(add_section("Calibration", Icons::FINE_TUNE_IMG))
   , display_cont(add_section("Display", Icons::GUI_IMG))
   , language_cont(add_section("Language", Icons::CLOCK_IMG))
+#ifdef __ANDROID__
+  , wifi_cont(add_section("Printers", LV_SYMBOL_WIFI))
+#else
   , wifi_cont(add_section("Network", LV_SYMBOL_WIFI))
+#endif
   , actions_cont(add_section("Tools", Icons::NAV_TOOLS))
 #ifndef COSMOS
   , updates_cont(add_section("Updates", LV_SYMBOL_DOWNLOAD))
@@ -215,7 +224,9 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
 #endif
   , switches(c, l, switches_cont)
   , calibration(c, l, calibration_cont)
+#ifndef __ANDROID__
   , wifi_panel(l, embedded_wifi_options(wifi_cont))
+#endif
 #ifndef COSMOS
   , updates(c, l, updates_cont)
 #endif
@@ -314,7 +325,9 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   // which printer this is a screen of, over the networks
   lv_obj_set_flex_flow(wifi_cont, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(wifi_cont, 0, 0);
+#ifndef __ANDROID__
   lv_obj_set_flex_grow(lv_obj_get_child(wifi_cont, 0), 1);
+#endif
   lv_obj_t *printer_row = create_row(wifi_cont);
   lv_obj_move_to_index(printer_row, 0);
   lv_obj_set_size(printer_row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -324,7 +337,12 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   const std::string shown = PrintersPage::text(conf->printer(conf->printer_in_use()));
   add_button(add_setting(printer_row, "Printer", shown == "127.0.0.1" || shown == "localhost" ? "This printer" : shown.c_str()),
              "Change", [](lv_event_t *e) {
+#ifdef __ANDROID__
+    LV_UNUSED(e);
+    AndroidApp::show_printers();
+#else
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->printers.open();
+#endif
   });
   add_button(add_setting(prints_cont, "Print history", "Every print, how it went, and printing it again"), "Open",
              [](lv_event_t *e) {
@@ -584,6 +602,10 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_obj_t *test_row = add_setting(display_cont, "Test the screensaver");
   add_button(test_row, "Test", [](lv_event_t *) { Screensaver::testing = true; });
   screensaver_rows = {style_row, test_row, lv_obj_get_parent(saver_stays), lv_obj_get_parent(saver_print)};
+#ifdef __ANDROID__  // the phone turns its screen off
+  lv_obj_add_flag(sleep_row, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(lv_obj_get_child(display_cont, lv_obj_get_index(style_row) - 1), LV_OBJ_FLAG_HIDDEN);
+#endif
   refresh_sleep_timeout_warning();
 
 #ifndef COSMOS
@@ -768,7 +790,9 @@ void SettingPanel::set_printer_name(const std::string &name) {
 
 void SettingPanel::refresh_section() {
   if (sections[selected].page == wifi_cont) {
+#ifndef __ANDROID__
     wifi_panel.foreground();
+#endif
   }
   if (sections[selected].page == about_cont) {
     refresh_about();
@@ -846,15 +870,9 @@ void SettingPanel::create_about() {
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->tap_banner();
   }, LV_EVENT_CLICKED, this);
   lv_obj_add_event_cb(hero, [](lv_event_t *e) {
-    auto *self = static_cast<SettingPanel *>(lv_event_get_user_data(e));
-    if (PrintPanel::printer_busy()) {
-      return;  // work first
-    }
-    if (!self->snake) {
-      self->snake = std::make_unique<SnakeGame>();
-    }
-    self->snake->open();
-  }, LV_EVENT_LONG_PRESSED, this);
+    LV_UNUSED(e);
+    EasterEggs::play_snake();
+  }, LV_EVENT_LONG_PRESSED, nullptr);
   lv_obj_set_style_text_font(name, scale_font(18), 0);
   lv_obj_align(name, LV_ALIGN_TOP_LEFT, 0, 0);
   auto *version = lv_label_create(hero);
@@ -888,8 +906,21 @@ void SettingPanel::create_about() {
     return value;
   };
   about_jobs = total("Prints");
+  lv_obj_add_event_cb(lv_obj_get_parent(about_jobs), [](lv_event_t *e) {
+    LV_UNUSED(e);
+    EasterEggs::play_stack();
+  }, LV_EVENT_LONG_PRESSED, nullptr);
   about_time = total("Print time");
   about_filament = total("Filament used");
+  lv_obj_add_event_cb(lv_obj_get_parent(about_time), [](lv_event_t *e) {
+    LV_UNUSED(e);
+    EasterEggs::party(Party::eyes);
+  }, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_add_event_cb(lv_obj_get_parent(about_filament), [](lv_event_t *e) {
+    LV_UNUSED(e);
+    lv_indev_wait_release(lv_indev_get_act());  // or this finger would wipe it
+    EasterEggs::party(Party::spaghetti);
+  }, LV_EVENT_LONG_PRESSED, nullptr);
 
   auto *list = lv_obj_create(about_cont);
   lv_obj_add_style(list, &styles().row_card, 0);
@@ -1198,6 +1229,9 @@ void SettingPanel::handle_callback(lv_event_t *event) {
     } else if (btn == restart_firmware_btn.get_container()) {
       ws.send_jsonrpc("printer.firmware_restart");
     } else if (btn == guppy_restart_btn.get_container()) {
+#ifdef __ANDROID__
+      restart_here();
+#endif
       Config *conf = Config::get_instance();
       auto restart_command = conf->get<std::string>("/commands/gui_restart_cmd");
       auto ret = call_command(restart_command);

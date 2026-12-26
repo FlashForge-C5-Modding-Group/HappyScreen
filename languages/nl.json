@@ -552,5 +552,12 @@
   "Finished": "Voltooid",
   "Not finished": "Niet voltooid",
   "Could not load the print history": "Kon de printgeschiedenis niet laden",
-  "No prints here yet": "Hier zijn nog geen prints"
+  "No prints here yet": "Hier zijn nog geen prints",
+  "You found an easter egg!": "Je hebt een paasei gevonden!",
+  "Happy birthday, Benchy!": "Gefeliciteerd, Benchy!",
+  "One small step for a nozzle.": "Een kleine stap voor een nozzle.",
+  "Friday the 13th. Fingers crossed!": "Vrijdag de 13e. Duimen maar!",
+  "Another Benchy for the fleet!": "Weer een Benchy voor de vloot!",
+  "Tap to print a layer": "Tik om een laag te printen",
+  "Missed! Tap to try again": "Mis! Tik om opnieuw te proberen"
 }

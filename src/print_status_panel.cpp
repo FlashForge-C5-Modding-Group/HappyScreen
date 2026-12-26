@@ -1,4 +1,5 @@
 #include "print_status_panel.h"
+#include "party.h"
 #include "preview.h"
 #include "background.h"
 #include "config.h"
@@ -570,6 +571,14 @@ void PrintStatusPanel::consume(json &j) {
     }
     print_state_ = print_status;
     show_print_state(print_status);
+    if (just_finished) {
+      std::string name = filename;
+      std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+      if (name.find("benchy") != std::string::npos) {
+        Party::benchy();
+        set_label_if_changed(lv_obj_get_child(back_btn.get_container(), 1), I18n::tr("Another Benchy for the fleet!"));
+      }
+    }
 
     if (print_status == "printing" || print_status == "paused") {
       mini_print_status.show();

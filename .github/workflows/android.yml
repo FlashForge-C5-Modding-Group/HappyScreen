@@ -1,0 +1,94 @@
+name: android app
+
+# An APK of every push, and happyscreen.apk on every release. Pull requests from
+# forks have no access to the signing key: theirs is signed with a debug key.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to build and attach the APK to
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.release.tag_name || inputs.tag || github.sha }}
+        submodules: recursive
+        fetch-depth: 0  # the APK's version code is the number of commits
+
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: gradle-
+
+    - name: test
+      run: bash android/tools/test-printer-config.sh
+
+    - name: signing key
+      env:
+        ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      run: |
+        if [ -n "$ANDROID_KEYSTORE" ]; then
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+        elif [ -n "$TAG" ]; then
+          echo "::error::A release needs the ANDROID_KEYSTORE secrets"
+          exit 1
+        fi
+
+    - name: build
+      env:
+        KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        REF: ${{ github.head_ref || github.ref_name }}
+      run: |
+        if [ -n "$TAG" ]; then
+          export GUPPYSCREEN_VERSION="$TAG" GUPPYSCREEN_BRANCH=main
+        else
+          export GUPPYSCREEN_VERSION="$(git rev-parse HEAD)" GUPPYSCREEN_BRANCH="$REF"
+        fi
+        cd android
+        ./gradlew --no-daemon assembleRelease
+        cp app/build/outputs/apk/release/app-release.apk ../happyscreen.apk
+
+    - name: remove the signing key
+      if: always()
+      run: rm -f "$RUNNER_TEMP/release.jks"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: happyscreen-android
+        path: happyscreen.apk
+        if-no-files-found: error
+
+    - name: attach to the release
+      if: env.TAG != ''
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh release upload "$TAG" happyscreen.apk --clobber

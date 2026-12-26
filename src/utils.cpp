@@ -182,7 +182,29 @@ namespace KUtils {
     return clock_text(local_end, hours_24) + (days > 0 ? fmt::format(" +{}d", days) : "");
   }
 
-  const char *holiday_greeting(int month, int day) {
+  // days since 1970 of a date
+  static int64_t day_number(int year, int month, int day) {
+    std::tm date{};
+    date.tm_year = year - 1900;
+    date.tm_mon = month - 1;
+    date.tm_mday = day;
+    return timegm(&date) / 86400;
+  }
+
+  bool is_easter(int year, int month, int day) {
+    // the Gregorian Easter, as Meeus, Jones and Butcher have it
+    const int a = year % 19, b = year / 100, c = year % 100;
+    const int d = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30;
+    const int e = (32 + 2 * (b % 4) + 2 * (c / 4) - d - c % 4) % 7;
+    const int n = d + e - 7 * ((a + 11 * d + 22 * e) / 451) + 114;
+    const int64_t since = day_number(year, month, day) - day_number(year, n / 31, n % 31 + 1);
+    return since == 0 || since == 1;
+  }
+
+  const char *holiday_greeting(int year, int month, int day) {
+    if (is_easter(year, month, day)) {
+      return "You found an easter egg!";
+    }
     if (month == 12 && day >= 24 && day <= 26) {
       return "Merry Christmas!";
     }
@@ -194,11 +216,15 @@ namespace KUtils {
       int day;
       const char *text;
     } DAYS[] = {{2, 14, "Happy Valentine's Day!"}, {3, 14, "Happy Pi Day!"}, {4, 1, "Out of filament. Just kidding!"},
+                {4, 9, "Happy birthday, Benchy!"}, {7, 20, "One small step for a nozzle."},
                 {5, 4, "May the 4th be with you!"}, {10, 31, "Happy Halloween!"}};
     for (const auto &special : DAYS) {
       if (month == special.month && day == special.day) {
         return special.text;
       }
+    }
+    if (day == 13 && (day_number(year, month, day) + 4) % 7 == 5) {  // the first of 1970 was a Thursday
+      return "Friday the 13th. Fingers crossed!";
     }
     return nullptr;
   }

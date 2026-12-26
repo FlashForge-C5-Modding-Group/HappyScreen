@@ -1,6 +1,9 @@
 #include "preview.h"
 #include "extruder_panel.h"
+#include "easter_eggs.h"
+#include "party.h"
 #include "snake_game.h"
+#include "stack_game.h"
 #include "updates_page.h"
 #include "dryer_panel.h"
 #include "sensor_container.h"
@@ -728,13 +731,59 @@ static void test_snake() {
   snake.close();
 }
 
+static void test_stack() {
+  StackGame stack;
+  stack.open();
+  stack.drop();  // at the edge, half way off the first layer or more
+  for (int i = 0; i < 5000 && !stack.over(); i++) {
+    stack.step();
+    if (i % 7 == 0) {
+      stack.drop();
+    }
+    lv_refr_now(nullptr);
+  }
+  assert(stack.over());
+  stack.drop();  // again
+  assert(!stack.over() && stack.score() == 0);
+  stack.close();
+}
+
+static void test_easter_eggs() {
+  assert(EasterEggs::answer("Hello  there!") == "General Kenobi!");
+  assert(EasterEggs::answer("I LOVE YOU ") == "I know.");
+  assert(!EasterEggs::answer("tell me a joke").empty());
+  for (void (*show)() : {Party::confetti, Party::benchy, Party::spaghetti, Party::eyes}) {
+    show();
+    assert(Party::showing());
+    int steps = 0;
+    for (; Party::showing() && steps < 2000; steps++) {
+      Party::step();
+      lv_refr_now(nullptr);
+    }
+    assert(!Party::showing() && steps > 60);  // it ends by itself
+  }
+  Party::benchy();
+  Party::eyes();  // in the middle of another
+  Party::stop();
+  assert(!Party::showing());
+  for (const char *gcode : {"", "G28", "HELLO", "M117 hello", "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=42"}) {
+    assert(EasterEggs::answer(gcode).empty());
+  }
+}
+
 static void test_background() {
-  assert(std::string(KUtils::holiday_greeting(12, 24)) == "Merry Christmas!");
-  assert(std::string(KUtils::holiday_greeting(1, 1)) == "Happy New Year!");
-  assert(KUtils::holiday_greeting(12, 27) == nullptr && KUtils::holiday_greeting(1, 31) == nullptr);
-  assert(std::string(KUtils::holiday_greeting(5, 4)) == "May the 4th be with you!");
+  assert(std::string(KUtils::holiday_greeting(2026, 12, 24)) == "Merry Christmas!");
+  assert(std::string(KUtils::holiday_greeting(2026, 1, 1)) == "Happy New Year!");
+  assert(KUtils::holiday_greeting(2026, 12, 27) == nullptr && KUtils::holiday_greeting(2026, 1, 31) == nullptr);
+  assert(std::string(KUtils::holiday_greeting(2026, 5, 4)) == "May the 4th be with you!");
+  assert(std::string(KUtils::holiday_greeting(2026, 11, 13)) == "Friday the 13th. Fingers crossed!");
+  assert(KUtils::holiday_greeting(2026, 12, 13) == nullptr);
+  for (const auto &[year, month, day] : {std::tuple{2024, 3, 31}, {2025, 4, 20}, {2026, 4, 5}, {2027, 3, 28}, {2038, 4, 25}}) {
+    assert(KUtils::is_easter(year, month, day) && !KUtils::is_easter(year, month, day - 1));
+  }
+  assert(KUtils::is_easter(2024, 4, 1) && !KUtils::is_easter(2024, 4, 2));
   assert(!Background::moving());  // off unless one is chosen
-  Background::set_date(12, 24);  // a day the first one moves on
+  Background::set_date(2026, 12, 24);  // a day the first one moves on
   for (size_t i = 0; i < std::size(Background::STYLES); i++) {
     Background::set_style(Background::STYLES[i].name);
     if (!Background::enabled()) {
@@ -763,13 +812,14 @@ static void test_background() {
   // left to itself it goes by the day, and is nothing while that is not known
   Background::set_style("auto");
   const auto on = [](int month, int day) {
-    Background::set_date(month, day);
+    Background::set_date(2026, month, day);
     return std::string(Background::shown());
   };
   assert(on(0, 0) == "none" && !Background::moving());
   assert(on(10, 30) == "none" && on(11, 1) == "snow" && on(12, 24) == "snow" && on(2, 29) == "snow");
   assert(on(3, 1) == "rain" && on(5, 31) == "rain" && on(6, 1) == "none");
   assert(on(11, 1) == "snow" && Background::moving());
+  assert(on(4, 5) == "eggs" && on(4, 7) == "rain");
   assert(on(2, 14) == "hearts" && on(10, 31) == "pumpkins");
   assert(on(12, 31) == "fireworks" && on(1, 1) == "fireworks" && on(1, 2) == "snow");
   Background::set_style("rain");
@@ -3270,6 +3320,8 @@ int main(int argc, char **argv) {
   test_heater_pad();
   test_japanese_font();
   test_snake();
+  test_stack();
+  test_easter_eggs();
   test_sleep_animations();
   KWebSocketClient ws(nullptr);
   std::mutex lock;

@@ -17,9 +17,9 @@ struct Style {
   int count;
   int step_ms;
 };
-// The first goes by the season and the day, as set_date() has it. The last is a
-// secret, for whoever finds it.
-extern const Style STYLES[10];
+// The first goes by the season and the day, as set_date() has it. The last two
+// are not offered: a secret, for whoever finds it, and one that has its day.
+extern const Style STYLES[11];
 constexpr int OFFERED = 9;
 
 // one of their names; any other is none
@@ -27,7 +27,7 @@ void set_style(const std::string &name);
 int style();     // the index of the one that was set
 bool enabled();  // it is not none
 // today, or zeros while the clock is not right
-void set_date(int month, int day);
+void set_date(int year, int month, int day);
 const char *shown();  // the name of the one drawn, never that of the first
 void set_printing(bool printing);
 void set_pause_in_print(bool pause);

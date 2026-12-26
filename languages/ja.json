@@ -552,5 +552,12 @@
   "Finished": "完了",
   "Not finished": "未完了",
   "Could not load the print history": "印刷履歴を読み込めませんでした",
-  "No prints here yet": "まだ印刷がありません"
+  "No prints here yet": "まだ印刷がありません",
+  "You found an easter egg!": "イースターエッグを見つけた！",
+  "Happy birthday, Benchy!": "Benchy、おめでとう！",
+  "One small step for a nozzle.": "ノズルの小さな一歩。",
+  "Friday the 13th. Fingers crossed!": "13日の金曜日。うまくいけ！",
+  "Another Benchy for the fleet!": "Benchyがまた1つ完成！",
+  "Tap to print a layer": "タップで1層プリント",
+  "Missed! Tap to try again": "はずれ！タップでもう一度"
 }

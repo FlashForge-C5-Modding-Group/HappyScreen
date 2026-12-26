@@ -1,0 +1,54 @@
+# HappyScreen for Android
+
+HappyScreen on a phone or tablet, upright or sideways, talking to your printer's
+Moonraker over the network. It is the same code as on the printer: only
+`src/main.cpp` is replaced, by `app/src/main/cpp/happy_android.cpp`.
+
+## Using it
+
+Download `happyscreen.apk` from the
+[latest release](https://github.com/FlashForge-C5-Modding-Group/HappyScreen/releases/latest)
+and open it on your phone.
+
+* The first start searches the network. Tap your printer and **Connect**, or type
+  its address (`host`, `host:port` or a pasted link). Every printer you connect
+  to is remembered; long-press one to forget it.
+* **Back**, or **Settings, Printers**, opens the list again.
+* **If the printer has a `happyscreen.cfg`** in its config folder, the app looks and
+  works as its screen does. What you change in the app stays in the app: it
+  never writes to the printer's file. It reads the file again every time you connect.
+* **If it has none**, a short setup asks what it needs to know, once.
+* The phone looks after the brightness, the screen timeout and the Wi-Fi, so those
+  settings are not in the app.
+* **Check for updates** in the list of printers opens the newest release. Your
+  printers and settings are kept.
+* It can also be a tablet's home screen, for one that belongs to a printer.
+
+## Building
+
+With JDK 17 and the Android SDK (`ANDROID_HOME`):
+
+```
+cd android
+./gradlew assembleRelease                        # every kind of phone
+./gradlew assembleRelease -PhappyAbis=arm64-v8a  # one kind, faster
+```
+
+It is signed with `KEYSTORE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` from
+the environment, or with a debug key without them.
+
+GitHub builds an APK of every push (under **Actions**) and attaches
+`happyscreen.apk` to every release, both signed with the key in the repository's
+secrets: `ANDROID_KEYSTORE` (base64), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Keep a copy of that key. An update
+signed with another one is refused by every phone that has the app.
+
+## Good to know
+
+* Icons are drawn from `assets/material_svg` and text from Montserrat at the size the
+  screen needs, so both are sharp on any screen. Letters neither has, such as
+  Japanese, come from the phone's own fonts.
+* `bash android/tools/test-printer-config.sh` tests how the app reads a printer's
+  config. `python3 tools/fake_moonraker.py --host 0.0.0.0` is a printer to try it with.
+* `adb logcat -s happyscreen` shows the log, `android/tools/measure.sh` the memory and
+  processor use.

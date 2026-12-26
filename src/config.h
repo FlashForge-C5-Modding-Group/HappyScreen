@@ -52,6 +52,9 @@ public:
     }
 
     void set_override_path(const std::string& ini_path) { override_path_ = ini_path; }
+    // Only while this runs, never written to a file.
+    void set_session(const std::string& section, const std::string& key, const json& value) { j_[section][key] = value; }
+    void drop_section(const std::string& section) { j_.erase(section); }
     bool has_override_path() const { return !override_path_.empty(); }
 
     bool set_prompt_emergency_stop(bool enabled) {
@@ -192,7 +195,7 @@ private:
         "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar",
         "/ui/macros", "/ui/calibrations", "/ui/tile_colours", "/ui/first_setup", "/ui/clock_utc_offset_min", "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete",
         "/ui/light_off_sec", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays",
-        "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/gradients", "/ui/snake_best",
+        "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/gradients", "/ui/snake_best", "/ui/stack_best",
         "/ui/recent_filaments", "/ui/cleared_print", "/ui/files_by_name", "/ui/preheat_presets",
         "/theme/mode", "/moonraker/host_2", "/moonraker/port_2", "/moonraker/use", "/ui/move_area"};
 

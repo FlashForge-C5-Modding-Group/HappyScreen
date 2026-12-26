@@ -51,7 +51,9 @@ namespace KUtils {
   // in Settings, or the one TZ has, with its summer time.
   int clock_offset();
   // for the home page on a few days of the year, nullptr on the rest
-  const char *holiday_greeting(int month, int day);
+  const char *holiday_greeting(int year, int month, int day);
+  // whether it is Easter Sunday or Monday
+  bool is_easter(int year, int month, int day);
   // the time of day in seconds since the epoch, already moved to its zone
   std::string clock_text(int64_t local, bool hours_24);
   // the same for something that ends later: "9:05 +1d" when that is tomorrow

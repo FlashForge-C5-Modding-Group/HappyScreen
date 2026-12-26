@@ -3,14 +3,15 @@
 
 #include "button_container.h"
 #include "preheat_popout.h"
+#ifndef __ANDROID__
 #include "wifi_panel.h"
+#endif
 #include "websocket_client.h"
 #include "i18n.h"
 #ifdef COSMOS
 #include "update_manager_client.h"
 #endif
 #include "colour_picker.h"
-#include "snake_game.h"
 #include "switches_page.h"
 #include "calibration_page.h"
 #include "updates_page.h"
@@ -89,7 +90,6 @@ class SettingPanel {
   // the background's warning and pause switch, only while there is one
   void show_background_options();
   void tap_banner();
-  std::unique_ptr<SnakeGame> snake;  // made when it is found
   lv_obj_t *background_selector = nullptr;
   lv_obj_t *background_warning = nullptr;
   lv_obj_t *banner_name = nullptr;
@@ -149,7 +149,9 @@ class SettingPanel {
 
   SwitchesPage switches;
   CalibrationPage calibration;
+#ifndef __ANDROID__  // the phone has its own
   WifiPanel wifi_panel;
+#endif
 #ifndef COSMOS
   UpdatesPage updates;
 #endif

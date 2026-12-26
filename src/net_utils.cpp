@@ -46,6 +46,9 @@ namespace KUtils {
   }
 
   std::string get_wifi_interface() {
+#ifdef __ANDROID__
+    return "";  // an app may not ask
+#endif
     const char *p = std::getenv("WPA_SUPPLICANT_SOCKET");
     std::string wpa_socket = p ? p : "/var/run/wpa_supplicant";
     if (fs::is_directory(fs::status(wpa_socket))) {

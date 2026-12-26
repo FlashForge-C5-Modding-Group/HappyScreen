@@ -552,5 +552,12 @@
   "Finished": "Завершённые",
   "Not finished": "Незавершённые",
   "Could not load the print history": "Не удалось загрузить историю печати",
-  "No prints here yet": "Здесь пока нет печатей"
+  "No prints here yet": "Здесь пока нет печатей",
+  "You found an easter egg!": "Вы нашли пасхалку!",
+  "Happy birthday, Benchy!": "С днём рождения, Benchy!",
+  "One small step for a nozzle.": "Маленький шаг для сопла.",
+  "Friday the 13th. Fingers crossed!": "Пятница 13-е. Держим кулачки!",
+  "Another Benchy for the fleet!": "Ещё один Benchy во флот!",
+  "Tap to print a layer": "Нажмите, чтобы напечатать слой",
+  "Missed! Tap to try again": "Мимо! Нажмите, чтобы повторить"
 }

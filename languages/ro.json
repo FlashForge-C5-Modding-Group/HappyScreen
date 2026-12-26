@@ -552,5 +552,12 @@
   "Finished": "Terminate",
   "Not finished": "Neterminate",
   "Could not load the print history": "Istoricul nu a putut fi încărcat",
-  "No prints here yet": "Încă nu sunt printări aici"
+  "No prints here yet": "Încă nu sunt printări aici",
+  "You found an easter egg!": "Ai găsit un ou de Paște!",
+  "Happy birthday, Benchy!": "La mulți ani, Benchy!",
+  "One small step for a nozzle.": "Un pas mic pentru o duză.",
+  "Friday the 13th. Fingers crossed!": "Vineri 13. Ține pumnii!",
+  "Another Benchy for the fleet!": "Încă un Benchy pentru flotă!",
+  "Tap to print a layer": "Atinge pentru a printa un strat",
+  "Missed! Tap to try again": "Ratat! Atinge pentru a reîncerca"
 }

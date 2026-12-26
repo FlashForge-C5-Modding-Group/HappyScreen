@@ -2,6 +2,9 @@
 #pragma once
 #define FMT_HEADER_ONLY
 #include <fmt/core.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <cctype>
@@ -34,6 +37,12 @@ inline void set_log_level(const std::string& s) {
   if (lower == "info")  { set_log_level(LogLevel::INFO);}
 }
 
+#ifdef __ANDROID__
+inline void log_line(LogLevel lvl, const std::string& msg){
+  __android_log_write(lvl == LogLevel::ERROR ? ANDROID_LOG_ERROR : lvl == LogLevel::INFO ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG,
+                      "happyscreen", msg.c_str());
+}
+#else
 inline void log_line(LogLevel lvl, const std::string& msg){
   using namespace std::chrono;
   const auto now = system_clock::to_time_t(system_clock::now());
@@ -51,6 +60,7 @@ inline void log_line(LogLevel lvl, const std::string& msg){
   out << msg << '\n';
   out.flush();
 }
+#endif
 
 template <typename... Args>
 inline void log_fmt(LogLevel lvl, fmt::format_string<Args...> fmt_str, Args&&... args) {

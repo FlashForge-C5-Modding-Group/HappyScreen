@@ -185,12 +185,14 @@ void SetupWizard::add_languages() {
 
 void SetupWizard::add_printer() {
   auto *conf = Config::get_instance();
-  auto *row = create_setting_row(body, "Address", PrintersPage::text(conf->printer(conf->printer_in_use())).c_str());
+  [[maybe_unused]] auto *row = create_setting_row(body, "Address", PrintersPage::text(conf->printer(conf->printer_in_use())).c_str());
+#ifndef __ANDROID__  // chosen in the app's list
   auto *change = create_text_btn(row, "Change", [](lv_event_t *e) {
     static_cast<SetupWizard *>(lv_event_get_user_data(e))->printers.edit(Config::get_instance()->printer_in_use());
   }, this);
   lv_obj_set_size(change, scale_w(90), scale_r(34));
   take_line(change);
+#endif
   state_label = lv_label_create(create_setting_row(body, "Connection", nullptr));
   lv_obj_set_width(state_label, LV_PCT(60));
   lv_obj_set_style_text_align(state_label, LV_TEXT_ALIGN_RIGHT, 0);

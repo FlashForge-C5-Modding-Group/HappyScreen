@@ -1,4 +1,6 @@
 #include "console_panel.h"
+#include "android_app.h"
+#include "easter_eggs.h"
 #include "console_colour.h"
 #include "config.h"
 #include "state.h"
@@ -17,6 +19,13 @@ using namespace Theme;
 #include <cctype>
 
 LV_FONT_DECLARE(dejavusans_mono_14);
+static const lv_font_t *mono_font() {
+#ifdef __ANDROID__
+  return AndroidApp::console_font();
+#else
+  return &dejavusans_mono_14;
+#endif
+}
 
 static constexpr size_t HISTORY = 5;  // as many as fit above each other
 
@@ -46,7 +55,7 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   // entry. The mono face is the one fixed-width font compiled in and has no
   // scaled sizes, so it is the one unscaled font in the UI, worn by the log only.
   lv_obj_add_style(output, &styles().panel, 0);
-  lv_obj_set_style_text_font(output, &dejavusans_mono_14, 0);
+  lv_obj_set_style_text_font(output, mono_font(), 0);
   lv_obj_set_size(output, LV_PCT(100), LV_PCT(100));
   lv_obj_set_style_border_width(output, 0, LV_STATE_FOCUSED | LV_PART_CURSOR);
   // a tap must not move the place the next line goes to
@@ -238,7 +247,7 @@ void ConsolePanel::append_output(const std::string &text) {
     return;
   }
   lv_obj_update_layout(output);
-  const int columns = lv_obj_get_content_width(output) / lv_font_get_glyph_width(&dejavusans_mono_14, 'M', 0);
+  const int columns = lv_obj_get_content_width(output) / lv_font_get_glyph_width(mono_font(), 'M', 0);
   add_line(wrap_console(colourize(text), std::max(20, columns)));
 }
 
@@ -317,6 +326,12 @@ void ConsolePanel::send(const std::string &gcode) {
   }
   update_history_btn();
   follow();
+  const std::string answer = EasterEggs::answer(line);
+  if (!answer.empty()) {
+    append_output("> " + line);
+    append_output(answer);
+    return;
+  }
   ws.gcode_script(line);
 }
 

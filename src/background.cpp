@@ -1,6 +1,7 @@
 #include "background.h"
 
 #include "theme.h"
+#include "utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,10 +9,10 @@
 
 namespace Background {
 
-enum { AUTO, NONE, BUBBLES, SNOW, STARS, RAIN, HEARTS, PUMPKINS, FIREWORKS, HAPPY };
+enum { AUTO, NONE, BUBBLES, SNOW, STARS, RAIN, HEARTS, PUMPKINS, FIREWORKS, HAPPY, EGGS };
 
 // Fewer than LVGL's 32 areas to redraw: one more and it draws the whole screen.
-const Style STYLES[10] = {
+const Style STYLES[11] = {
   {"auto", "Auto", 0, 0},
   {"none", "Off", 0, 0},
   {"bubbles", "Bubbles", 8, 120},
@@ -22,6 +23,7 @@ const Style STYLES[10] = {
   {"pumpkins", "Pumpkins", 6, 120},
   {"fireworks", "Fireworks", 5, 100},
   {"happy", "Happy", 7, 120},
+  {"eggs", "Eggs", 7, 120},
 };
 
 struct Particle {
@@ -34,6 +36,7 @@ struct Particle {
 static std::vector<Particle> particles;
 static int chosen = NONE;
 static int current = NONE;  // chosen, or what the day makes of AUTO
+static int year = 0;
 static int month = 0;
 static int day = 0;
 static bool printing = false;
@@ -44,7 +47,7 @@ static lv_timer_t *timer = nullptr;
 
 // drifting up, and burst by a finger
 static bool rises() {
-  return current == BUBBLES || current == HEARTS || current == PUMPKINS || current == HAPPY;
+  return current == BUBBLES || current == HEARTS || current == PUMPKINS || current == HAPPY || current == EGGS;
 }
 
 static float between(float low, float high) {
@@ -62,6 +65,7 @@ static Particle create(int index) {
     case HEARTS:
     case PUMPKINS:
     case HAPPY:
+    case EGGS:
       p.size = 7 + static_cast<int>(depth * 11);
       p.seconds = 58 - depth * 30;
       break;
@@ -108,6 +112,7 @@ static lv_opa_t strength(const Particle &p) {
     case BUBBLES:
       return LV_OPA_30;
     case PUMPKINS:
+    case EGGS:
       return LV_OPA_70;
     case STARS:
       // in steps, so that a star is only drawn again when it has changed
@@ -231,6 +236,7 @@ static void show() {
     // a few days of their own, snow in the winter and rain in the spring
     now = month == 2 && day == 14 ? HEARTS
           : month == 10 && day == 31 ? PUMPKINS
+          : month != 0 && KUtils::is_easter(year, month, day) ? EGGS
           : (month == 12 && day == 31) || (month == 1 && day == 1) ? FIREWORKS
           : month >= 11 || month == 1 || month == 2 ? SNOW
           : month >= 3 && month <= 5 ? RAIN : NONE;
@@ -276,7 +282,8 @@ void set_screensaver(const char *name) {
   show();
 }
 
-void set_date(int now_month, int now_day) {
+void set_date(int now_year, int now_month, int now_day) {
+  year = now_year;
   month = now_month;
   day = now_day;
   show();
@@ -392,6 +399,26 @@ static void draw_pumpkin(lv_draw_ctx_t *ctx, const lv_area_t &area, lv_draw_rect
   lv_draw_arc(ctx, &grin, &centre, r * 3 / 5, 25, 155);
 }
 
+// round below and narrower above, with a painted band
+static void draw_egg(lv_draw_ctx_t *ctx, const lv_area_t &area, const Particle &p, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
+  static constexpr uint32_t COLOURS[] = {0xF48FB1, 0x81D4FA, 0xFFF176, 0xA5D6A7, 0xCE93D8};
+  const float r = lv_area_get_width(&area) / 2.0f;
+  const float x = area.x1 + r, y = area.y1 + r;
+  dsc->bg_color = lv_color_mix(lv_color_hex(COLOURS[p.size % 5]), page, strength(p));
+  const lv_area_t below = around(std::lround(x), std::lround(y + 0.25f * r), std::lround(0.75f * r), std::lround(0.75f * r));
+  const lv_area_t above = around(std::lround(x), std::lround(y - 0.45f * r), std::lround(0.55f * r), std::lround(0.55f * r));
+  lv_draw_rect(ctx, dsc, &below);
+  lv_draw_rect(ctx, dsc, &above);
+  const lv_point_t sides[] = {point_at(x - 0.54f * r, y - 0.5f * r), point_at(x + 0.54f * r, y - 0.5f * r),
+                              point_at(x + 0.75f * r, y + 0.25f * r), point_at(x - 0.75f * r, y + 0.25f * r)};
+  lv_draw_polygon(ctx, dsc, sides, 4);
+  dsc->bg_color = lv_color_mix(lv_color_white(), dsc->bg_color, LV_OPA_60);
+  dsc->radius = 0;
+  const lv_area_t band = around(std::lround(x), std::lround(y + 0.1f * r), std::lround(0.7f * r), std::max(1, static_cast<int>(0.12f * r)));
+  lv_draw_rect(ctx, dsc, &band);
+  dsc->radius = LV_RADIUS_CIRCLE;
+}
+
 static void draw_rocket(lv_draw_ctx_t *ctx, const Particle &p, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
   static constexpr uint32_t COLOURS[] = {0xFFC107, 0xE91E63, 0x4CAF50, 0x29B6F6, 0xAB47BC};
   const lv_color_t colour = lv_color_hex(COLOURS[p.popped]);
@@ -464,6 +491,8 @@ static void draw(lv_event_t *e) {
         draw_heart(ctx, area, &dsc);
       } else if (current == PUMPKINS) {
         draw_pumpkin(ctx, area, &dsc, page);
+      } else if (current == EGGS) {
+        draw_egg(ctx, area, p, &dsc, page);
       } else {
         lv_draw_rect(ctx, &dsc, &area);
         if (current == HAPPY) {

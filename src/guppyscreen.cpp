@@ -3,6 +3,7 @@
 #include "i18n.h"
 #include "background.h"
 #include "app_name.h"
+#include "android_app.h"
 
 #include "config.h"
 #include "theme.h"
@@ -262,6 +263,11 @@ void GuppyScreen::loop() {
     }
 #endif
 
+#ifdef __ANDROID__
+    while (AndroidApp::hidden()) {
+      usleep(100 * 1000);
+    }
+#endif
     lv_lock.lock();
     // Network callbacks can add animations between loop iterations.
     pause_animations(is_sleeping.load());
@@ -393,6 +399,8 @@ void GuppyScreen::loop() {
     // ends the wait at once, and a new reading can wait that long to be shown.
 #ifdef GUPPY_SDL
     const uint32_t awake_wait = 10;
+#elif defined(__ANDROID__)
+    const uint32_t awake_wait = AndroidApp::frame_ms();
 #else
     const uint32_t awake_wait = LV_DISP_DEF_REFR_PERIOD;
 #endif
@@ -566,6 +574,8 @@ void GuppyScreen::new_theme_apply_cb(lv_theme_t *th, lv_obj_t *obj) {
   }
   if (lv_obj_check_type(obj, &lv_dropdownlist_class)) {
     lv_obj_add_style(obj, &s.input, LV_PART_MAIN);
+    // to the edge of the screen, not the theme's 180 pixels: one line on a phone
+    lv_obj_set_style_max_height(obj, LV_COORD_MAX, LV_PART_MAIN);
     lv_obj_add_style(obj, &s.option, LV_PART_SELECTED);
     lv_obj_add_style(obj, &s.key_checked, LV_PART_SELECTED | LV_STATE_CHECKED);
     lv_obj_add_style(obj, &s.key_pressed, LV_PART_SELECTED | LV_STATE_PRESSED);

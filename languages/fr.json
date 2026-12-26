@@ -552,5 +552,12 @@
   "Finished": "Terminées",
   "Not finished": "Non terminées",
   "Could not load the print history": "Impossible de charger l'historique",
-  "No prints here yet": "Aucune impression ici"
+  "No prints here yet": "Aucune impression ici",
+  "You found an easter egg!": "Tu as trouvé un œuf de Pâques !",
+  "Happy birthday, Benchy!": "Joyeux anniversaire, Benchy !",
+  "One small step for a nozzle.": "Un petit pas pour une buse.",
+  "Friday the 13th. Fingers crossed!": "Vendredi 13. Croisons les doigts !",
+  "Another Benchy for the fleet!": "Un Benchy de plus pour la flotte !",
+  "Tap to print a layer": "Touchez pour imprimer une couche",
+  "Missed! Tap to try again": "Raté ! Touchez pour réessayer"
 }

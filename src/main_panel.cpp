@@ -1,4 +1,6 @@
 #include "main_panel.h"
+#include "easter_eggs.h"
+#include "party.h"
 #include "preview.h"
 #include "background.h"
 #include "config.h"
@@ -29,7 +31,6 @@ static void show_if(lv_obj_t *obj, bool visible) {
   }
 }
 
-static constexpr int FULL_TAB_BAR_W = 80;
 static constexpr int COMPACT_TAB_BAR_W = 50;
 
 // How much of the screen the navigation takes: the width of the strip at the
@@ -37,7 +38,7 @@ static constexpr int COMPACT_TAB_BAR_W = 50;
 // buttons on the normal screen; the compact strip is a little wider than its
 // rows so six touch targets still fit in 272px of height.
 static int nav_px() {
-  return std::clamp(scale_w(50), COMPACT_TAB_BAR_W, FULL_TAB_BAR_W);
+  return std::max(COMPACT_TAB_BAR_W, std::min(scale_w(50), scale_r(48)));
 }
 
 // Stop uses the shared action icon sizing, so the drawn tab icons share its cap.
@@ -472,7 +473,7 @@ Screensaver::Info MainPanel::screensaver_info() {
 void MainPanel::update_clock() {
   std::tm date{};
   const bool known = local_date(&date);
-  Background::set_date(known ? date.tm_mon + 1 : 0, known ? date.tm_mday : 0);
+  Background::set_date(known ? date.tm_year + 1900 : 0, known ? date.tm_mon + 1 : 0, known ? date.tm_mday : 0);
   if (clock_timer != nullptr && !home_active()) {
     return;  // Home brings it up to date
   }
@@ -1223,7 +1224,7 @@ bool MainPanel::local_date(std::tm *date) {
 void MainPanel::new_greeting() {
   std::tm date{};
   const bool known = local_date(&date);
-  const char *holiday = known ? KUtils::holiday_greeting(date.tm_mon + 1, date.tm_mday) : nullptr;
+  const char *holiday = known ? KUtils::holiday_greeting(date.tm_year + 1900, date.tm_mon + 1, date.tm_mday) : nullptr;
   if (holiday != nullptr) {
     lv_label_set_text(greeting, holiday);
   } else if (known && date.tm_hour < 5 &&
@@ -1238,11 +1239,32 @@ void MainPanel::new_greeting() {
 void MainPanel::poke_greeting() {
   greeting_pokes = lv_tick_elaps(greeting_poked) < 1000 ? greeting_pokes + 1 : 1;
   greeting_poked = lv_tick_get();
+  std::tm date{};
   if (greeting_pokes % 10 == 0) {
     lv_label_set_text(greeting, "Hey, that tickles!");
+    giggle();
+  } else if (greeting_pokes == 3 && local_date(&date) &&
+             KUtils::holiday_greeting(date.tm_year + 1900, date.tm_mon + 1, date.tm_mday) != nullptr) {
+    EasterEggs::party(Party::confetti);
+    new_greeting();
   } else {
     next_greeting();
   }
+}
+
+// The whole page shakes, less and less.
+void MainPanel::giggle() {
+  lv_anim_t shake;
+  lv_anim_init(&shake);
+  lv_anim_set_var(&shake, home.get_container());
+  lv_anim_set_values(&shake, 0, 1000);
+  lv_anim_set_time(&shake, 1000);
+  lv_anim_set_exec_cb(&shake, [](void *obj, int32_t v) {
+    const float left = (1000 - v) / 1000.0f;
+    lv_obj_set_style_translate_x(static_cast<lv_obj_t *>(obj),
+                                 static_cast<lv_coord_t>(scale_r(8) * left * std::sin(v * 0.05f)), 0);
+  });
+  lv_anim_start(&shake);
 }
 
 void MainPanel::next_greeting() {
@@ -1378,7 +1400,13 @@ void MainPanel::create_home_widgets() {
   lv_obj_add_style(greeting_hint, &styles().dim_label, 0);
   lv_obj_align(greeting_hint, LV_ALIGN_TOP_LEFT, 0, scale_r(26));
   if (tall()) {
-    lv_obj_add_flag(greeting_hint, LV_OBJ_FLAG_HIDDEN);  // the card is lower there
+    // the card is lower there, on some screens too low for it
+    lv_obj_set_width(greeting_hint, LV_PCT(100));  // under the button at the right
+    lv_obj_add_event_cb(ready, [](lv_event_t *e) {
+      auto *hint = static_cast<lv_obj_t *>(lv_event_get_user_data(e));
+      const int room = lv_obj_get_content_height(lv_event_get_target(e)) - touch_h();
+      show_if(hint, room >= scale_r(26) + lv_font_get_line_height(scale_font(14)));
+    }, LV_EVENT_SIZE_CHANGED, greeting_hint);
   }
   auto *buttons = create_row(ready);
   lv_obj_set_size(buttons, LV_PCT(100), touch_h());

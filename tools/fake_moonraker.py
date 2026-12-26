@@ -87,6 +87,9 @@ async def http_reply(path):
         return None
     url = urllib.parse.urlparse(path)
     parts = urllib.parse.unquote(url.path).strip("/").split("/", 3)
+    if parts == ["server", "info"]:  # what the Android app looks for
+        return 200, [("Content-Type", "application/json")], \
+            json.dumps({"result": {"klippy_state": S.KLIPPY["state"], "moonraker_version": "sim"}}).encode()
     if parts[:2] == ["server", "files"] and len(parts) == 4 and parts[2] in ("gcodes", "config"):
         root = os.path.abspath(files.root() if parts[2] == "gcodes"
                                else os.path.join(S.ARGS.session_dir, "config"))
