@@ -146,7 +146,7 @@ int main() {
   auto *label = find_label(lv_scr_act(), "Long prompt");
   assert(label);
   assert(lv_obj_get_parent(label) == box);
-  footer = lv_obj_get_parent(lv_obj_get_parent(find_label(box, " Abort")));
+  footer = lv_obj_get_parent(lv_obj_get_parent(find_label(box, "Abort")));
   lv_obj_update_layout(box);
   lv_obj_get_coords(footer, &footer_bounds);
   assert(footer_bounds.y2 < driver.ver_res);

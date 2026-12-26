@@ -36,6 +36,7 @@ const Known KNOWN[] = {
   {"VFA_MENU", "Motor ripple (VFA)", "Fewer fine vertical lines on walls", true, true},
   {"C5_PID_CALIBRATE", "Nozzle temperature", "Steadier heat, after a heater was changed", false, true},
   {"C5_COLD_PULL", "Cold pull", "Cleans a partly clogged nozzle", true, true},
+  {"C5_MAINTENANCE", "Maintenance", "Print hours since the last one, and what to do", true, true},
   // what Klipper itself has, for printers without the ones above
   {"QUAD_GANTRY_LEVEL", "Gantry level", "Levels the gantry with its motors", false, true, "quad_gantry_level", true},
   {"Z_TILT_ADJUST", "Z tilt", "Levels the bed with its motors", false, true, "z_tilt", true},
