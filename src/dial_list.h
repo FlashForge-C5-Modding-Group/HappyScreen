@@ -25,6 +25,8 @@ class DialList {
   void add(const std::string &key, const std::string &name, Control control = Control::Percent);
   void finish();  // after the last add
   void show(const std::string &key, int percent);
+  // a small line under the value, none when empty
+  void show_note(const std::string &key, const std::string &text);
   // told which one the dial is for, on every change of it
   std::function<void(const std::string &key)> chosen;
   const std::string &current() const { return selected; }
@@ -37,6 +39,7 @@ class DialList {
     std::string name;
     lv_obj_t *row;
     lv_obj_t *value;
+    lv_obj_t *note;
     int percent;
     Control control;
   };
@@ -53,6 +56,7 @@ class DialList {
   lv_obj_t *name_label;
   lv_obj_t *dial;
   lv_obj_t *value_label;
+  lv_obj_t *note_label;
   lv_obj_t *presets;
   std::map<std::string, Item> items;
   std::string selected;

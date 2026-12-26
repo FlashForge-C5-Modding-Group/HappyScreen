@@ -30,6 +30,8 @@ class FanPanel : public NotifyConsumer {
   static std::string fan_gcode(const std::string &key, double fraction);
   // a fan's speed in a status object, -1 when it says nothing about it
   static int read_percent(const json &fan);
+  // its percentage, and its rpm if it measures that
+  void show(const std::string &key, const json &fan);
 
   KWebSocketClient &ws;
   lv_obj_t *fanpanel_cont;

@@ -73,8 +73,7 @@ static constexpr const char *STARTING = "The printer is starting";
 static constexpr const char *STARTING_DETAIL = "Waiting for Klipper...";
 
 // What to subscribe to of an object, null for all of it. Klipper's clocks, the
-// machine's position, heater power and fan speeds in rpm are new with every
-// update, so of the objects that have those only what a panel reads is asked for.
+// machine's position and heater power are new with every update, so of the objects that have those only what a panel reads is asked for.
 static json fields_of(const std::string &object) {
   static const struct {
     const char *prefix;  // the whole name, unless it ends in a space
@@ -89,10 +88,10 @@ static json fields_of(const std::string &object) {
     {"heater_generic ", {"temperature", "target"}},
     {"temperature_sensor ", {"temperature"}},
     {"temperature_fan ", {"temperature", "target", "speed"}},
-    {"fan", {"speed"}},
-    {"fan_generic ", {"speed"}},
-    {"heater_fan ", {"speed"}},
-    {"controller_fan ", {"speed"}}};
+    {"fan", {"speed", "rpm"}},
+    {"fan_generic ", {"speed", "rpm"}},
+    {"heater_fan ", {"speed", "rpm"}},
+    {"controller_fan ", {"speed", "rpm"}}};
   for (const auto &known : READ) {
     const size_t length = std::strlen(known.prefix);
     if (known.prefix[length - 1] == ' ' ? object.compare(0, length, known.prefix) == 0 : object == known.prefix) {

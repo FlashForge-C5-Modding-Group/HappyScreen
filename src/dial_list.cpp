@@ -7,6 +7,24 @@
 
 using namespace Theme;
 
+static lv_obj_t *create_note(lv_obj_t *parent) {
+  auto *note = lv_label_create(parent);
+  lv_label_set_text(note, "");
+  lv_obj_set_style_text_font(note, scale_font(10), 0);
+  lv_obj_set_style_text_color(note, col(TEXT_DIM), 0);
+  lv_obj_add_flag(note, LV_OBJ_FLAG_HIDDEN);
+  return note;
+}
+
+static void set_note(lv_obj_t *note, const char *text) {
+  set_label_if_changed(note, text);
+  if (*text == '\0') {
+    lv_obj_add_flag(note, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_clear_flag(note, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
 DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
                    std::function<void(const std::string &, int)> set_percent)
   : set(std::move(set_percent))
@@ -16,6 +34,7 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   , name_label(lv_label_create(card))
   , dial(nullptr)
   , value_label(nullptr)
+  , note_label(nullptr)
   , presets(create_row(card))
 {
   // the list, over the two buttons for all of it
@@ -134,6 +153,7 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   fit_img(icon, scale_r(28), scale_r(28));
   value_label = lv_label_create(middle);
   lv_obj_set_style_text_font(value_label, figure_font(), 0);
+  note_label = create_note(middle);
   show_dial(0);
 }
 
@@ -175,9 +195,16 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
       lv_obj_set_style_text_font(name, font, 0);
     }
   }, LV_EVENT_SIZE_CHANGED, nullptr);
-  auto *value = lv_label_create(row);
+  auto *figures = create_row(row);
+  lv_obj_clear_flag(figures, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(figures, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(figures, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(figures, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_row(figures, 0, 0);
+  auto *value = lv_label_create(figures);
   lv_label_set_text(value, "");
   lv_obj_set_style_text_font(value, scale_font(14), 0);
+  auto *note = create_note(figures);
   lv_obj_add_event_cb(row, [](lv_event_t *e) {
     auto *self = static_cast<DialList *>(lv_event_get_user_data(e));
     for (const auto &item : self->items) {
@@ -192,7 +219,7 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
     lv_obj_add_style(row, &styles().tile_disabled, 0);
     lv_obj_set_style_text_color(row, col(TEXT_DIM), 0);
   }
-  items[key] = {name, row, value, -1, control};
+  items[key] = {name, row, value, note, -1, control};
 }
 
 void DialList::finish() {
@@ -233,6 +260,7 @@ void DialList::select(const std::string &key) {
     lv_obj_add_state(item.row, LV_STATE_CHECKED);
     set_label_if_changed(name_label, item.name.c_str());
     show_dial(item.percent);
+    set_note(note_label, lv_label_get_text(item.note));
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(presets); i++) {
       auto *button = lv_obj_get_child(presets, i);
       const auto percent = reinterpret_cast<intptr_t>(lv_obj_get_user_data(button));
@@ -280,6 +308,17 @@ void DialList::show(const std::string &key, int percent) {
   // not from under the finger that is turning it
   if (key == selected && !lv_obj_has_state(dial, LV_STATE_PRESSED)) {
     show_dial(percent);
+  }
+}
+
+void DialList::show_note(const std::string &key, const std::string &text) {
+  const auto it = items.find(key);
+  if (it == items.end()) {
+    return;
+  }
+  set_note(it->second.note, text.c_str());
+  if (key == selected) {
+    set_note(note_label, text.c_str());
   }
 }
 

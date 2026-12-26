@@ -46,6 +46,20 @@ int FanPanel::read_percent(const json &fan) {
   return -1;
 }
 
+void FanPanel::show(const std::string &key, const json &fan) {
+  const int percent = read_percent(fan);
+  if (percent >= 0) {
+    dials.show(key, percent);
+  }
+  if (fan.is_object()) {
+    const auto rpm = fan.find("rpm");
+    if (rpm != fan.end()) {
+      // the last digit is never still
+      dials.show_note(key, rpm->is_number() ? fmt::format("{} rpm", std::lround(rpm->get<double>() / 10) * 10) : "");
+    }
+  }
+}
+
 void FanPanel::consume(json &j) {
   std::lock_guard<std::mutex> lock(lv_lock);
   const auto params = j.find("params");
@@ -55,9 +69,8 @@ void FanPanel::consume(json &j) {
   const json &status = params->front();
   for (const auto &fan : fans) {
     const auto it = status.find(fan);
-    const int percent = it != status.end() ? read_percent(*it) : -1;
-    if (percent >= 0) {
-      dials.show(fan, percent);
+    if (it != status.end()) {
+      show(fan, *it);
     }
   }
 }
@@ -91,11 +104,7 @@ int FanPanel::speed() const {
 
 void FanPanel::foreground() {
   for (const auto &fan : fans) {
-    const int percent = read_percent(State::get_instance()->get_data(
-        json::json_pointer(fmt::format("/printer_state/{}", fan))));
-    if (percent >= 0) {
-      dials.show(fan, percent);
-    }
+    show(fan, State::get_instance()->get_data(json::json_pointer(fmt::format("/printer_state/{}", fan))));
   }
   open_page(fanpanel_cont);
 }

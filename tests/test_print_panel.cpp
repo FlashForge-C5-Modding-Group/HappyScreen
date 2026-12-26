@@ -2222,6 +2222,20 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   lv_event_send(button_of(fan_page, "50%"), LV_EVENT_CLICKED, nullptr);
   assert(take("printer.gcode.script").params["script"].get<std::string>().rfind("M106 S127", 0) == 0);
 
+  // A fan that measures its speed has it in the list and in the dial, the others nothing.
+  const auto measure = [&](double rpm) {
+    json state = {{"fan", {{"speed", 0.5}, {"rpm", rpm}}}, {"fan_generic aux", {{"speed", 0.5}}}};
+    State::get_instance()->set_data("printer_state", state, "");
+    select_page(tabs, control_index);
+    lv_event_send(button_of(control, "Fans"), LV_EVENT_CLICKED, nullptr);
+  };
+  assert(!find_label(fan_page, "5700 rpm"));
+  measure(5698.3);
+  assert(find_label(fan_page, "5700 rpm", true));
+  measure(0);
+  assert(find_label(fan_page, "0 rpm", true) && !find_label(fan_page, "5700 rpm"));
+  select_page(tabs, 0);
+
   // One that follows a heater shows its speed and cannot be picked, or set.
   assert(lv_obj_has_flag(button_of(fan_page, "Part cooling"), LV_OBJ_FLAG_CLICKABLE));
   assert(!lv_obj_has_flag(lv_obj_get_parent(find_label(fan_page, "Hotend")), LV_OBJ_FLAG_CLICKABLE));

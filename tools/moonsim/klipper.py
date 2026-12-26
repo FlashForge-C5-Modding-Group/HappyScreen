@@ -612,6 +612,11 @@ async def physics():
             for sec, speed in (("fan_generic pcb_fan", 0.4), ("fan_generic heat_ctl_fan", 0.5)):
                 STATE[sec]["speed"] = speed if hot or MOTION.steppers_on else 0.0
                 diff[sec] = STATE[sec]
+            # these measure their speed, a new figure every second
+            for sec in C5_FANS:
+                speed = STATE[sec]["speed"]
+                STATE[sec]["rpm"] = speed * 5700.0 + random.uniform(-15, 15) if speed else 0.0
+                diff[sec] = STATE[sec]
         for sec, c in CONFIG.items():
             if sec.startswith("heater_fan "):
                 on = any(STATE[h]["target"] > 0 or STATE[h]["temperature"] > c["heater_temp"] for h in c["heater"])
