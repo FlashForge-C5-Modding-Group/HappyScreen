@@ -9,6 +9,7 @@ There is also an [Android app](android/README.md): download `happyscreen.apk` fr
 - [GrumpyScreen](https://github.com/pellcorp/grumpyscreen)
 - [Guppyscreen](https://github.com/ballaswag/guppyscreen)
 - [OpenKE](https://github.com/coreflake1/guppyscreen)
+- [jiib](https://github.com/mrmees/jiib), for the drawing of the Benchy
 - [Material Design Icons](https://pictogrammers.com/library/mdi/)
 - [Material Design WebFont](https://github.com/Templarian/MaterialDesign-Webfont)
 - [Moonraker](https://github.com/Arksine/moonraker)  

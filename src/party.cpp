@@ -1,10 +1,12 @@
 #include "party.h"
 
+#include "benchy_shape.h"
 #include "lvgl/lvgl.h"
 #include "theme.h"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 using namespace Theme;
@@ -87,20 +89,132 @@ static void draw_confetti(lv_draw_ctx_t *ctx) {
   }
 }
 
-// ---- the boat: drawn on a grid of 100 across, its water line at 0
+// ---- the boat, painted once at the size it has here
 static constexpr int CROSSING = 8 * SECOND;
+static constexpr int LEFT = 362, TOP = 84, WIDTH = 890, HEIGHT = 710;  // of the drawing, and in it:
+static constexpr int WATER = 725, FUNNEL_X = 725, FUNNEL_Y = 84, PORTHOLE_X = 1163, PORTHOLE_Y = 498;
+static std::vector<lv_color32_t> paint;
+static lv_img_dsc_t boat;
 
-static float boat_px() { return scale_r(130) / 100.0f; }
+static float boat_px() { return scale_r(125) / static_cast<float>(WIDTH); }
+
+// A picture of paint: each pixel has 16 dots, and is as opaque as many are set.
+class Brush {
+ public:
+  Brush(int w, int h, float px) : w(w), h(h), px(px), dots(w * h) {}
+
+  void fill(const std::vector<BenchyShape::Point> &points) {
+    std::vector<float> cross;
+    for (int row = 0; row < 4 * h; row++) {
+      const float y = (row + 0.5f) / 4;
+      cross.clear();
+      for (size_t i = 0; i < points.size(); i++) {
+        const auto &a = points[i], &b = points[(i + 1) % points.size()];
+        const float ay = (a.y - TOP) * px, by = (b.y - TOP) * px;
+        if ((ay <= y) != (by <= y)) {
+          const float ax = (a.x - LEFT) * px, bx = (b.x - LEFT) * px;
+          cross.push_back(ax + (y - ay) / (by - ay) * (bx - ax));
+        }
+      }
+      std::sort(cross.begin(), cross.end());
+      for (size_t i = 0; i + 1 < cross.size(); i += 2) {
+        set(row, cross[i], cross[i + 1]);
+      }
+    }
+  }
+
+  // round at both ends
+  void line(BenchyShape::Point from, BenchyShape::Point to, float width) {
+    const float ax = (from.x - LEFT) * px, ay = (from.y - TOP) * px;
+    const float dx = (to.x - from.x) * px, dy = (to.y - from.y) * px;
+    const float r = width * px / 2, length = std::max(0.0001f, dx * dx + dy * dy);
+    const int first = std::max(0, static_cast<int>(4 * (std::min(ay, ay + dy) - r)));
+    const int last = std::min(4 * h - 1, static_cast<int>(4 * (std::max(ay, ay + dy) + r)));
+    const int left = std::max(0, static_cast<int>(4 * (std::min(ax, ax + dx) - r)));
+    const int right = std::min(4 * w - 1, static_cast<int>(4 * (std::max(ax, ax + dx) + r)));
+    for (int row = first; row <= last; row++) {
+      for (int col = left; col <= right; col++) {
+        const float x = (col + 0.5f) / 4 - ax, y = (row + 0.5f) / 4 - ay;
+        const float along = std::clamp((x * dx + y * dy) / length, 0.0f, 1.0f);
+        if (std::hypot(x - along * dx, y - along * dy) <= r) {
+          dot(row, col);
+        }
+      }
+    }
+  }
+
+  void apply(uint32_t colour) {
+    for (size_t i = 0; i < dots.size(); i++) {
+      if (dots[i] == 0) {
+        continue;
+      }
+      const int over = __builtin_popcount(dots[i]) * 255 / 16;
+      lv_color32_t &p = paint[i];
+      const int alpha = over + p.ch.alpha * (255 - over) / 255;
+      const auto mix = [&](int above, int below) {
+        return static_cast<uint8_t>((above * over + below * (alpha - over)) / alpha);
+      };
+      p.ch.red = mix(colour >> 16 & 0xFF, p.ch.red);
+      p.ch.green = mix(colour >> 8 & 0xFF, p.ch.green);
+      p.ch.blue = mix(colour & 0xFF, p.ch.blue);
+      p.ch.alpha = static_cast<uint8_t>(alpha);
+      dots[i] = 0;
+    }
+  }
+
+ private:
+  void dot(int row, int col) { dots[row / 4 * w + col / 4] |= 1 << (row % 4 * 4 + col % 4); }
+  void set(int row, float from, float to) {
+    const int last = std::min(4 * w - 1, static_cast<int>(std::floor(4 * to - 0.5f)));
+    for (int col = std::max(0, static_cast<int>(std::ceil(4 * from - 0.5f))); col <= last; col++) {
+      dot(row, col);
+    }
+  }
+
+  int w, h;
+  float px;
+  std::vector<uint16_t> dots;
+};
+
+static void paint_boat() {
+  const float px = boat_px();
+  const int w = static_cast<int>(WIDTH * px), h = static_cast<int>(HEIGHT * px);
+  paint.assign(w * h, lv_color32_t{});
+  Brush brush(w, h, px);
+  for (const auto &area : BenchyShape::areas()) {
+    brush.fill(area.points);
+    brush.apply(area.colour);
+  }
+  for (const auto &line : BenchyShape::lines()) {
+    for (size_t i = 1; i < line.size(); i++) {
+      brush.line(line[i - 1], line[i], 13);
+    }
+  }
+  brush.apply(0x8A3E12);
+  // the porthole at its bow
+  for (const auto &[width, colour] : {std::pair<float, uint32_t>{76, 0x8A3E12}, {58, 0xFFB074}, {38, 0x3A2418}}) {
+    brush.line({PORTHOLE_X, PORTHOLE_Y}, {PORTHOLE_X, PORTHOLE_Y}, width);
+    brush.apply(colour);
+  }
+  boat = {};
+  boat.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+  boat.header.w = w;
+  boat.header.h = h;
+  boat.data_size = paint.size() * sizeof(paint[0]);
+  boat.data = reinterpret_cast<const uint8_t *>(paint.data());
+}
+
+// its upper left corner
 static lv_point_t boat_at() {
-  const float width = 100 * boat_px();
-  return {static_cast<lv_coord_t>(-width + (screen_w() + width) * steps / CROSSING),
-          static_cast<lv_coord_t>(screen_h() - 14 * boat_px() + 3 * boat_px() * std::sin(steps * 0.12f))};
+  const float px = boat_px(), before = WIDTH * px * 1.4f;  // the smoke is behind it
+  return {static_cast<lv_coord_t>(-WIDTH * px + (screen_w() + before) * steps / CROSSING),
+          static_cast<lv_coord_t>(screen_h() - (WATER + 40 - TOP) * px + 20 * px * std::sin(steps * 0.12f))};
 }
 static lv_area_t boat_area() {
   const lv_point_t at = boat_at();
   const float px = boat_px();
-  return {static_cast<lv_coord_t>(at.x - 45 * px), static_cast<lv_coord_t>(at.y - 95 * px),
-          static_cast<lv_coord_t>(at.x + 105 * px), static_cast<lv_coord_t>(screen_h())};
+  return {static_cast<lv_coord_t>(at.x - 200 * px), static_cast<lv_coord_t>(at.y - 260 * px),
+          static_cast<lv_coord_t>(at.x + (WIDTH + 100) * px), static_cast<lv_coord_t>(screen_h())};
 }
 
 static bool step_benchy() {
@@ -113,46 +227,31 @@ static bool step_benchy() {
 static void draw_benchy(lv_draw_ctx_t *ctx) {
   const lv_point_t at = boat_at();
   const float px = boat_px();
-  const float tilt = 0.05f * std::cos(steps * 0.12f);
-  const auto point = [&](float x, float y) {
-    const float dx = x - 50;
-    return lv_point_t{static_cast<lv_coord_t>(at.x + (50 + dx - y * tilt) * px),
-                      static_cast<lv_coord_t>(at.y + (y + dx * tilt) * px)};
-  };
+  // smoke, larger and fainter the older it is
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
-  const auto shape = [&](std::initializer_list<lv_point_t> points, uint32_t colour) {
-    dsc.bg_color = lv_color_hex(colour);
-    lv_draw_polygon(ctx, &dsc, points.begin(), points.size());
-  };
-  // smoke, larger and fainter the older it is
-  lv_draw_rect_dsc_t smoke;
-  lv_draw_rect_dsc_init(&smoke);
-  smoke.radius = LV_RADIUS_CIRCLE;
-  smoke.bg_color = lv_color_hex(0xB8C0C8);
+  dsc.radius = LV_RADIUS_CIRCLE;
+  dsc.bg_color = lv_color_hex(0xB8C0C8);
   for (int i = 0; i < 4; i++) {
     const float age = std::fmod(steps / 36.0f + i / 4.0f, 1.0f);
-    const lv_point_t puff = point(33 - 45 * age, -62 - 22 * age);
-    smoke.bg_opa = static_cast<lv_opa_t>(150 * (1 - age));
-    const lv_area_t area = around(puff.x, puff.y, (3 + 6 * age) * px, (3 + 6 * age) * px);
-    lv_draw_rect(ctx, &smoke, &area);
+    const float r = (22 + 50 * age) * px;
+    dsc.bg_opa = static_cast<lv_opa_t>(150 * (1 - age));
+    const lv_area_t puff = around(at.x + (FUNNEL_X - LEFT - 380 * age) * px,
+                                  at.y + (FUNNEL_Y - TOP - 20 - 150 * age) * px, r, r);
+    lv_draw_rect(ctx, &dsc, &puff);
   }
-  shape({point(28, -58), point(38, -58), point(38, -44), point(28, -44)}, 0xD9661C);
-  shape({point(20, -46), point(68, -46), point(66, -40), point(22, -40)}, 0xF58A3C);
-  shape({point(24, -40), point(62, -40), point(64, -14), point(24, -14)}, 0xE8762B);
-  shape({point(41, -34), point(57, -34), point(58, -20), point(41, -20)}, 0x23303A);
-  shape({point(28, -34), point(36, -34), point(36, -20), point(28, -20)}, 0x23303A);
-  shape({point(2, -18), point(100, -30), point(84, 10), point(12, 10)}, 0xF58A3C);
-  shape({point(3, -16), point(100, -28), point(98, -23), point(4, -11)}, 0xFFB074);
+  lv_draw_img_dsc_t picture;
+  lv_draw_img_dsc_init(&picture);
+  const lv_area_t area = {at.x, at.y, static_cast<lv_coord_t>(at.x + boat.header.w - 1),
+                          static_cast<lv_coord_t>(at.y + boat.header.h - 1)};
+  lv_draw_img(ctx, &picture, &area, &boat);
   // the sea, over the keel
-  lv_draw_rect_dsc_t sea;
-  lv_draw_rect_dsc_init(&sea);
-  sea.radius = LV_RADIUS_CIRCLE;
-  sea.bg_color = lv_color_hex(0x2F8FD0);
+  dsc.bg_opa = LV_OPA_COVER;
+  dsc.bg_color = lv_color_hex(0x2F8FD0);
   for (int i = 0; i < 9; i++) {
-    const lv_area_t wave = around(at.x + (i * 18 - 22) * px, screen_h() + (2 + 2 * std::sin(steps * 0.2f + i)) * px, 12 * px,
-                                  12 * px);
-    lv_draw_rect(ctx, &sea, &wave);
+    const lv_area_t wave = around(at.x + (i * 125 - 60) * px, screen_h() + (15 + 14 * std::sin(steps * 0.2f + i)) * px,
+                                  85 * px, 85 * px);
+    lv_draw_rect(ctx, &dsc, &wave);
   }
 }
 
@@ -328,7 +427,10 @@ void confetti() {
   }
 }
 
-void benchy() { start(BENCHY); }
+void benchy() {
+  start(BENCHY);
+  paint_boat();
+}
 
 void spaghetti() {
   start(SPAGHETTI);
@@ -368,6 +470,10 @@ void stop() {
   pieces.clear();
   noodles.clear();
   headings.clear();
+  if (!paint.empty()) {
+    lv_img_cache_invalidate_src(&boat);
+    paint = {};
+  }
 }
 
 }  // namespace Party

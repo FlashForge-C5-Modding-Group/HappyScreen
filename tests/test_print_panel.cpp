@@ -1,6 +1,7 @@
 #include "preview.h"
 #include "extruder_panel.h"
 #include "easter_eggs.h"
+#include "mmu_panel.h"
 #include "party.h"
 #include "snake_game.h"
 #include "stack_game.h"
@@ -29,6 +30,7 @@ extern "C" {
 #include "lvgl/src/extra/libs/png/lodepng.h"
 }
 
+#include <cmath>
 #include <algorithm>
 #include <cassert>
 #include <iterator>
@@ -296,6 +298,18 @@ static void test_pages() {
   lv_obj_del(second);
 }
 
+static void test_vendors() {
+  const std::string before = "Generic, Anycubic, Bambu Lab, Creality, Elegoo, eSUN, FlashForge, Hatchbox, Inland, Jayo, "
+      "Kingroon, Overture, Polymaker, Prusament, Sovol, SUNLU, TINMORRY, Amolen, AzureFilm, ColorFabb, Eryone, "
+      "Extrudr, Fiberlogy, FormFutura, Geeetech, MatterHackers, Push Plastic, Siraya Tech, Spectrum, Ziro";
+  const auto has = [](const std::vector<std::string> &all) { return std::count(all.begin(), all.end(), "R3D"); };
+  assert(has(offered_vendors("")) == 1 && has(offered_vendors(before)) == 1);
+  std::string now = before;
+  now.insert(now.find("Siraya"), "R3D, ");
+  assert(offered_vendors(now) == offered_vendors(""));
+  assert(offered_vendors("eSUN, Mine") == (std::vector<std::string>{"eSUN", "Mine"}));  // somebody's own
+}
+
 static void test_dial_list() {
   auto *body = lv_obj_create(lv_scr_act());
   lv_obj_set_size(body, screen_width, screen_height);
@@ -315,6 +329,50 @@ static void test_dial_list() {
   assert(dials.current() == name(3));
   lv_event_send(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(body, 0), 1), 0), LV_EVENT_CLICKED, nullptr);  // All Off
   assert(sent == 6);
+  lv_obj_del(body);
+}
+
+static lv_indev_data_t pointer_input;
+static lv_indev_t *create_pointer() {
+  static lv_indev_drv_t driver; // LVGL retains the driver pointer
+  lv_indev_drv_init(&driver);
+  driver.type = LV_INDEV_TYPE_POINTER;
+  driver.read_cb = [](lv_indev_drv_t *, lv_indev_data_t *data) { *data = pointer_input; };
+  return lv_indev_drv_register(&driver);
+}
+
+static void pointer_event(lv_indev_t *pointer, int x, int y, lv_indev_state_t state) {
+  pointer_input.point = {static_cast<lv_coord_t>(x), static_cast<lv_coord_t>(y)};
+  pointer_input.state = state;
+  lv_indev_read_timer_cb(pointer->driver->read_timer);
+}
+
+// A phone reads the finger every 8 ms: the dial has to keep up in steps that small.
+static void test_dial_drag() {
+  auto *body = lv_obj_create(lv_scr_act());
+  lv_obj_set_size(body, screen_width, screen_height);
+  int sent = -1;
+  DialList dials(body, Icons::FAN, lv_color_white(), [&](const std::string &, int percent) { sent = percent; });
+  dials.add("fan", "fan", DialList::Control::Percent);
+  dials.finish();
+  lv_obj_update_layout(body);
+  auto *dial = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(body, screen_height > screen_width ? 0 : 1), 1), 0);
+  assert(lv_obj_check_type(dial, &lv_arc_class));
+  const int r = lv_obj_get_width(dial) / 2 - Theme::scale_r(8);
+  auto *pointer = create_pointer();
+  for (const int target : {73, 21}) {
+    const int from = lv_arc_get_value(dial);
+    for (int step = 0; step <= 25; step++) {  // a fifth of a second
+      const double angle = (135 + 2.7 * (from + (target - from) * step / 25.0)) * M_PI / 180;
+      pointer_event(pointer, dial->coords.x1 + lv_obj_get_width(dial) / 2 + static_cast<int>(r * std::cos(angle)),
+                    dial->coords.y1 + lv_obj_get_width(dial) / 2 + static_cast<int>(r * std::sin(angle)),
+                    LV_INDEV_STATE_PRESSED);
+      usleep(8000);
+    }
+    pointer_event(pointer, pointer_input.point.x, pointer_input.point.y, LV_INDEV_STATE_RELEASED);
+    assert(std::abs(sent - target) <= 1);
+  }
+  lv_indev_delete(pointer);
   lv_obj_del(body);
 }
 
@@ -1184,21 +1242,6 @@ static lv_obj_t *navigation() {
   }
   assert(false);
   return nullptr;
-}
-
-static lv_indev_data_t pointer_input;
-static lv_indev_t *create_pointer() {
-  static lv_indev_drv_t driver; // LVGL retains the driver pointer
-  lv_indev_drv_init(&driver);
-  driver.type = LV_INDEV_TYPE_POINTER;
-  driver.read_cb = [](lv_indev_drv_t *, lv_indev_data_t *data) { *data = pointer_input; };
-  return lv_indev_drv_register(&driver);
-}
-
-static void pointer_event(lv_indev_t *pointer, int x, int y, lv_indev_state_t state) {
-  pointer_input.point = {static_cast<lv_coord_t>(x), static_cast<lv_coord_t>(y)};
-  pointer_input.state = state;
-  lv_indev_read_timer_cb(pointer->driver->read_timer);
 }
 
 static void select_page(lv_obj_t *tabs, uint16_t index) {
@@ -3303,7 +3346,9 @@ int main(int argc, char **argv) {
 
   test_drawn_rows();
   test_pages();
+  test_vendors();
   test_dial_list();
+  test_dial_drag();
   test_background();
   test_spoolman_page();
   test_updates_page();

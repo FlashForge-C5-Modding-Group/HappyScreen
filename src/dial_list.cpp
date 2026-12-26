@@ -107,6 +107,8 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   lv_arc_set_rotation(dial, 135);
   lv_arc_set_bg_angles(dial, 0, 270);
   lv_arc_set_range(dial, 0, 100);
+  // How fast it may turn, in degrees a second: at the usual 720 it trails a quick finger.
+  lv_arc_set_change_rate(dial, 8000);
   for (const auto part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
     lv_obj_set_style_arc_width(dial, scale_r(14), part);
     lv_obj_set_style_arc_rounded(dial, true, part);
@@ -124,8 +126,7 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   }, LV_EVENT_SIZE_CHANGED, nullptr);
   lv_obj_add_event_cb(dial, [](lv_event_t *e) {
     auto *self = static_cast<DialList *>(lv_event_get_user_data(e));
-    // a finger is not finer than this
-    self->show_dial((lv_arc_get_value(self->dial) + 2) / 5 * 5);
+    self->show_dial(lv_arc_get_value(self->dial));
   }, LV_EVENT_VALUE_CHANGED, this);
   const auto released = [](lv_event_t *e) {
     auto *self = static_cast<DialList *>(lv_event_get_user_data(e));

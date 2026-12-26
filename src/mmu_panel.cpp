@@ -888,6 +888,22 @@ void MmuPanel::ask_next() {
   }
 }
 
+// The config's own list. One as it came with an earlier version, which a config
+// keeps, has the brands of this one.
+std::vector<std::string> offered_vendors(const std::string &configured) {
+  const std::vector<std::string> added = {"R3D"};
+  std::vector<std::string> shipped = split_csv(
+      "Generic, Anycubic, Bambu Lab, Creality, Elegoo, eSUN, FlashForge, Hatchbox, Inland, Jayo, Kingroon, "
+      "Overture, Polymaker, Prusament, Sovol, SUNLU, TINMORRY, Amolen, AzureFilm, ColorFabb, Eryone, "
+      "Extrudr, Fiberlogy, FormFutura, Geeetech, MatterHackers, Push Plastic, Siraya Tech, Spectrum, Ziro");
+  const std::vector<std::string> own = split_csv(configured);
+  if (!own.empty() && own != shipped) {
+    return own;
+  }
+  shipped.insert(std::find(shipped.begin(), shipped.end(), "Siraya Tech"), added.begin(), added.end());
+  return shipped;
+}
+
 void MmuPanel::open_setup(int idx, bool inserted) {
   if (materials.empty()) {
     materials = split_csv(Config::get_instance()->get<std::string>("/mmu/materials", ""));
@@ -897,10 +913,7 @@ void MmuPanel::open_setup(int idx, bool inserted) {
     }), materials.end());
   }
   if (vendors.empty()) {
-    vendors = split_csv(Config::get_instance()->get<std::string>("/mmu/vendors",
-        "Generic, Anycubic, Bambu Lab, Creality, Elegoo, eSUN, FlashForge, Hatchbox, Inland, Jayo, Kingroon, "
-        "Overture, Polymaker, Prusament, Sovol, SUNLU, TINMORRY, Amolen, AzureFilm, ColorFabb, Eryone, "
-        "Extrudr, Fiberlogy, FormFutura, Geeetech, MatterHackers, Push Plastic, Siraya Tech, Spectrum, Ziro"));
+    vendors = offered_vendors(Config::get_instance()->get<std::string>("/mmu/vendors", ""));
   }
   setup.open(backend, idx, materials, vendors, inserted,
              inserted ? seen[slots[idx].name].last : FilamentSetup::Filament());

@@ -38,6 +38,9 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &slot, size_t idx, in
 
 // Vendor-agnostic MMU panel: renders the slots of whichever MmuBackend is
 // active and drives it through the MmuBackend verbs only.
+// the brands to choose from, given the config's
+std::vector<std::string> offered_vendors(const std::string &configured);
+
 class MmuPanel : public NotifyConsumer {
  public:
   MmuPanel(KWebSocketClient &ws, std::mutex &l);
