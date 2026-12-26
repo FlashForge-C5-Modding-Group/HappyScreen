@@ -1,0 +1,10 @@
+{
+    "$version": "1",
+
+    "name": "HappyScreen",
+    "description": "A touch screen interface for Klipper, in place of Anycubic's own screen. Needs Klipper (vanilla) or a tunneled Klipper, and takes over the printer's screen while it is enabled. The first start asks for the language and where Moonraker is: leave 127.0.0.1 for Klipper (vanilla), or enter the address of the machine running a tunneled Klipper. Stop this app to get Anycubic's screen back.",
+    "version": "dev",
+    "url": "https://github.com/FlashForge-C5-Modding-Group/HappyScreen",
+
+    "depends": [ "vanilla-klipper|tunneled-klipper|lan-tunneled-klipper" ]
+}

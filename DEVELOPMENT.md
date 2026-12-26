@@ -63,6 +63,13 @@ make -j BUILD_DIR=build/arm64 GUPPY_CALIBRATE=true DEPS_KEY=arm64 CROSS_COMPILE=
 For arm32 the prefix is `arm-buildroot-linux-musleabihf-`, and the name
 `happyscreen-arm32`.
 
+The app for Anycubic Kobra printers with Rinkhals is the arm32 build with the files in
+`rinkhals/` around it. This makes the three `.swu` files for a release:
+
+```
+./rinkhals/build.sh 0.6.6 happyscreen-arm32.tar.gz releases
+```
+
 ### Build Locally (SDL2)
 
 Mostly this is about getting good screenshots for the moment but you can build HappyScreen locally with SDL2.
