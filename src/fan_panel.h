@@ -22,8 +22,9 @@ class FanPanel : public NotifyConsumer {
   void create_fans(json &f);
   void foreground();
   void background();
-  // the fastest of those that can be set, in percent, or -1 without one
-  int speed() const;
+  // for its tile, a line for each fan: its name in short, and its percentage
+  const std::string &names() const { return fan_names; }
+  std::string percentages() const;
   // whether it is set by hand: the others follow a temperature by themselves
   static bool settable(const std::string &key);
 
@@ -40,7 +41,9 @@ class FanPanel : public NotifyConsumer {
   ButtonContainer back_btn;
   lv_obj_t *body;
   DialList dials;
-  std::vector<std::string> fans;
+  lv_obj_t *none;  // says that there are none
+  std::vector<std::string> fans;  // those that can be set
+  std::string fan_names;
 };
 
 #endif // __FAN_PANEL_H__

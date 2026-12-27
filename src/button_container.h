@@ -40,6 +40,9 @@ class ButtonContainer {
   // a coloured tile: name top left, live value bottom left, icon bottom right
   void use_widget(lv_color_t colour);
   void set_value(const char *text);
+  // several of them, over the icon: what each is and its percentage, one a line.
+  // None when empty.
+  void set_values(const std::string &names, const std::string &percentages);
   // the bar across the top of a page opened from another: a back arrow and the
   // page's title, all of it one touch target
   void use_header(const char *title);
@@ -80,7 +83,11 @@ class ButtonContainer {
 
   void stack();
   void fit_icon();
+  void fit_values();
   lv_obj_t *value = nullptr;  // use_widget()'s live value
+  lv_obj_t *names_box = nullptr;  // set_values(): a name too long is cut at its edge
+  lv_obj_t *names = nullptr;
+  lv_obj_t *percentages = nullptr;
   static void _handle_pressed_transition_timer(lv_timer_t *timer);
 };
 

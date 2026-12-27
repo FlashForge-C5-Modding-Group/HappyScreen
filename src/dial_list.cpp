@@ -215,11 +215,6 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
       }
     }
   }, LV_EVENT_CLICKED, this);
-  if (control == Control::None) {
-    lv_obj_set_clickable(row, false);
-    lv_obj_add_style(row, &styles().tile_disabled, 0);
-    lv_obj_set_style_text_color(row, col(TEXT_DIM), 0);
-  }
   items[key] = {name, row, value, note, -1, control};
 }
 
@@ -232,20 +227,11 @@ void DialList::finish() {
   } else {
     lv_obj_set_hidden(side, true);
   }
-  // those with nothing to set come last, and the dial is never for them
-  const auto settable = [](const auto &item) { return item.second.control != Control::None; };
-  for (const auto &item : items) {
-    if (!settable(item)) {
-      lv_obj_move_to_index(item.second.row, -1);
-    }
-  }
-  const auto first = std::find_if(items.begin(), items.end(), settable);
-  if (first == items.end()) {
+  if (items.empty()) {
     lv_obj_set_hidden(card, true);
   } else {
     lv_obj_set_hidden(card, false);
-    const auto before = items.find(selected);
-    select(before != items.end() && settable(*before) ? selected : first->first);
+    select(items.count(selected) != 0 ? selected : items.begin()->first);
   }
   refresh_scroll(list);
 }
@@ -342,8 +328,6 @@ void DialList::change(const std::string &key, int percent) {
 
 void DialList::change_all(int percent) {
   for (const auto &item : items) {
-    if (item.second.control != Control::None) {
-      change(item.first, percent);
-    }
+    change(item.first, percent);
   }
 }

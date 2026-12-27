@@ -534,10 +534,13 @@ void MainPanel::update_overview() {
   show(*nozzle_card, nozzle);
   show(*bed_card, "heater_bed");
   preheat.update();
-  const int fastest_fan = fan_panel.speed();
-  const std::string fan_speed = fastest_fan < 0 ? "" : fmt::format("{}%", fastest_fan);
-  action_btn.set_value(fan_speed.c_str());
-  home_tiles["fans"]->set_value(fan_speed.c_str());
+  // the only fan has its speed in large, several are listed
+  const std::string fan_speeds = fan_panel.percentages();
+  const bool several_fans = fan_speeds.find('\n') != std::string::npos;
+  for (ButtonContainer *tile : {&action_btn, home_tiles["fans"].get()}) {
+    tile->set_value(several_fans ? "" : fan_speeds.c_str());
+    tile->set_values(several_fans ? fan_panel.names() : "", several_fans ? fan_speeds : "");
+  }
   const auto &speed = s->get({"printer_state", "gcode_move", "speed_factor"});
   if (speed.is_number()) {
     const std::string percent = fmt::format("{:.0f}%", speed.template get<double>() * 100);

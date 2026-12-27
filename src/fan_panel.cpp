@@ -21,7 +21,11 @@ FanPanel::FanPanel(KWebSocketClient &websocket_client, std::mutex &lock)
   , dials(body, Icons::FAN, theme_primary(), [this](const std::string &key, int percent) {
       ws.gcode_script(fan_gcode(key, percent / 100.0));
     })
+  , none(lv_label_create(body))
 {
+  lv_label_set_text(none, "None found");
+  lv_obj_set_ignore_layout(none, true);
+  lv_obj_center(none);
   back_btn.use_header("Fans");
   style_subpage(fanpanel_cont, body);
   close_page(fanpanel_cont);
@@ -85,26 +89,50 @@ bool FanPanel::settable(const std::string &key) {
   return key == "fan" || key.rfind("fan_generic ", 0) == 0 || key.rfind("output_pin ", 0) == 0;
 }
 
+// A line each, without a first word that several have: of "Chamber Cooling" and
+// "Chamber Exhaust" a tile only has room for "Chamber".
+static std::string short_names(const std::vector<std::string> &names) {
+  const auto first_word = [](const std::string &name) {
+    const size_t space = name.find(' ');
+    return space == std::string::npos ? "" : name.substr(0, space + 1);
+  };
+  std::string lines;
+  for (const auto &name : names) {
+    const std::string first = first_word(name);
+    const bool shared = !first.empty() && std::count_if(names.begin(), names.end(), [&](const std::string &other) {
+      return first_word(other) == first;
+    }) > 1;
+    lines += (lines.empty() ? "" : "\n") + (shared ? name.substr(first.size()) : name);
+  }
+  return lines;
+}
+
 void FanPanel::create_fans(json &f) {
   std::lock_guard<std::mutex> lock(lv_lock);
   dials.clear();
   fans.clear();
+  std::vector<std::string> names;
   for (auto &item : f.items()) {
+    if (!settable(item.key())) {
+      continue;
+    }
+    const std::string name = item.value()["display_name"].template get<std::string>();
+    names.push_back(I18n::tr(name.c_str()));
     fans.push_back(item.key());
-    dials.add(item.key(), item.value()["display_name"].template get<std::string>(),
-              settable(item.key()) ? DialList::Control::Percent : DialList::Control::None);
+    dials.add(item.key(), name);
   }
+  fan_names = short_names(names);
   dials.finish();
+  lv_obj_set_hidden(none, !fans.empty());
 }
 
-int FanPanel::speed() const {
-  int fastest = -1;
+std::string FanPanel::percentages() const {
+  std::string lines;
   for (const auto &fan : fans) {
-    if (settable(fan)) {
-      fastest = std::max({fastest, 0, read_percent(State::get_instance()->get({"printer_state", fan}))});
-    }
+    const int percent = std::max(0, read_percent(State::get_instance()->get({"printer_state", fan})));
+    lines += fmt::format("{}{}%", lines.empty() ? "" : "\n", percent);
   }
-  return fastest;
+  return lines;
 }
 
 void FanPanel::foreground() {

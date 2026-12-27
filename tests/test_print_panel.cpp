@@ -322,17 +322,14 @@ static void test_dial_list() {
   DialList dials(body, Icons::FAN, lv_color_white(), [&](const std::string &, int) { sent++; });
   const auto name = [](int i) { return "fan " + std::to_string(i); };
   for (int i = 0; i < 9; i++) {
-    dials.add(name(i), name(i), i < 3 ? DialList::Control::None : DialList::Control::Percent);
+    dials.add(name(i), name(i));
   }
   dials.finish();
   auto *list = lv_obj_get_child(lv_obj_get_child(body, 0), 0);
   assert(lv_obj_is_scrollable(list));  // more than fit
-  for (int i = 0; i < 9; i++) {  // the automatic ones last, and not to be picked
-    assert(lv_obj_is_clickable(lv_obj_get_child(list, i)) == (i < 6));
-  }
-  assert(dials.current() == name(3));
+  assert(dials.current() == name(0));
   lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(body, 0), 1), 0), LV_EVENT_CLICKED, nullptr);  // All Off
-  assert(sent == 6);
+  assert(sent == 9);
   lv_obj_delete(body);
 }
 
@@ -2426,7 +2423,8 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   assert(find_label(fan_page, "0 rpm", true) && !find_label(fan_page, "5700 rpm"));
   select_page(tabs, 0);
 
-  // The tile has the fastest of those that can be set, and nothing without one.
+  // The tile has a line for each that can be set, the speed alone when it is
+  // the only one, and nothing without one.
   const auto tile_says = [&](const char *text) {
     json turning = {{"heater_fan hotend", {{"speed", 1.0}}}};
     State::get_instance()->set_data("printer_state", turning, "");
@@ -2434,16 +2432,23 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
     main.consume(changed);
     return find_label(button_of(control, "Fans"), text) != nullptr;
   };
-  assert(tile_says("50%") && !tile_says("100%"));
-  json follows = {{"heater_fan hotend", {{"display_name", "Hotend"}}}};
-  main.create_fans(follows);
-  assert(tile_says("") && !tile_says("0%") && !tile_says("100%"));
+  assert(tile_says("Part cooling\nAux") && tile_says("50%\n50%"));
+  json hotend = {{"heater_fan hotend", {{"display_name", "Hotend"}}}};
+  main.create_fans(hotend);
+  assert(!tile_says("0%") && !tile_says("100%") && !tile_says("50%\n50%"));
+  assert(!lv_obj_is_hidden(find_label(fan_page, "None found")));
+  hotend["fan"] = {{"display_name", "Part cooling"}};
+  main.create_fans(hotend);
+  assert(tile_says("50%") && !tile_says("Part cooling"));
+  hotend["fan_generic a"] = {{"display_name", "Chamber Exhaust"}};
+  hotend["fan_generic b"] = {{"display_name", "Chamber Recirc"}};
+  main.create_fans(hotend);
+  assert(tile_says("Part cooling\nExhaust\nRecirc") && tile_says("50%\n0%\n0%"));
   main.create_fans(fans);
   requests.clear();
 
-  // One that follows a heater shows its speed and cannot be picked, or set.
-  assert(lv_obj_is_clickable(button_of(fan_page, "Part cooling")));
-  assert(!lv_obj_is_clickable(lv_obj_get_parent(find_label(fan_page, "Hotend"))));
+  // One that follows a heater is not on the page.
+  assert(find_label(fan_page, "Part cooling") && !find_label(fan_page, "Hotend"));
   lv_obj_send_event(button_of(fan_page, "All On"), LV_EVENT_CLICKED, nullptr);
   assert(requests.size() == 2);
   assert(take("printer.gcode.script").params["script"].get<std::string>().rfind("M106 S255", 0) == 0);

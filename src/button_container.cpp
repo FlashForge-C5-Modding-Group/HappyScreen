@@ -101,6 +101,71 @@ void ButtonContainer::set_value(const char *text) {
   set_label_if_changed(value, text);
 }
 
+void ButtonContainer::set_values(const std::string &new_names, const std::string &new_percentages) {
+  if (names == nullptr) {
+    if (new_names.empty()) {
+      return;
+    }
+    names_box = create_row(btn_cont);
+    lv_obj_set_clickable(names_box, false);  // taps reach the tile
+    names = lv_label_create(names_box);
+    percentages = lv_label_create(btn_cont);
+    lv_obj_set_style_text_align(percentages, LV_TEXT_ALIGN_RIGHT, 0);
+    for (auto *lines : {names, percentages}) {
+      lv_label_set_text(lines, "");
+      lv_obj_set_style_text_color(lines, col(ON_PRIMARY), 0);
+    }
+    lv_obj_add_event_cb(btn_cont, [](lv_event_t *e) {
+      static_cast<ButtonContainer *>(lv_event_get_user_data(e))->fit_values();
+    }, LV_EVENT_SIZE_CHANGED, this);
+  }
+  set_label_if_changed(percentages, new_percentages.c_str());
+  if (new_names != lv_label_get_text(names)) {
+    lv_label_set_text(names, new_names.c_str());
+    fit_values();
+  }
+}
+
+// One size for all lines, in which the longest name fits beside "100%". They
+// take the icon's place when they do not fit over it.
+void ButtonContainer::fit_values() {
+  const std::string text = lv_label_get_text(names);
+  if (text.empty()) {
+    lv_obj_set_hidden(names_box, true);
+    lv_obj_set_hidden(percentages, true);
+    lv_obj_set_hidden(btn, false);
+    return;
+  }
+  std::string full;
+  int32_t lines = 1;
+  for (const char c : text) {
+    if (c == '\n') {
+      full += "  100%";
+      lines++;
+    }
+    full += c;
+  }
+  const int32_t width = lv_obj_get_content_width(btn_cont);
+  const lv_font_t *font = fit_font((full + "  100%").c_str(), scale_font(14), width);
+  lv_point_t percent;
+  lv_text_get_size(&percent, "100%", font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  const int32_t line = lv_font_get_line_height(font);
+  const int32_t top = lv_font_get_line_height(scale_font(14)) + gap();  // under the tile's name
+  const int32_t under = lv_obj_get_content_height(btn_cont) - top;
+  const bool over_icon = lines * (line + gap() / 2) <= under - scale_r(40);
+  const int32_t between = over_icon ? gap() / 2 : std::clamp((under - lines * line) / (lines - 1), 0, 2 * gap());
+  for (auto *label : {names, percentages}) {
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_line_space(label, between, 0);
+  }
+  lv_obj_set_size(names_box, std::max<int32_t>(0, width - percent.x - gap()), lines * (line + between));
+  lv_obj_align(names_box, LV_ALIGN_TOP_LEFT, 0, top);
+  lv_obj_align(percentages, LV_ALIGN_TOP_RIGHT, 0, top);
+  lv_obj_set_hidden(names_box, false);
+  lv_obj_set_hidden(percentages, false);
+  lv_obj_set_hidden(btn, !over_icon);
+}
+
 void ButtonContainer::use_header(const char *title) {
   lv_obj_add_style(btn_cont, &styles().card_pressed, LV_STATE_PRESSED);
   lv_obj_set_size(btn_cont, LV_PCT(100), scale_r(34));
