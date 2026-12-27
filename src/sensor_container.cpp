@@ -235,7 +235,9 @@ void SensorContainer::update_target(int new_target) {
     lv_label_set_text(target_label, fmt::format("/ {}°", new_target).c_str());
     if (target > 0) {
       lv_obj_clear_flag(target_label, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_add_state(sensor_cont, LV_STATE_USER_1);
+      if (id.rfind("temperature_fan", 0) != 0) {  // a fan's target cools
+        lv_obj_add_state(sensor_cont, LV_STATE_USER_1);
+      }
     } else {
       lv_obj_add_flag(target_label, LV_OBJ_FLAG_HIDDEN);
       lv_obj_clear_state(sensor_cont, LV_STATE_USER_1);

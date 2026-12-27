@@ -2605,6 +2605,15 @@ static void test_heater_pad() {
     numpad.background();
     State::get_instance()->reset();
     lv_timer_handler();
+    assert(lv_obj_has_state(sensor.get_sensor(), LV_STATE_USER_1));
+
+    // a fan's target is when it starts to cool: shown, but nothing heats
+    SensorContainer fan(ws, root, Icons::HEATER, "Chamber", lv_color_white(), true, false, numpad,
+                        "temperature_fan chamber_fan", nullptr, nullptr);
+    fan.card();
+    fan.update_target(35);
+    assert(!lv_obj_has_state(fan.get_sensor(), LV_STATE_USER_1));
+    assert(!lv_obj_has_flag(find_label(fan.get_sensor(), "/ 35°"), LV_OBJ_FLAG_HIDDEN));
   }
   lv_obj_del(root);
 }
