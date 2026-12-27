@@ -14,6 +14,7 @@ class DialList {
   enum class Control {
     Percent,
     Switch,  // only Off and On
+    None,    // the printer runs it by itself: its value and nothing to set
   };
 
   // set is asked for a new value; the list shows it without waiting

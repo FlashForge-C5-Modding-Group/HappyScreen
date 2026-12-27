@@ -350,6 +350,8 @@
   "In use": "Aktiv",
   "This printer": "Dieser Drucker",
   "The printer's IP address or name": "IP-Adresse oder Name des Druckers",
+  "Add printer": "Drucker hinzufügen",
+  "Leave it empty to remove this printer": "Leer lassen, um diesen Drucker zu entfernen",
   "That is not an address. It looks like 192.168.1.50": "Das ist keine Adresse. Sie sieht aus wie 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "Beim Wechseln startet der Bildschirm neu. Die Drucker arbeiten weiter.",
   "Macro buttons": "Makro-Tasten",

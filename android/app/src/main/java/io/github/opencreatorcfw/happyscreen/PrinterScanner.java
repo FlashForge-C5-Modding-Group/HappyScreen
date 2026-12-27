@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Callbacks arrive on the main thread.
  */
 final class PrinterScanner {
-    static final int DEFAULT_PORT = 7125;
+    static final int DEFAULT_PORT = PrinterAddress.DEFAULT_PORT;
     private static final String TAG = "happyscreen";
     private static final String MDNS_TYPE = "_moonraker._tcp.";
     private static final int CONNECT_TIMEOUT_MS = 400;
@@ -55,10 +55,17 @@ final class PrinterScanner {
             this.name = name;
         }
 
-        @Override
-        public String toString() {
-            String where = host + (port == DEFAULT_PORT ? "" : ":" + port);
-            return name == null || name.isEmpty() ? where : name + "  (" + where + ")";
+        /** The same for two of them only when they are at the same address. */
+        String key() {
+            return host + ":" + port;
+        }
+
+        String address() {
+            return PrinterAddress.text(host, port);
+        }
+
+        String title() {
+            return name == null || name.isEmpty() ? address() : name;
         }
     }
 

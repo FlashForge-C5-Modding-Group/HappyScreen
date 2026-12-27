@@ -350,6 +350,8 @@
   "In use": "În uz",
   "This printer": "Această imprimantă",
   "The printer's IP address or name": "Adresa IP sau numele imprimantei",
+  "Add printer": "Adaugă imprimantă",
+  "Leave it empty to remove this printer": "Lasă gol pentru a elimina această imprimantă",
   "That is not an address. It looks like 192.168.1.50": "Aceasta nu este o adresă. Arată ca 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "Schimbarea repornește ecranul. Imprimantele își continuă treaba.",
   "Macro buttons": "Butoane macro",

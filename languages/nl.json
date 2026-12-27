@@ -350,6 +350,8 @@
   "In use": "In gebruik",
   "This printer": "Deze printer",
   "The printer's IP address or name": "IP-adres of naam van de printer",
+  "Add printer": "Printer toevoegen",
+  "Leave it empty to remove this printer": "Laat leeg om deze printer te verwijderen",
   "That is not an address. It looks like 192.168.1.50": "Dat is geen adres. Het lijkt op 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "Wisselen herstart het scherm. De printers gaan gewoon door.",
   "Macro buttons": "Macroknoppen",

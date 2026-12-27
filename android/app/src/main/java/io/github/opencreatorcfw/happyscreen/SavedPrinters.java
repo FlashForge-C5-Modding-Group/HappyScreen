@@ -87,23 +87,54 @@ final class SavedPrinters {
         prefs.edit().putString(KEY_HOST, host).putInt(KEY_PORT, port).commit();
     }
 
-    /** Fills in a name learnt later (from the printer's hostname). */
-    void rename(String host, int port, String name) {
+    /** The printer's own name (its hostname), unless it has one already. */
+    void learnName(String host, int port, String name) {
+        PrinterScanner.Printer known = find(host, port);
+        if (known != null && known.name == null) {
+            replace(known, new PrinterScanner.Printer(host, port, name));
+        }
+    }
+
+    /** Below the others, or over the one that has its address. */
+    void add(PrinterScanner.Printer p) {
+        PrinterScanner.Printer known = find(p.host, p.port);
+        if (known != null) {
+            replace(known, p);
+            return;
+        }
+        List<PrinterScanner.Printer> out = all();
+        out.add(p);
+        save(out);
+    }
+
+    /** Another name or address for one of them, in its place. */
+    void replace(PrinterScanner.Printer old, PrinterScanner.Printer p) {
+        boolean current = isCurrent(old);
         List<PrinterScanner.Printer> out = new ArrayList<>();
-        for (PrinterScanner.Printer p : all()) {
-            out.add(p.host.equals(host) && p.port == port ? new PrinterScanner.Printer(host, port, name) : p);
+        for (PrinterScanner.Printer other : all()) {
+            if (other.key().equals(old.key())) {
+                out.add(p);
+            } else if (!other.key().equals(p.key())) {
+                out.add(other);
+            }
         }
         save(out);
+        if (current) {
+            prefs.edit().putString(KEY_HOST, p.host).putInt(KEY_PORT, p.port).commit();
+        }
     }
 
     void remove(PrinterScanner.Printer gone) {
         List<PrinterScanner.Printer> out = new ArrayList<>();
         for (PrinterScanner.Printer p : all()) {
-            if (!(p.host.equals(gone.host) && p.port == gone.port)) {
+            if (!p.key().equals(gone.key())) {
                 out.add(p);
             }
         }
         save(out);
+        if (isCurrent(gone)) {
+            prefs.edit().remove(KEY_HOST).remove(KEY_PORT).commit();
+        }
     }
 
     private static List<PrinterScanner.Printer> listOf(PrinterScanner.Printer p) {

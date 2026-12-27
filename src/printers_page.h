@@ -8,8 +8,8 @@
 #include <memory>
 #include <string>
 
-// The two printers this screen can show, from Settings: which one it does, and
-// where each of them is. It exists only while it is open.
+// The printers this screen can show, from Settings: which one it does, and where
+// each of them is. It exists only while it is open.
 class PrintersPage {
  public:
   ~PrintersPage();

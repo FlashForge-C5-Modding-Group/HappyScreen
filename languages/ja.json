@@ -350,6 +350,8 @@
   "In use": "使用中",
   "This printer": "このプリンター",
   "The printer's IP address or name": "プリンターのIPアドレスまたは名前",
+  "Add printer": "プリンターを追加",
+  "Leave it empty to remove this printer": "空にするとこのプリンターを削除します",
   "That is not an address. It looks like 192.168.1.50": "アドレスではありません。例: 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "切り替えると画面が再起動します。プリンターの動作はそのまま続きます。",
   "Macro buttons": "マクロボタン",

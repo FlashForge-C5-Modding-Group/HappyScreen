@@ -113,13 +113,13 @@ void FanPanel::create_fans(json &f) {
   fans.clear();
   std::vector<std::string> names;
   for (auto &item : f.items()) {
-    if (!settable(item.key())) {
-      continue;
-    }
     const std::string name = item.value()["display_name"].template get<std::string>();
-    names.push_back(I18n::tr(name.c_str()));
+    const bool by_hand = settable(item.key());
+    if (by_hand) {
+      names.push_back(I18n::tr(name.c_str()));
+    }
     fans.push_back(item.key());
-    dials.add(item.key(), name);
+    dials.add(item.key(), name, by_hand ? DialList::Control::Percent : DialList::Control::None);
   }
   fan_names = short_names(names);
   dials.finish();
@@ -129,8 +129,10 @@ void FanPanel::create_fans(json &f) {
 std::string FanPanel::percentages() const {
   std::string lines;
   for (const auto &fan : fans) {
-    const int percent = std::max(0, read_percent(State::get_instance()->get({"printer_state", fan})));
-    lines += fmt::format("{}{}%", lines.empty() ? "" : "\n", percent);
+    if (settable(fan)) {
+      const int percent = std::max(0, read_percent(State::get_instance()->get({"printer_state", fan})));
+      lines += fmt::format("{}{}%", lines.empty() ? "" : "\n", percent);
+    }
   }
   return lines;
 }

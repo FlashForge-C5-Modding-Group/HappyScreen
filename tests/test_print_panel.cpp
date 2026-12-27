@@ -322,14 +322,22 @@ static void test_dial_list() {
   DialList dials(body, Icons::FAN, lv_color_white(), [&](const std::string &, int) { sent++; });
   const auto name = [](int i) { return "fan " + std::to_string(i); };
   for (int i = 0; i < 9; i++) {
-    dials.add(name(i), name(i));
+    dials.add(name(i), name(i), i < 3 ? DialList::Control::None : DialList::Control::Percent);
   }
   dials.finish();
   auto *list = lv_obj_get_child(lv_obj_get_child(body, 0), 0);
   assert(lv_obj_is_scrollable(list));  // more than fit
-  assert(dials.current() == name(0));
+  for (int i = 0; i < 9; i++) {  // the automatic ones last, and not to be picked
+    assert(lv_obj_is_clickable(lv_obj_get_child(list, i)) == (i < 6));
+  }
+  assert(dials.current() == name(3));
   lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(body, 0), 1), 0), LV_EVENT_CLICKED, nullptr);  // All Off
-  assert(sent == 9);
+  assert(sent == 6);
+  // nothing to set at all: only the list
+  dials.clear();
+  dials.add(name(0), name(0), DialList::Control::None);
+  dials.finish();
+  assert(!lv_obj_is_hidden(lv_obj_get_child(body, 0)) && lv_obj_is_hidden(lv_obj_get_child(body, 1)));
   lv_obj_delete(body);
 }
 
@@ -2436,6 +2444,9 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   json hotend = {{"heater_fan hotend", {{"display_name", "Hotend"}}}};
   main.create_fans(hotend);
   assert(!tile_says("0%") && !tile_says("100%") && !tile_says("50%\n50%"));
+  assert(find_label(fan_page, "Hotend") && lv_obj_is_hidden(find_label(fan_page, "None found")));
+  json no_fans = json::object();
+  main.create_fans(no_fans);
   assert(!lv_obj_is_hidden(find_label(fan_page, "None found")));
   hotend["fan"] = {{"display_name", "Part cooling"}};
   main.create_fans(hotend);
@@ -2447,8 +2458,9 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   main.create_fans(fans);
   requests.clear();
 
-  // One that follows a heater is not on the page.
-  assert(find_label(fan_page, "Part cooling") && !find_label(fan_page, "Hotend"));
+  // One that follows a heater shows its speed and cannot be picked, or set.
+  assert(lv_obj_is_clickable(button_of(fan_page, "Part cooling")));
+  assert(!lv_obj_is_clickable(lv_obj_get_parent(find_label(fan_page, "Hotend"))));
   lv_obj_send_event(button_of(fan_page, "All On"), LV_EVENT_CLICKED, nullptr);
   assert(requests.size() == 2);
   assert(take("printer.gcode.script").params["script"].get<std::string>().rfind("M106 S255", 0) == 0);
@@ -3329,7 +3341,45 @@ static void test_printers() {
   assert(conf->set_printer(2, {"192.168.1.50", 7126}) && conf->printer_in_use() == 2);
   assert(conf->load(path) && conf->printer_in_use() == 2 && conf->printer(2).host == "192.168.1.50" &&
          conf->printer(2).port == 7126 && conf->printer(1).host == "127.0.0.1");
-  assert(conf->set_printer(2, {"", 7125}) && conf->load(path) && conf->printer_in_use() == 1);
+  // as many as wanted, and a number that was given up is used again
+  using Numbers = std::vector<int>;
+  assert(conf->free_printer() == 3 && conf->set_printer(3, {"c.local", 7125}));
+  for (int i = 4; i <= 12; i++) {
+    assert(conf->free_printer() == i && conf->set_printer(i, {"10.0.0." + std::to_string(i), 7125}));
+  }
+  assert(conf->use_printer(12) && conf->load(path) && conf->printer_in_use() == 12);
+  assert((conf->printers() == Numbers{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}));
+  assert(conf->set_printer(2, {"", 7125}) && conf->load(path) && conf->free_printer() == 2);
+  assert(conf->printers().size() == 11 && conf->printer(3).host == "c.local" && conf->printer_in_use() == 12);
+  assert(conf->set_printer(12, {"", 7125}) && conf->printer_in_use() == 1);
+
+  // the page: one is added, and then removed
+  PrintersPage page;
+  page.open();
+  auto *root = lv_obj_get_child(lv_screen_active(), -1);
+  assert(find_label(root, "Printer 3") && !find_label(root, "Printer 2") && find_label(root, "c.local"));
+  const auto type = [&](const char *address) {
+    auto *box = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 0);
+    auto *input = lv_obj_get_child(box, 1);
+    lv_textarea_set_text(input, address);
+    lv_obj_send_event(input, LV_EVENT_READY, nullptr);
+    lv_timer_handler();
+  };
+  lv_obj_send_event(button_of(root, "Add printer"), LV_EVENT_CLICKED, nullptr);
+  type("");  // not one yet: it stays open
+  type("new.local");
+  assert(find_label(root, "Printer 2") && find_label(root, "new.local"));
+  page.edit(2);
+  type("");
+  assert(!find_label(root, "Printer 2") && conf->printers().size() == 10);
+
+  // from the file for changes too, where the printer's own knows nothing of them
+  const std::string changes = path + ".changes";
+  std::ofstream(changes) << "[moonraker]\nhost_2: b\nhost_3: d\nport_3: 80\nuse: 3\n";
+  std::ofstream(path) << "[moonraker]\nhost: 127.0.0.1\n";
+  assert(conf->load(path) && conf->load_override(changes));
+  assert((conf->printers() == Numbers{1, 2, 3}) && conf->printer_in_use() == 3 && conf->printer(3).port == 80);
+  unlink(changes.c_str());
   unlink(path.c_str());
   assert(conf->load(before));
 }

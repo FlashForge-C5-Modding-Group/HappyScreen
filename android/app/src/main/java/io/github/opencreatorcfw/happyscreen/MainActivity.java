@@ -1,7 +1,6 @@
 package io.github.opencreatorcfw.happyscreen;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -11,28 +10,15 @@ import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.Process;
-import android.text.Editable;
-import android.text.InputFilter;
-import android.text.InputType;
-import android.text.TextWatcher;
-import android.text.method.DigitsKeyListener;
 import android.util.Log;
 import android.view.Display;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
@@ -45,17 +31,22 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final String TAG = "happyscreen";
     private static final String PREFS = "printer";
+    private static final String KEY_LATER = "update_later";
     static final String EXTRA_CONNECT = "connect_selected_printer";
     static final String EXTRA_CONFIG = "printer_config";
     private SavedPrinters saved;
-    private Dialog printerDialog;
+    private PrintersScreen printers;
     private File configFile;
     private File printerFile;
     private boolean started;
     private boolean exitRequested;
     private int startedOrientation;
     private boolean updateCheckRunning;
-    private boolean configDownloadRunning;
+    private UpdateChecker.Release update;  // newer than this, once one is found
+    private String updateText;
+    private String shownPrinter;
+    // the last printer is connected to by itself, until something is tapped
+    boolean connectByItself = true;
     private int connectionAttempt;
 
     // the display can switch rates under us (power saving, a mode change)
@@ -109,6 +100,7 @@ public class MainActivity extends Activity {
                 startUi();
             } catch (IOException e) {
                 Log.w(TAG, "unable to prepare printer configuration", e);
+                connectByItself = false;
                 showInitialPrinters();
                 Toast.makeText(this, "Unable to prepare printer configuration: " + e.getMessage(),
                         Toast.LENGTH_LONG).show();
@@ -116,13 +108,18 @@ public class MainActivity extends Activity {
         } else {
             showInitialPrinters();
         }
+        // not when it starts again for another printer, nor for a build of one's own
+        if (savedInstanceState == null && !preparedRestart && !HappyNative.isStarted()
+                && UpdateChecker.isReleaseVersion(BuildConfig.VERSION_NAME)) {
+            checkForUpdates(false);
+        }
     }
 
     @Override
     protected void onRestart() {
         super.onRestart();
         if (!started) {
-            showPrinterDialog(true);
+            showPrinters();
         }
     }
 
@@ -130,8 +127,8 @@ public class MainActivity extends Activity {
     protected void onStop() {
         // A background download must not reopen the printer UI after resuming.
         cancelConnection();
-        if (printerDialog != null) {
-            printerDialog.dismiss();
+        if (printers != null) {
+            printers.close();
         }
         super.onStop();
     }
@@ -141,7 +138,7 @@ public class MainActivity extends Activity {
         View background = new View(this);
         background.setBackgroundColor(HappyTheme.opaque(theme.bg));
         setContentView(background);
-        showPrinterDialog(true);
+        showPrinters();
     }
 
     @Override
@@ -152,19 +149,17 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Back opens the printer settings; it never leaves the screen. */
+    /** Back opens the printers; it never leaves the screen. */
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        showPrinterDialog(!started);
+        showPrinters();
     }
 
-    private void connectToPrinter(String host, int port, String name, boolean home,
-                                  Dialog dialog, java.util.function.Consumer<IOException> onError) {
-        if (configDownloadRunning) {
-            return;
-        }
-        configDownloadRunning = true;
+    /** Loads its configuration and shows it. An attempt that still runs is given up. */
+    void connectToPrinter(PrinterScanner.Printer p, java.util.function.Consumer<IOException> onError) {
+        final String host = p.host;
+        final int port = p.port;
         final int attempt = ++connectionAttempt;
         new Thread(() -> {
             try {
@@ -173,15 +168,13 @@ public class MainActivity extends Activity {
                     if (!isCurrentAttempt(attempt)) {
                         return;
                     }
-                    configDownloadRunning = false;
                     try {
                         boolean restart = started || HappyNative.isStarted();
                         if (!restart) {
                             installPrinterConfig(config);
                         }
-                        saved.use(host, port, name);
-                        setHomeEnabled(home);
-                        if (name == null) {
+                        saved.use(host, port, p.name);
+                        if (p.name == null) {
                             learnName(host, port);
                         }
                         if (restart) {
@@ -191,7 +184,9 @@ public class MainActivity extends Activity {
                         } else {
                             startUi();
                         }
-                        dialog.dismiss();
+                        if (printers != null) {
+                            printers.close();
+                        }
                     } catch (IOException e) {
                         onError.accept(e);
                     }
@@ -201,7 +196,6 @@ public class MainActivity extends Activity {
                     if (!isCurrentAttempt(attempt)) {
                         return;
                     }
-                    configDownloadRunning = false;
                     onError.accept(e);
                 });
             }
@@ -214,7 +208,6 @@ public class MainActivity extends Activity {
 
     private void cancelConnection() {
         connectionAttempt++;
-        configDownloadRunning = false;
     }
 
     private void clearPrinterConfig() throws IOException {
@@ -246,6 +239,7 @@ public class MainActivity extends Activity {
 
     private void startUi() throws IOException {
         started = true;
+        shownPrinter = saved.currentHost() + ":" + saved.currentPort();
         startedOrientation = getResources().getConfiguration().orientation;
         preferHighestRefreshRate();
         getSystemService(DisplayManager.class).registerDisplayListener(displayListener, null);
@@ -254,14 +248,7 @@ public class MainActivity extends Activity {
         goFullscreen();
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(HappyTheme.opaque(theme().bg));
-        // not under a camera in the screen
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && insets.getDisplayCutout() != null) {
-                v.setPadding(insets.getDisplayCutout().getSafeInsetLeft(), insets.getDisplayCutout().getSafeInsetTop(),
-                        insets.getDisplayCutout().getSafeInsetRight(), insets.getDisplayCutout().getSafeInsetBottom());
-            }
-            return insets;
-        });
+        avoidCutout(root);
         File thumbs = new File(getCacheDir(), "thumbnails");
         //noinspection ResultOfMethodCallIgnored
         thumbs.mkdirs();
@@ -280,13 +267,16 @@ public class MainActivity extends Activity {
         super.onConfigurationChanged(config);
         if (started && config.orientation != startedOrientation) {
             restartUi();
+        } else if (!started && printers != null) {
+            printers.close();
+            showPrinters();
         }
     }
 
     /** From the screen's own Settings, on its thread. */
     @SuppressWarnings("unused")
     void showPrintersFromNative() {
-        runOnUiThread(() -> showPrinterDialog(false));
+        runOnUiThread(this::showPrinters);
     }
 
     /** A setting that only counts after a restart; its thread waits for it. */
@@ -313,8 +303,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         connectionAttempt++;
-        if (printerDialog != null) {
-            printerDialog.dismiss();
+        if (printers != null) {
+            printers.close();
         }
         HappyNative.setActivity(null);
         if (started) {
@@ -328,10 +318,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void exitApp() {
+    void exitApp() {
         exitRequested = true;
-        if (printerDialog != null) {
-            printerDialog.dismiss();
+        if (printers != null) {
+            printers.close();
         }
         finishAndRemoveTask();
     }
@@ -360,363 +350,52 @@ public class MainActivity extends Activity {
         getWindow().setAttributes(lp);
     }
 
-    private void showPrinterDialog(boolean requireSelection) {
-        if (printerDialog != null && printerDialog.isShowing()) {
-            return;
+    /** The list of printers; there is only a way back from it to a printer that shows. */
+    private void showPrinters() {
+        if (printers == null) {
+            printers = new PrintersScreen(this, saved, theme());
+            printers.show();
         }
-        // The printer's downloaded theme also styles the app's own dialogs.
-        HappyTheme theme = theme();
-        int pad = theme.dp(16);
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(pad, pad / 2, pad, 0);
-        // keep focus (and the keyboard) off the address fields until tapped,
-        // so filling them from a list does not scroll the dialog
-        layout.setFocusableInTouchMode(true);
-        layout.setDescendantFocusability(LinearLayout.FOCUS_BEFORE_DESCENDANTS);
-        // a landscape phone is short: let the dialog body scroll
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(layout);
+    }
 
-        EditText host = theme.input(new EditText(this));
-        EditText port = theme.input(new EditText(this));
-        final TextView[] selected = {null};
-        final PrinterScanner.Printer[] selectedPrinter = {null};
-        final Runnable[] checkSelection = {null};
-        final PrinterConnectionCheck[] connection = {null};
+    void printersClosed() {
+        cancelConnection();
+        printers = null;
+        goFullscreen();
+    }
 
-        // a row in either list; tapping it selects that printer
-        java.util.function.BiFunction<PrinterScanner.Printer, String, TextView> row = (p, text) -> {
-            TextView item = theme.row(new TextView(this));
-            item.setText(text);
-            item.setTag(text);
-            item.setClickable(true);
-            item.setOnClickListener(v -> {
-                if (selected[0] != null) {
-                    theme.select(selected[0], false);
-                }
-                theme.select(item, true);
-                selected[0] = item;
-                selectedPrinter[0] = p;
-                host.setText(p.host);
-                port.setText(String.valueOf(p.port));
-                host.setError(null);
-                port.setError(null);
-            });
-            return item;
-        };
+    /** Whether this is the printer on the screen, whatever is saved by now. */
+    boolean isShowing(PrinterScanner.Printer p) {
+        return started && p.key().equals(shownPrinter);
+    }
 
-        // --- saved printers -------------------------------------------------
-        java.util.Map<String, TextView> savedRows = new java.util.HashMap<>();
-        java.util.List<PrinterScanner.Printer> savedList = saved.all();
-        if (!savedList.isEmpty()) {
-            TextView savedLabel = theme.text(new TextView(this), 14, true);
-            savedLabel.setText("Your printers (long-press to remove)");
-            layout.addView(savedLabel);
-            LinearLayout savedBox = new LinearLayout(this);
-            savedBox.setOrientation(LinearLayout.VERTICAL);
-            layout.addView(savedBox);
-            for (PrinterScanner.Printer p : savedList) {
-                boolean current = saved.isCurrent(p);
-                TextView item = row.apply(p, p.toString());
-                item.setOnLongClickListener(v -> {
-                    if (saved.isCurrent(p)) {
-                        Toast.makeText(this, "Switch to another printer before removing this one",
-                                Toast.LENGTH_SHORT).show();
-                        return true;
-                    }
-                    theme.confirm(this, "Remove printer", "Remove " + p + " from your printers?",
-                            "Remove", () -> {
-                                saved.remove(p);
-                                savedBox.removeView(item);
-                                savedRows.remove(p.host + ":" + p.port);
-                                connection[0].remove(p.host, p.port);
-                                if (selected[0] == item) {
-                                    selected[0] = null;
-                                    selectedPrinter[0] = null;
-                                }
-                            });
-                    return true;
-                });
-                savedBox.addView(item);
-                savedRows.put(p.host + ":" + p.port, item);
-                if (current) {
-                    item.performClick();
-                }
+    boolean isStarted() {
+        return started;
+    }
+
+    /** What was set up or changed in the app goes along to a printer's new address. */
+    void moveSettings(PrinterScanner.Printer from, PrinterScanner.Printer to) {
+        for (String kind : new String[]{".cfg", ".changes.cfg"}) {
+            File old = new File(settingsPath(from.host, from.port) + kind);
+            File moved = new File(settingsPath(to.host, to.port) + kind);
+            if (old.exists() && !moved.exists() && !old.renameTo(moved)) {
+                Log.w(TAG, "unable to move " + old);
             }
         }
-
-        // --- printers found on the network --------------------------------
-        TextView foundLabel = theme.text(new TextView(this), 14, true);
-        foundLabel.setText(savedList.isEmpty() ? "Printers on this network" : "Other printers on this network");
-        foundLabel.setPadding(0, savedList.isEmpty() ? 0 : pad, 0, 0);
-        layout.addView(foundLabel);
-        TextView status = theme.text(new TextView(this), 14, true);
-        status.setPadding(0, pad / 4, 0, pad / 4);
-        layout.addView(status);
-        LinearLayout found = new LinearLayout(this);
-        found.setOrientation(LinearLayout.VERTICAL);
-        layout.addView(found);
-        Button rescan = theme.button(new Button(this), false);
-        rescan.setText("Search again");
-        rescan.setEnabled(false);
-        layout.addView(rescan, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        java.util.Map<String, TextView> foundRows = new java.util.HashMap<>();
-        final PrinterScanner[] scanner = {null};
-        Runnable startScan = new Runnable() {
-            @Override
-            public void run() {
-                if (scanner[0] != null) {
-                    scanner[0].stop();
-                }
-                connection[0].refresh();
-                if (checkSelection[0] != null) {
-                    checkSelection[0].run();
-                }
-                status.setText("Searching…");
-                rescan.setEnabled(false);
-                scanner[0] = new PrinterScanner(MainActivity.this, new PrinterScanner.Listener() {
-                    @Override
-                    public void onFound(PrinterScanner.Printer p) {
-                        TextView known = savedRows.get(p.host + ":" + p.port);
-                        if (known == null) {
-                            known = foundRows.get(p.host + ":" + p.port);
-                        }
-                        if (known != null) {
-                            if (p.name != null && saved.find(p.host, p.port) != null
-                                    && saved.find(p.host, p.port).name == null) {
-                                saved.rename(p.host, p.port, p.name);
-                            }
-                            connection[0].found(p.host, p.port);
-                            return;
-                        }
-                        TextView item = row.apply(p, p.toString());
-                        found.addView(item);
-                        foundRows.put(p.host + ":" + p.port, item);
-                        connection[0].found(p.host, p.port);
-                        // first run: preselect the first printer found
-                        if (selectedPrinter[0] == null && host.getText().length() == 0) {
-                            item.performClick();
-                        }
-                    }
-
-                    @Override
-                    public void onFinished(int probed) {
-                        int n = found.getChildCount();
-                        status.setText(n == 0
-                                ? (savedRows.isEmpty() ? "No printers found. Enter the address below." : "No others found.")
-                                : n == 1 ? "Found 1 printer." : "Found " + n + " printers.");
-                        rescan.setEnabled(true);
-                    }
-                });
-                scanner[0].start();
-            }
-        };
-        rescan.setOnClickListener(v -> startScan.run());
-
-        // --- or typed in ----------------------------------------------------
-        TextView hostLabel = theme.text(new TextView(this), 14, true);
-        hostLabel.setText("Or enter the Moonraker host or IP address");
-        hostLabel.setPadding(0, pad, 0, 0);
-        layout.addView(hostLabel);
-        host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        host.setSingleLine(true);
-        host.setImeOptions(EditorInfo.IME_ACTION_NEXT | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        host.setFilters(new InputFilter[]{(source, start, end, dest, dstart, dend) -> {
-            for (int i = start; i < end; i++) {
-                char c = source.charAt(i);
-                // Keep pasted URLs, host:port and IPv6 addresses supported too.
-                if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z')
-                        && !(c >= '0' && c <= '9') && ".-:[]/".indexOf(c) < 0) {
-                    return dest.subSequence(dstart, dend);
-                }
-            }
-            return null;
-        }});
-        host.setHint("192.168.1.50");
-        if (host.getText().length() == 0 && saved.hasCurrent()) {
-            host.setText(saved.currentHost());
-        }
-        layout.addView(host);
-
-        TextView portLabel = theme.text(new TextView(this), 14, true);
-        portLabel.setPadding(0, pad / 2, 0, 0);
-        portLabel.setText("Port");
-        layout.addView(portLabel);
-        port.setInputType(InputType.TYPE_CLASS_NUMBER);
-        port.setKeyListener(DigitsKeyListener.getInstance("0123456789"));
-        port.setSingleLine(true);
-        port.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        port.setHint("1 - 65535");
-        if (port.getText().length() == 0) {
-            port.setText(String.valueOf(saved.currentPort()));
-        }
-        port.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
-        layout.addView(port);
-
-        TextView hint = theme.text(new TextView(this), 14, true);
-        hint.setText("Go back, or open Settings, Printers, to come back to this list.");
-        hint.setPadding(0, pad / 2, 0, 0);
-        layout.addView(hint);
-
-        TextView connectionStatus = theme.text(new TextView(this), 14, true);
-        connectionStatus.setPadding(0, pad / 2, 0, 0);
-        layout.addView(connectionStatus);
-
-        CheckBox home = theme.check(new CheckBox(this));
-        home.setText("Offer HappyScreen as the home screen");
-        home.setChecked(isHomeEnabled());
-        layout.addView(home);
-        // not beside the others: upright there is no room for four
-        Button updates = theme.button(new Button(this), false);
-        updates.setText("Check for updates");
-        updates.setOnClickListener(v -> checkForUpdates());
-        layout.addView(updates, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        HappyTheme.ThemedDialog td = theme.dialog(this, "Printers", scroll);
-        Dialog dialog = td.dialog;
-        dialog.setCancelable(!requireSelection);
-        td.addButton("Exit", false, v -> exitApp());
-        if (!requireSelection) {
-            td.spacer();
-            td.addButton("Cancel", false, v -> dialog.dismiss());
-        }
-        if (requireSelection) {
-            td.spacer();
-        }
-        printerDialog = dialog;
-        Handler checks = new Handler(Looper.getMainLooper());
-        Runnable refreshPrinters = new Runnable() {
-            @Override
-            public void run() {
-                connection[0].refresh();
-                checks.postDelayed(this, 5000);
-            }
-        };
-        Button connect = td.addButton("Connect", true, v -> {
-            if (configDownloadRunning || !connection[0].canConnect()) {
-                return;
-            }
-            String[] hp = parseHost(host.getText().toString(), port.getText().toString());
-            if (hp == null) {
-                host.setError("Enter the printer's address");
-                return;
-            }
-            String newHost = hp[0];
-            int newPort;
-            try {
-                newPort = Integer.parseInt(hp[1]);
-            } catch (NumberFormatException e) {
-                newPort = -1;
-            }
-            if (newPort <= 0 || newPort > 65535) {
-                port.setError("1 - 65535");
-                return;
-            }
-            PrinterScanner.Printer pick = selectedPrinter[0];
-            String name = pick != null && pick.host.equals(newHost) && pick.port == newPort ? pick.name : null;
-            checks.removeCallbacks(checkSelection[0]);
-            Button button = (Button) v;
-            button.setText("Connecting…");
-            button.setEnabled(false);
-            connectionStatus.setText("Loading printer configuration…");
-            connectToPrinter(newHost, newPort, name, home.isChecked(), dialog, error -> {
-                Log.w(TAG, "unable to load printer configuration", error);
-                button.setText("Connect");
-                button.setEnabled(connection[0].canConnect());
-                connectionStatus.setText("Could not load happyscreen.cfg from " + newHost
-                        + ":" + hp[1] + ".\n\n" + error.getMessage());
-            });
-        });
-        connect.setEnabled(false);
-        connection[0] = new PrinterConnectionCheck(
-                task -> new Thread(task, "printer-status").start(), this::runOnUiThread,
-                PrinterScanner::isOnline, (checkedHost, checkedPort, state) -> {
-                    String label;
-                    switch (state) {
-                        case ONLINE: label = "Online"; break;
-                        case OFFLINE: label = "Offline"; break;
-                        default: label = ""; break;
-                    }
-                    TextView item = savedRows.get(checkedHost + ":" + checkedPort);
-                    if (item == null) {
-                        item = foundRows.get(checkedHost + ":" + checkedPort);
-                    }
-                    if (item != null) {
-                        item.setText(item.getTag().toString() + (label.isEmpty() ? "" : ", "
-                                + label.toLowerCase(java.util.Locale.ROOT)));
-                    }
-                    if (checkedHost == null || connection[0].isSelected(checkedHost, checkedPort)) {
-                        connect.setEnabled(!configDownloadRunning && connection[0].canConnect());
-                        if (!configDownloadRunning) {
-                            connectionStatus.setText(label);
-                        }
-                    }
-                });
-        checkSelection[0] = () -> {
-            cancelConnection();
-            connect.setText("Connect");
-            checks.removeCallbacks(checkSelection[0]);
-            String[] hp = parseHost(host.getText().toString(), port.getText().toString());
-            if (hp == null) {
-                connection[0].clearSelection();
-                return;
-            }
-            try {
-                int selectedPort = Integer.parseInt(hp[1]);
-                if (selectedPort > 0 && selectedPort <= 65535) {
-                    connection[0].select(hp[0], selectedPort);
-                    return;
-                }
-            } catch (NumberFormatException ignored) {
-                // Keep Connect disabled until the address and port are valid.
-            }
-            connection[0].clearSelection();
-        };
-        TextWatcher addressChanged = new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable text) {
-                cancelConnection();
-                connect.setText("Connect");
-                checks.removeCallbacks(checkSelection[0]);
-                connection[0].clearSelection();
-                checks.postDelayed(checkSelection[0], 350);
-            }
-        };
-        host.addTextChangedListener(addressChanged);
-        port.addTextChangedListener(addressChanged);
-        dialog.setOnDismissListener(d -> {
-            cancelConnection();
-            connection[0].cancel();
-            checks.removeCallbacksAndMessages(null);
-            if (scanner[0] != null) {
-                scanner[0].stop();
-            }
-            printerDialog = null;
-            goFullscreen();
-        });
-        for (PrinterScanner.Printer p : savedList) {
-            connection[0].watch(p.host, p.port);
-        }
-        td.show();
-        layout.requestFocus();
-        startScan.run();
-        checks.postDelayed(refreshPrinters, 5000);
     }
 
     // --- updates -----------------------------------------------------------
 
-    /** Ask GitHub only when the user presses Check for updates. */
-    private void checkForUpdates() {
+    /**
+     * Asks GitHub for a newer release. By itself, at the start, it only speaks up
+     * about one, and once: after Later it is only in the list of printers.
+     */
+    void checkForUpdates(boolean asked) {
         if (updateCheckRunning) {
             return;
         }
         updateCheckRunning = true;
-        Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show();
+        updateState(asked ? "Checking…" : null);
         UpdateChecker.check((release, error) -> runOnUiThread(() -> {
             updateCheckRunning = false;
             if (isFinishing() || isDestroyed()) {
@@ -724,36 +403,61 @@ public class MainActivity extends Activity {
             }
             if (error != null) {
                 Log.w(TAG, "update check failed: " + error);
-                showUpdateMessage("Update check failed",
-                        "Could not check GitHub for updates.\n\n" + error);
+                updateState(asked ? "Could not check: " + error : null);
                 return;
             }
             if (!UpdateChecker.isNewer(release.tag, BuildConfig.VERSION_NAME)) {
-                showUpdateMessage("HappyScreen is up to date",
-                        "You have the latest version, " + release.tag + ".");
+                update = null;
+                updateState("This is the newest version");
                 return;
             }
-            showUpdatePrompt(release);
+            update = release;
+            updateState(release.tag + " is available");
+            if (asked || !release.tag.equals(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LATER, null))) {
+                showUpdatePrompt(release);
+            }
         }));
     }
 
-    private void showUpdatePrompt(final UpdateChecker.Release release) {
-        HappyTheme theme = theme();
-        TextView body = theme.text(new TextView(this), 17, false);
-        body.setText("HappyScreen " + release.tag + " is available.\n\n"
-                + "Installed version: " + BuildConfig.VERSION_NAME + ".\n\n"
-                + "Open the GitHub release in your browser, download happyscreen.apk,"
-                + " then open it to install the update. Your printers and settings are kept.");
-        body.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(8));
+    private void updateState(String text) {
+        updateText = text;
+        if (printers != null) {
+            printers.showUpdateState();
+        }
+    }
 
-        HappyTheme.ThemedDialog dialog = theme.dialog(this, "Update available", body);
-        dialog.addButton("Later", false, v -> dialog.dialog.dismiss());
-        dialog.addButton("Open release", true, v -> {
-            dialog.dialog.dismiss();
+    String updateText() {
+        return updateText;
+    }
+
+    /** The button beside it: to the release that was found, or to look for one. */
+    void updateTapped() {
+        if (update != null) {
+            showUpdatePrompt(update);
+        } else {
+            checkForUpdates(true);
+        }
+    }
+
+    boolean hasUpdate() {
+        return update != null;
+    }
+
+    private void showUpdatePrompt(final UpdateChecker.Release release) {
+        HappyTheme.Popup popup = theme().popup(this, "Update available",
+                "HappyScreen " + release.tag + " is out. This is " + BuildConfig.VERSION_NAME + ".\n\n"
+                        + "Download happyscreen.apk from the page that opens, and open it to install it."
+                        + " Your printers and settings are kept.");
+        popup.addButton("Later", false, v -> {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LATER, release.tag).apply();
+            popup.dialog.dismiss();
+        });
+        popup.addButton("Open page", true, v -> {
+            popup.dialog.dismiss();
             openUpdateRelease(release);
         });
-        dialog.dialog.setOnDismissListener(d -> goFullscreen());
-        dialog.show();
+        popup.dialog.setOnDismissListener(d -> goFullscreen());
+        popup.show();
     }
 
     /** Leave downloads and installation to the browser and Android. */
@@ -770,14 +474,10 @@ public class MainActivity extends Activity {
     }
 
     private void showUpdateMessage(String title, String message) {
-        HappyTheme theme = theme();
-        TextView body = theme.text(new TextView(this), 17, false);
-        body.setText(message);
-        body.setPadding(theme.dp(4), theme.dp(4), theme.dp(4), theme.dp(8));
-        HappyTheme.ThemedDialog dialog = theme.dialog(this, title, body);
-        dialog.addButton("OK", true, v -> dialog.dialog.dismiss());
-        dialog.dialog.setOnDismissListener(d -> goFullscreen());
-        dialog.show();
+        HappyTheme.Popup popup = theme().popup(this, title, message);
+        popup.addButton("OK", true, v -> popup.dialog.dismiss());
+        popup.dialog.setOnDismissListener(d -> goFullscreen());
+        popup.show();
     }
 
     /** A typed-in printer gets its hostname as its name once it answers. */
@@ -787,34 +487,12 @@ public class MainActivity extends Activity {
             try {
                 String name = new org.json.JSONObject(body).getJSONObject("result").optString("hostname", "");
                 if (!name.isEmpty()) {
-                    saved.rename(host, port, name);
+                    saved.learnName(host, port, name);
                 }
             } catch (Exception ignored) {
                 // not reachable yet; it keeps showing its address
             }
         }).start();
-    }
-
-    /** Accepts "host", "host:port" or a pasted URL such as http://host:7125/. */
-    static String[] parseHost(String raw, String port) {
-        String h = raw.trim();
-        int scheme = h.indexOf("://");
-        if (scheme >= 0) {
-            h = h.substring(scheme + 3);
-        }
-        int slash = h.indexOf('/');
-        if (slash >= 0) {
-            h = h.substring(0, slash);
-        }
-        int colon = h.lastIndexOf(':');
-        if (colon > 0 && h.indexOf(':') == colon) {  // not an IPv6 literal
-            port = h.substring(colon + 1);
-            h = h.substring(0, colon);
-        }
-        if (h.isEmpty()) {
-            return null;
-        }
-        return new String[]{h, port.trim()};
     }
 
     private void copyAsset(String name, File dest) throws IOException {
@@ -837,34 +515,35 @@ public class MainActivity extends Activity {
     }
 
     private ComponentName homeAlias() {
-        return new ComponentName(this, getPackageName() + ".HomeAlias");
+        return new ComponentName(this, MainActivity.class.getPackage().getName() + ".HomeAlias");
     }
 
-    private boolean isHomeEnabled() {
+    boolean isHomeEnabled() {
         return getPackageManager().getComponentEnabledSetting(homeAlias())
                 == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
     }
 
-    private void setHomeEnabled(boolean enabled) {
+    void setHomeEnabled(boolean enabled) {
         getPackageManager().setComponentEnabledSetting(homeAlias(),
                 enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                         : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
                 PackageManager.DONT_KILL_APP);
     }
 
-    @SuppressWarnings("deprecation")
     private void goFullscreen() {
+        fillScreen(getWindow());
+    }
+
+    /** The whole screen, without the system's bars. */
+    @SuppressWarnings("deprecation")
+    static void fillScreen(Window window) {
         // the insets controller needs the decor; it may not exist before setContentView
-        getWindow().getDecorView();
+        View decor = window.getDecorView();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) {
-                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            }
+            window.setDecorFitsSystemWindows(false);
+            hideBars(window);
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(
+            decor.setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -872,5 +551,32 @@ public class MainActivity extends Activity {
                             | View.SYSTEM_UI_FLAG_FULLSCREEN
                             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }
+    }
+
+    /** Only that: a pop-up still makes room for the keyboard. */
+    @SuppressWarnings("deprecation")
+    static void hideBars(Window window) {
+        View decor = window.getDecorView();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController c = window.getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    /** Not under a camera in the screen. */
+    static void avoidCutout(View root) {
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && insets.getDisplayCutout() != null) {
+                v.setPadding(insets.getDisplayCutout().getSafeInsetLeft(), insets.getDisplayCutout().getSafeInsetTop(),
+                        insets.getDisplayCutout().getSafeInsetRight(), insets.getDisplayCutout().getSafeInsetBottom());
+            }
+            return insets;
+        });
     }
 }

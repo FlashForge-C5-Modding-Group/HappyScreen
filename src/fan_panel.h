@@ -22,7 +22,8 @@ class FanPanel : public NotifyConsumer {
   void create_fans(json &f);
   void foreground();
   void background();
-  // for its tile, a line for each fan: its name in short, and its percentage
+  // for its tile, a line for each fan that can be set: its name in short, and
+  // its percentage
   const std::string &names() const { return fan_names; }
   std::string percentages() const;
   // whether it is set by hand: the others follow a temperature by themselves
@@ -42,7 +43,7 @@ class FanPanel : public NotifyConsumer {
   lv_obj_t *body;
   DialList dials;
   lv_obj_t *none;  // says that there are none
-  std::vector<std::string> fans;  // those that can be set
+  std::vector<std::string> fans;
   std::string fan_names;
 };
 

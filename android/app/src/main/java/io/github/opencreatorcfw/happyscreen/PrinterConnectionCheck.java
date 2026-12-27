@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.BiPredicate;
 
-/** Checks listed printers independently without exposing pending network requests. */
+/** Checks the listed printers independently without exposing pending network requests. */
 final class PrinterConnectionCheck {
     enum State { UNCHECKED, ONLINE, OFFLINE }
 
@@ -17,7 +17,6 @@ final class PrinterConnectionCheck {
     private static final class Target {
         final String host;
         final int port;
-        boolean listed;
         int attempt;
         boolean checking;
         State state = State.UNCHECKED;
@@ -33,7 +32,6 @@ final class PrinterConnectionCheck {
     private final BiPredicate<String, Integer> probe;
     private final Listener listener;
     private final Map<String, Target> targets = new LinkedHashMap<>();
-    private Target selected;
 
     PrinterConnectionCheck(Executor background, Executor main,
                            BiPredicate<String, Integer> probe, Listener listener) {
@@ -43,55 +41,28 @@ final class PrinterConnectionCheck {
         this.listener = listener;
     }
 
-    // Call these methods on the UI thread, including while editing an address.
+    // Call these methods on the UI thread.
     void cancel() {
         targets.clear();
-        selected = null;
-        listener.onStateChanged(null, 0, State.UNCHECKED);
     }
 
-    /** Include a saved printer in subsequent background checks. */
+    /** Include a printer in the background checks. */
     void watch(String host, int port) {
-        target(host, port).listed = true;
+        target(host, port);
     }
 
     void remove(String host, int port) {
+        targets.remove(key(host, port));
+    }
+
+    State state(String host, int port) {
         Target target = targets.get(key(host, port));
-        if (target != null) {
-            target.listed = false;
-            if (target != selected) {
-                targets.remove(key(host, port));
-            }
-        }
-    }
-
-    void clearSelection() {
-        if (selected != null && !selected.listed) {
-            targets.remove(key(selected.host, selected.port));
-        }
-        selected = null;
-        listener.onStateChanged(null, 0, State.UNCHECKED);
-    }
-
-    void select(String host, int port) {
-        if (!isSelected(host, port)) {
-            clearSelection();
-            selected = target(host, port);
-            listener.onStateChanged(host, port, selected.state);
-        }
-        if (selected.state == State.UNCHECKED) {
-            check(selected);
-        }
-    }
-
-    boolean isSelected(String host, int port) {
-        return selected != null && selected.host.equals(host) && selected.port == port;
+        return target == null ? State.UNCHECKED : target.state;
     }
 
     /** Network discovery is already a successful check; ignore older pending replies. */
     void found(String host, int port) {
         Target target = target(host, port);
-        target.listed = true;
         target.attempt++;
         target.checking = false;
         setState(target, State.ONLINE);
@@ -118,10 +89,6 @@ final class PrinterConnectionCheck {
                 }
             });
         });
-    }
-
-    boolean canConnect() {
-        return selected != null && selected.state == State.ONLINE;
     }
 
     private Target target(String host, int port) {

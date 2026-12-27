@@ -350,6 +350,8 @@
   "In use": "Вибрано",
   "This printer": "Цей принтер",
   "The printer's IP address or name": "IP-адреса або назва принтера",
+  "Add printer": "Додати принтер",
+  "Leave it empty to remove this printer": "Залиште порожнім, щоб видалити цей принтер",
   "That is not an address. It looks like 192.168.1.50": "Це не адреса. Вона має вигляд 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "Перемикання перезапускає екран. Принтери далі роблять своє.",
   "Macro buttons": "Кнопки макросів",

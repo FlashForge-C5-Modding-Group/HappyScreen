@@ -38,6 +38,15 @@ public:
                 j_[saved] = override_json[saved];
             }
         }
+        // the printers, as many as there are
+        const auto moonraker = override_json.find("moonraker");
+        if (moonraker != override_json.end() && moonraker->is_object()) {
+            for (const auto& [key, value] : moonraker->items()) {
+                if (key.rfind("host_", 0) == 0 || key.rfind("port_", 0) == 0) {
+                    j_["moonraker"][key] = value;
+                }
+            }
+        }
         return true;
     }
 
@@ -82,21 +91,48 @@ public:
         return true;
     }
 
-    // The two printers this screen can show: the first is [moonraker] host and
-    // port, the second host_2 and port_2, and "use" is the one it connects to.
+    // The printers this screen can show: the first is [moonraker] host and port,
+    // the next host_2 and port_2, then host_3 and port_3 and so on. "use" is the
+    // one it connects to.
     struct Printer {
         std::string host;  // empty when it is not set
         uint32_t port;
     };
     Printer printer(int number) const {
-        const std::string suffix = number == 2 ? "_2" : "";
+        const std::string suffix = printer_suffix(number);
         return {get<std::string>("/moonraker/host" + suffix), get<uint32_t>("/moonraker/port" + suffix, 7125)};
     }
+    // The first, and the others that are set. One that is removed leaves its
+    // number free, so that the rest keep theirs.
+    std::vector<int> printers() const {
+        std::vector<int> numbers;
+        const json* moonraker = find("/moonraker");
+        if (moonraker != nullptr && moonraker->is_object()) {
+            for (const auto& [key, value] : moonraker->items()) {
+                long long number;
+                if (key.rfind("host_", 0) == 0 && parse_int(key.substr(5), number) && number > 1 &&
+                    number <= INT32_MAX && !printer(static_cast<int>(number)).host.empty()) {
+                    numbers.push_back(static_cast<int>(number));
+                }
+            }
+        }
+        numbers.push_back(1);
+        std::sort(numbers.begin(), numbers.end());
+        return numbers;
+    }
+    int free_printer() const {
+        int number = 2;
+        while (!printer(number).host.empty()) {
+            number++;
+        }
+        return number;
+    }
     int printer_in_use() const {
-        return get<int32_t>("/moonraker/use", 1) == 2 && !printer(2).host.empty() ? 2 : 1;
+        const int32_t number = get<int32_t>("/moonraker/use", 1);
+        return number > 1 && !printer(number).host.empty() ? number : 1;
     }
     bool set_printer(int number, const Printer& printer) {
-        const std::string suffix = number == 2 ? "_2" : "";
+        const std::string suffix = printer_suffix(number);
         const ConfigOverride file(writable_path());
         if (!file.set_moonraker("host" + suffix, printer.host) ||
             !file.set_moonraker("port" + suffix, std::to_string(printer.port))) {
@@ -197,7 +233,9 @@ private:
         "/ui/light_off_sec", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays",
         "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/gradients", "/ui/snake_best", "/ui/stack_best",
         "/ui/recent_filaments", "/ui/cleared_print", "/ui/files_by_name", "/ui/preheat_presets",
-        "/theme/mode", "/moonraker/host_2", "/moonraker/port_2", "/moonraker/use", "/ui/move_area"};
+        "/theme/mode", "/moonraker/use", "/ui/move_area"};
+
+    static std::string printer_suffix(int number) { return number > 1 ? "_" + std::to_string(number) : ""; }
 
     // Some are asked for with every update: this follows "/ui/language" without
     // the strings a json_pointer makes of it.

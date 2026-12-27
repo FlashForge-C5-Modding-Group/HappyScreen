@@ -350,6 +350,8 @@
   "In use": "Dipakai",
   "This printer": "Printer ini",
   "The printer's IP address or name": "Alamat IP atau nama printer",
+  "Add printer": "Tambah printer",
+  "Leave it empty to remove this printer": "Kosongkan untuk menghapus printer ini",
   "That is not an address. It looks like 192.168.1.50": "Itu bukan alamat. Contohnya 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "Berganti printer memulai ulang layar. Printer tetap melanjutkan pekerjaannya.",
   "Macro buttons": "Tombol makro",

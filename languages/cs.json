@@ -350,6 +350,8 @@
   "In use": "Používá se",
   "This printer": "Tato tiskárna",
   "The printer's IP address or name": "IP adresa nebo název tiskárny",
+  "Add printer": "Přidat tiskárnu",
+  "Leave it empty to remove this printer": "Nechte prázdné pro odebrání této tiskárny",
   "That is not an address. It looks like 192.168.1.50": "To není adresa. Vypadá jako 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "Přepnutí restartuje obrazovku. Tiskárny pokračují ve své práci.",
   "Macro buttons": "Tlačítka maker",

@@ -82,6 +82,7 @@ void PrintersPage::open() {
   body = create_row(page);
   style_subpage(page, body);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+  manage_scroll(body);
   build();
 }
 
@@ -98,7 +99,7 @@ void PrintersPage::build() {
   lv_obj_clean(body);
   const auto *conf = Config::get_instance();
   const int in_use = conf->printer_in_use();
-  for (const int number : {1, 2}) {
+  for (const int number : conf->printers()) {
     const Config::Printer printer = conf->printer(number);
     auto *card = lv_obj_create(body);
     lv_obj_add_style(card, &styles().row_card, 0);
@@ -113,7 +114,7 @@ void PrintersPage::build() {
     lv_obj_set_flex_flow(words, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(words, 0, 0);
     auto *name = lv_label_create(words);
-    lv_label_set_text(name, number == 1 ? "Printer 1" : "Printer 2");
+    lv_label_set_text(name, fmt::format("Printer {}", number).c_str());
     lv_obj_add_style(name, &styles().dim_label, 0);
     auto *address = lv_label_create(words);
     (lv_label_set_text)(address, printer.host.empty() ? I18n::tr("Not set") : text(printer).c_str());
@@ -136,10 +137,15 @@ void PrintersPage::build() {
     });
     set_action_btn(choose, number != in_use && !printer.host.empty(), theme_primary());
   }
+  auto *add = create_text_btn(body, "Add printer", [](lv_event_t *e) {
+    static_cast<PrintersPage *>(lv_event_get_user_data(e))->edit(Config::get_instance()->free_printer());
+  }, this);
+  lv_obj_set_size(add, LV_PCT(100), scale_r(38));
   auto *note = lv_label_create(body);
   lv_label_set_text(note, "Switching restarts the screen. The printers carry on with what they are doing.");
   lv_obj_set_width(note, LV_PCT(100));
   lv_obj_add_style(note, &styles().dim_label, 0);
+  refresh_scroll(body);
 }
 
 void PrintersPage::use(int number) {
@@ -162,16 +168,19 @@ void PrintersPage::edit(int number) {
   lv_obj_set_scrollable(box, false);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
   auto *title = lv_label_create(box);
-  lv_label_set_text(title, number == 1 ? "Printer 1" : "Printer 2");
+  lv_label_set_text(title, fmt::format("Printer {}", number).c_str());
   lv_obj_set_style_text_font(title, scale_font(16), 0);
   input = lv_textarea_create(box);
   lv_textarea_set_one_line(input, true);
   lv_textarea_set_max_length(input, 64);
   lv_obj_set_width(input, LV_PCT(100));
   lv_textarea_set_placeholder_text(input, "192.168.1.50");
-  lv_textarea_set_text(input, text(Config::get_instance()->printer(number)).c_str());
+  const std::string address = text(Config::get_instance()->printer(number));
+  lv_textarea_set_text(input, address.c_str());
   hint = lv_label_create(box);
-  lv_label_set_text(hint, "The printer's IP address or name");
+  // the first is always there to go back to
+  lv_label_set_text(hint, number == 1 || address.empty() ? "The printer's IP address or name"
+                                                         : "Leave it empty to remove this printer");
   lv_obj_set_width(hint, LV_PCT(100));
   lv_obj_add_style(hint, &styles().dim_label, 0);
   auto *keys = lv_keyboard_create(box);
@@ -209,13 +218,14 @@ void PrintersPage::save() {
     return;
   }
   Config::Printer printer;
-  // the first is always there to go back to
-  if (!parse(lv_textarea_get_text(input), &printer) || (editing == 1 && printer.host.empty())) {
+  auto *conf = Config::get_instance();
+  // nothing removes one that was there, but not the first
+  if (!parse(lv_textarea_get_text(input), &printer) ||
+      (printer.host.empty() && (editing == 1 || conf->printer(editing).host.empty()))) {
     lv_label_set_text(hint, "That is not an address. It looks like 192.168.1.50");
     lv_obj_set_style_text_color(hint, col(DANGER), 0);
     return;
   }
-  auto *conf = Config::get_instance();
   const int before = conf->printer_in_use();
   const std::string old = text(conf->printer(before));
   if (!conf->set_printer(editing, printer)) {

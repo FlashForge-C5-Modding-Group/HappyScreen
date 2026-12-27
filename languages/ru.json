@@ -350,6 +350,8 @@
   "In use": "Активен",
   "This printer": "Этот принтер",
   "The printer's IP address or name": "IP-адрес или имя принтера",
+  "Add printer": "Добавить принтер",
+  "Leave it empty to remove this printer": "Оставьте пустым, чтобы удалить этот принтер",
   "That is not an address. It looks like 192.168.1.50": "Это не адрес. Он выглядит как 192.168.1.50",
   "Switching restarts the screen. The printers carry on with what they are doing.": "При смене экран перезапустится. Принтеры продолжат работу.",
   "Macro buttons": "Кнопки макросов",
