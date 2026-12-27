@@ -534,7 +534,8 @@ void MainPanel::update_overview() {
   show(*nozzle_card, nozzle);
   show(*bed_card, "heater_bed");
   preheat.update();
-  const std::string fan_speed = fmt::format("{}%", fan_panel.speed());
+  const int fastest_fan = fan_panel.speed();
+  const std::string fan_speed = fastest_fan < 0 ? "" : fmt::format("{}%", fastest_fan);
   action_btn.set_value(fan_speed.c_str());
   home_tiles["fans"]->set_value(fan_speed.c_str());
   const auto &speed = s->get({"printer_state", "gcode_move", "speed_factor"});
@@ -706,12 +707,10 @@ void MainPanel::consume(json &j) {
 
   const json &pstat_state = json_at(status, {"print_stats", "state"});
   if (!pstat_state.is_null()) {
+    print_status_panel.note_state(pstat_state.template get<std::string>());
     update_print_tab();
     update_actions(pstat_state.template get<std::string>());
     load_last_print();
-    if (pstat_state == "complete") {
-      print_status_panel.note_finished();
-    }
   } else if (print_percent >= 0) {
     const json &progress = json_at(status, {"virtual_sdcard", "progress"});
     if (progress.is_number() && static_cast<int>(progress.template get<double>() * 100) != print_percent) {

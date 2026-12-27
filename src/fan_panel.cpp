@@ -75,29 +75,34 @@ void FanPanel::consume(json &j) {
   }
 }
 
+// the part fan, SET_FAN_SPEED's and SET_PIN's; the rest follow a temperature
+bool FanPanel::settable(const std::string &key) {
+  if (key == "fan_generic pcb_fan" || key == "fan_generic heat_ctl_fan") {
+    // c5_board_fans sets these two again every second
+    const json &objects = State::get_instance()->get({"printer_objs", "objects"});
+    return std::find(objects.begin(), objects.end(), "c5_board_fans") == objects.end();
+  }
+  return key == "fan" || key.rfind("fan_generic ", 0) == 0 || key.rfind("output_pin ", 0) == 0;
+}
+
 void FanPanel::create_fans(json &f) {
   std::lock_guard<std::mutex> lock(lv_lock);
   dials.clear();
   fans.clear();
-  const json &objects = State::get_instance()->get_data("/printer_objs/objects"_json_pointer);
-  const bool board_fans = std::find(objects.begin(), objects.end(), "c5_board_fans") != objects.end();
   for (auto &item : f.items()) {
     fans.push_back(item.key());
-    // the part fan, SET_FAN_SPEED's and SET_PIN's; the rest follow a temperature,
-    // and c5_board_fans sets its two again every second
-    const bool board = board_fans && (item.key() == "fan_generic pcb_fan" || item.key() == "fan_generic heat_ctl_fan");
-    const bool settable = !board && (item.key() == "fan" || item.key().rfind("fan_generic ", 0) == 0 ||
-                          item.key().rfind("output_pin ", 0) == 0);
     dials.add(item.key(), item.value()["display_name"].template get<std::string>(),
-              settable ? DialList::Control::Percent : DialList::Control::None);
+              settable(item.key()) ? DialList::Control::Percent : DialList::Control::None);
   }
   dials.finish();
 }
 
 int FanPanel::speed() const {
-  int fastest = 0;
+  int fastest = -1;
   for (const auto &fan : fans) {
-    fastest = std::max(fastest, read_percent(State::get_instance()->get({"printer_state", fan})));
+    if (settable(fan)) {
+      fastest = std::max({fastest, 0, read_percent(State::get_instance()->get({"printer_state", fan}))});
+    }
   }
   return fastest;
 }

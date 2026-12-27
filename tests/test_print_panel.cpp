@@ -775,6 +775,38 @@ static void test_print_status(KWebSocketClient &ws, std::mutex &lock) {
   assert(shown("Print again") && shown("Cooldown") && !shown("Pause"));
   update({{"extruder1", {{"target", 0}}}});
   assert(!shown("Cooldown"));
+
+  // The display sleeps from here: only the state arrives as it changes, the rest comes
+  // merged on waking up. Another print began and is still going...
+  const auto asleep = [&](std::initializer_list<const char *> states, const char *file) {
+    for (const char *state : states) {
+      status->note_state(state);
+    }
+    json patch = {{"print_stats", {{"state", *(states.end() - 1)}, {"filename", file}}}};
+    update(patch);
+  };
+  update({{"print_stats", {{"state", "printing"}, {"filename", "b.gcode"}}}});
+  auto late = take("server.files.metadata");
+  asleep({"complete", "standby", "printing"}, "c.gcode");
+  assert(has(page, "c") && !has(page, "b") && has(page, "Printing"));
+  assert(take("server.files.metadata").params["filename"] == "c.gcode");
+  json layers_of_b = {{"result", {{"layer_count", 77}, {"thumbnails", json::array()}}}};
+  late.callback(layers_of_b);  // the answer about the one before
+  update({{"print_stats", {{"print_duration", 1}}}});
+  assert(!has(page, "0 / 77"));
+  // ... or is paused, or done as well
+  asleep({"cancelled", "printing", "paused"}, "d.gcode");
+  assert(has(page, "d") && shown("Resume") && !shown("Pause"));
+  assert(take("server.files.metadata").params["filename"] == "d.gcode");
+  asleep({"printing", "complete", "printing", "complete"}, "e.gcode");
+  assert(has(page, "e") && has(page, "Print complete") && status->is_foreground());
+  assert(take("server.files.metadata").params["filename"] == "e.gcode");
+  // waking up during the same print changes nothing
+  update({{"print_stats", {{"state", "printing"}, {"filename", "f.gcode"}}}});
+  take("server.files.metadata");
+  asleep({"paused", "printing"}, "f.gcode");
+  assert(has(page, "f") && requests.empty());
+
   status->background();
   requests.clear();
   State::get_instance()->reset();
@@ -2393,6 +2425,21 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   measure(0);
   assert(find_label(fan_page, "0 rpm", true) && !find_label(fan_page, "5700 rpm"));
   select_page(tabs, 0);
+
+  // The tile has the fastest of those that can be set, and nothing without one.
+  const auto tile_says = [&](const char *text) {
+    json turning = {{"heater_fan hotend", {{"speed", 1.0}}}};
+    State::get_instance()->set_data("printer_state", turning, "");
+    json changed = {{"params", json::array({turning})}};
+    main.consume(changed);
+    return find_label(button_of(control, "Fans"), text) != nullptr;
+  };
+  assert(tile_says("50%") && !tile_says("100%"));
+  json follows = {{"heater_fan hotend", {{"display_name", "Hotend"}}}};
+  main.create_fans(follows);
+  assert(tile_says("") && !tile_says("0%") && !tile_says("100%"));
+  main.create_fans(fans);
+  requests.clear();
 
   // One that follows a heater shows its speed and cannot be picked, or set.
   assert(lv_obj_is_clickable(button_of(fan_page, "Part cooling")));

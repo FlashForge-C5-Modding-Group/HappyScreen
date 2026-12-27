@@ -22,8 +22,10 @@ class FanPanel : public NotifyConsumer {
   void create_fans(json &f);
   void foreground();
   void background();
-  // the fastest fan, in percent
+  // the fastest of those that can be set, in percent, or -1 without one
   int speed() const;
+  // whether it is set by hand: the others follow a temperature by themselves
+  static bool settable(const std::string &key);
 
  private:
   // the gcode that sets one fan to a fraction, by the kind of object it is

@@ -4,6 +4,7 @@
 #include "background.h"
 #include "config.h"
 #include "exclude_object_panel.h"
+#include "fan_panel.h"
 #include "finetune_panel.h"
 #include "state.h"
 #include "utils.h"
@@ -220,7 +221,7 @@ void PrintStatusPanel::show_fans() {
   for (const auto &fan : fan_speeds) {
     fastest = std::max(fastest, fan.second);
   }
-  fans.update_label(fmt::format("{}%", fastest).c_str());
+  fans.update_label(fan_speeds.empty() ? "--" : fmt::format("{}%", fastest).c_str());
 }
 
 void PrintStatusPanel::show_filename() {
@@ -350,9 +351,23 @@ void PrintStatusPanel::show_filament_used() {
   filament_used->update_label(text.c_str());
 }
 
-void PrintStatusPanel::note_finished() {
-  finished_at = std::time(nullptr);
-  show_finish();
+static bool under_way(const std::string &state) {
+  return state == "printing" || state == "paused";
+}
+
+void PrintStatusPanel::note_state(const std::string &state) {
+  if (state == noted_state_) {
+    return;
+  }
+  // Not on a filename change: clearing a finished print sends an empty filename,
+  // and reprinting the same file sends none
+  if (under_way(state) && !under_way(noted_state_)) {
+    new_print_ = true;
+    finished_at = 0;
+  } else if (state == "complete") {
+    finished_at = std::time(nullptr);
+  }
+  noted_state_ = state;
 }
 
 void PrintStatusPanel::show_progress(int percent) {
@@ -420,7 +435,7 @@ void PrintStatusPanel::reset() {
   time_left.update_label("...");
   estimated_time_s = 0;
   remaining_s = -1;
-  finished_at = 0;
+  current_file = json();
   filament_used.reset();
   resumed_ = false;
   finetune_panel.new_print();
@@ -447,6 +462,9 @@ void PrintStatusPanel::init(json &fan_cfgs) {
   fan_speeds.clear();
   for (auto &f : fan_cfgs.items()) {
     std::string fan_name = f.key();
+    if (!FanPanel::settable(fan_name)) {
+      continue;
+    }
 
     auto fan_value = State::get_instance()->get_data(json::json_pointer(fmt::format("/printer_state/{}/value", fan_name)));
     if (!fan_value.is_null()) {
@@ -468,6 +486,9 @@ void PrintStatusPanel::init(json &fan_cfgs) {
   populate();
   json &pstat_state = State::get_instance()->get_data("/printer_state/print_stats/state"_json_pointer);
   print_state_ = pstat_state.is_null() ? "" : pstat_state.template get<std::string>();
+  noted_state_ = print_state_;
+  new_print_ = false;
+  finished_at = 0;
   if (!pstat_state.is_null()) {
     auto pstatus = pstat_state.template get<std::string>();
     if (pstatus != "printing" && pstatus != "paused") {
@@ -510,6 +531,9 @@ void PrintStatusPanel::populate() {
 }
 
 void PrintStatusPanel::handle_metadata(const std::string &gcode_file, json &j) {
+  if (gcode_file != filename) {
+    return;  // another print has begun since
+  }
   auto eta = j["/result/estimated_time"_json_pointer];
   if (!eta.is_null()) {
     estimated_time_s = static_cast<uint32_t>(eta.template get<float>());
@@ -526,6 +550,10 @@ void PrintStatusPanel::handle_metadata(const std::string &gcode_file, json &j) {
   }
 
   current_file = j["/result"_json_pointer];
+  if (print_state_ == "complete") {
+    std::lock_guard<std::mutex> lock(lv_lock);
+    show_filament_used();  // now with its weight
+  }
 
   auto thumb_detail = KUtils::get_thumbnail(gcode_file, j, scale_w(180));
   std::string fullpath = thumb_detail.first;
@@ -555,13 +583,15 @@ void PrintStatusPanel::consume(json &j) {
   if (!pstate.is_null()) {
     auto print_status = pstate.template get<std::string>();
 	  
-    // a print starts on any move into printing except a resume. Not on a
-    // filename change: clearing a finished print sends an empty filename, and
-    // reprinting the same file sends none
-    if (print_status == "printing" && print_state_ != "printing" && print_state_ != "paused") {
+    note_state(print_status);
+    if (new_print_) {
+      new_print_ = false;
+      print_state_.clear();  // the one before's
       reset();
       populate(); // State already holds this update's filename
-      foreground(); // auto move to front when print is detected
+      if (under_way(print_status)) {
+        foreground(); // auto move to front when print is detected
+      }
     }
     const bool just_finished = print_status == "complete" && print_state_ != "complete";
     if (print_status == "printing") {

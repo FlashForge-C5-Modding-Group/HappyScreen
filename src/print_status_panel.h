@@ -30,8 +30,9 @@ class PrintStatusPanel : public NotifyConsumer {
   bool is_foreground() const;
   // "Done at 14:35", what is left without a clock, or "" when that is unknown
   std::string finish_text(bool or_left);
-  // the print is done: called at once, also while the display sleeps
-  void note_finished();
+  // Klipper's print state: told at once, also while the display sleeps. What consume()
+  // gets on waking up only has the last one, not that another print began meanwhile.
+  void note_state(const std::string &state);
   // it went away by itself: Back, or the print stopped
   std::function<void()> closed;
 
@@ -105,6 +106,8 @@ class PrintStatusPanel : public NotifyConsumer {
   int32_t remaining_s = -1;  // -1 unknown
   int64_t finish_at = 0;     // as shown; heating and pauses move it
   int64_t finished_at = 0;   // 0 while it is not, or when that was not seen
+  std::string noted_state_;
+  bool new_print_ = false;   // begun, and not on this page yet
 
   // flow rate
   std::time_t flow_ts;
