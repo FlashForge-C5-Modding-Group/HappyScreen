@@ -6,7 +6,7 @@
 
 #include <unistd.h>
 #include <vector>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include "config.h"
 #include "first_config.h"
 #include "logger.h"

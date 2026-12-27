@@ -5,7 +5,7 @@
 #include "simple_dialog.h"
 #include "theme.h"
 
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <cctype>

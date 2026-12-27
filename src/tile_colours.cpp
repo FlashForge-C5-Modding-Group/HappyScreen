@@ -6,7 +6,7 @@
 #include "mmu_panel.h"  // create_popout, parse_colour
 #include "theme.h"
 
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 #include <map>
 #include <sstream>

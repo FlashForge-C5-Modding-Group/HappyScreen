@@ -1,7 +1,7 @@
 // logger.h
 #pragma once
 #define FMT_HEADER_ONLY
-#include <fmt/core.h>
+#include <fmt/format.h>
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif

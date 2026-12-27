@@ -12,7 +12,7 @@
 
 #include <algorithm>
 #include <ctime>
-#include <fmt/core.h>
+#include <fmt/format.h>
 
 using namespace Theme;
 
