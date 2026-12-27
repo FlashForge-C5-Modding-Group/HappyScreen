@@ -1,4 +1,5 @@
 #include "party.h"
+#include "draw.h"
 
 #include "benchy_shape.h"
 #include "lvgl/lvgl.h"
@@ -32,20 +33,20 @@ static std::vector<Noodle> noodles;
 static std::vector<float> headings;  // of each noodle
 static lv_point_t look = {0, 0};     // where the eyes do
 
-static int screen_w() { return lv_disp_get_hor_res(nullptr); }
-static int screen_h() { return lv_disp_get_ver_res(nullptr); }
+static int screen_w() { return lv_display_get_horizontal_resolution(nullptr); }
+static int screen_h() { return lv_display_get_vertical_resolution(nullptr); }
 static float between(float low, float high) { return low + (high - low) * lv_rand(0, 1000) / 1000.0f; }
 
 static lv_area_t around(float x, float y, float reach_x, float reach_y) {
-  return {static_cast<lv_coord_t>(x - reach_x), static_cast<lv_coord_t>(y - reach_y),
-          static_cast<lv_coord_t>(x + reach_x), static_cast<lv_coord_t>(y + reach_y)};
+  return {static_cast<int32_t>(x - reach_x), static_cast<int32_t>(y - reach_y),
+          static_cast<int32_t>(x + reach_x), static_cast<int32_t>(y + reach_y)};
 }
 
 static void redraw(const lv_area_t &area) { lv_obj_invalidate_area(stage, &area); }
 
 static bool finger(lv_point_t *point) {
   lv_indev_t *indev = lv_indev_get_next(nullptr);
-  if (indev == nullptr || lv_disp_get_inactive_time(nullptr) > 2 * STEP_MS) {
+  if (indev == nullptr || lv_display_get_inactive_time(nullptr) > 2 * STEP_MS) {
     return false;
   }
   lv_indev_get_point(indev, point);
@@ -76,13 +77,13 @@ static bool step_confetti() {
   return any;
 }
 
-static void draw_confetti(lv_draw_ctx_t *ctx) {
+static void draw_confetti(lv_layer_t *ctx) {
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
   for (const Piece &piece : pieces) {
     const lv_area_t area = around(piece.x, piece.y, scale_r(4) * std::fabs(std::cos(piece.turned)),
                                   scale_r(5) * (0.5f + 0.5f * std::fabs(std::sin(piece.turned * 0.7f))));
-    if (_lv_area_is_on(&area, ctx->clip_area)) {
+    if (lv_area_is_on(&area, &ctx->_clip_area)) {
       dsc.bg_color = piece.colour;
       lv_draw_rect(ctx, &dsc, &area);
     }
@@ -94,7 +95,7 @@ static constexpr int CROSSING = 8 * SECOND;
 static constexpr int LEFT = 362, TOP = 84, WIDTH = 890, HEIGHT = 710;  // of the drawing, and in it:
 static constexpr int WATER = 725, FUNNEL_X = 725, FUNNEL_Y = 84, PORTHOLE_X = 1163, PORTHOLE_Y = 498;
 static std::vector<lv_color32_t> paint;
-static lv_img_dsc_t boat;
+static lv_image_dsc_t boat;
 
 static float boat_px() { return scale_r(125) / static_cast<float>(WIDTH); }
 
@@ -150,14 +151,14 @@ class Brush {
       }
       const int over = __builtin_popcount(dots[i]) * 255 / 16;
       lv_color32_t &p = paint[i];
-      const int alpha = over + p.ch.alpha * (255 - over) / 255;
+      const int alpha = over + p.alpha * (255 - over) / 255;
       const auto mix = [&](int above, int below) {
         return static_cast<uint8_t>((above * over + below * (alpha - over)) / alpha);
       };
-      p.ch.red = mix(colour >> 16 & 0xFF, p.ch.red);
-      p.ch.green = mix(colour >> 8 & 0xFF, p.ch.green);
-      p.ch.blue = mix(colour & 0xFF, p.ch.blue);
-      p.ch.alpha = static_cast<uint8_t>(alpha);
+      p.red = mix(colour >> 16 & 0xFF, p.red);
+      p.green = mix(colour >> 8 & 0xFF, p.green);
+      p.blue = mix(colour & 0xFF, p.blue);
+      p.alpha = static_cast<uint8_t>(alpha);
       dots[i] = 0;
     }
   }
@@ -197,7 +198,9 @@ static void paint_boat() {
     brush.apply(colour);
   }
   boat = {};
-  boat.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+  boat.header.magic = LV_IMAGE_HEADER_MAGIC;
+  boat.header.cf = LV_COLOR_FORMAT_ARGB8888;
+  boat.header.stride = w * sizeof(paint[0]);
   boat.header.w = w;
   boat.header.h = h;
   boat.data_size = paint.size() * sizeof(paint[0]);
@@ -207,14 +210,14 @@ static void paint_boat() {
 // its upper left corner
 static lv_point_t boat_at() {
   const float px = boat_px(), before = WIDTH * px * 1.4f;  // the smoke is behind it
-  return {static_cast<lv_coord_t>(-WIDTH * px + (screen_w() + before) * steps / CROSSING),
-          static_cast<lv_coord_t>(screen_h() - (WATER + 40 - TOP) * px + 20 * px * std::sin(steps * 0.12f))};
+  return {static_cast<int32_t>(-WIDTH * px + (screen_w() + before) * steps / CROSSING),
+          static_cast<int32_t>(screen_h() - (WATER + 40 - TOP) * px + 20 * px * std::sin(steps * 0.12f))};
 }
 static lv_area_t boat_area() {
   const lv_point_t at = boat_at();
   const float px = boat_px();
-  return {static_cast<lv_coord_t>(at.x - 200 * px), static_cast<lv_coord_t>(at.y - 260 * px),
-          static_cast<lv_coord_t>(at.x + (WIDTH + 100) * px), static_cast<lv_coord_t>(screen_h())};
+  return {static_cast<int32_t>(at.x - 200 * px), static_cast<int32_t>(at.y - 260 * px),
+          static_cast<int32_t>(at.x + (WIDTH + 100) * px), static_cast<int32_t>(screen_h())};
 }
 
 static bool step_benchy() {
@@ -224,7 +227,7 @@ static bool step_benchy() {
   return steps < CROSSING;
 }
 
-static void draw_benchy(lv_draw_ctx_t *ctx) {
+static void draw_benchy(lv_layer_t *ctx) {
   const lv_point_t at = boat_at();
   const float px = boat_px();
   // smoke, larger and fainter the older it is
@@ -240,11 +243,12 @@ static void draw_benchy(lv_draw_ctx_t *ctx) {
                                   at.y + (FUNNEL_Y - TOP - 20 - 150 * age) * px, r, r);
     lv_draw_rect(ctx, &dsc, &puff);
   }
-  lv_draw_img_dsc_t picture;
-  lv_draw_img_dsc_init(&picture);
-  const lv_area_t area = {at.x, at.y, static_cast<lv_coord_t>(at.x + boat.header.w - 1),
-                          static_cast<lv_coord_t>(at.y + boat.header.h - 1)};
-  lv_draw_img(ctx, &picture, &area, &boat);
+  lv_draw_image_dsc_t picture;
+  lv_draw_image_dsc_init(&picture);
+  picture.src = &boat;
+  const lv_area_t area = {at.x, at.y, static_cast<int32_t>(at.x + boat.header.w - 1),
+                          static_cast<int32_t>(at.y + boat.header.h - 1)};
+  lv_draw_image(ctx, &picture, &area);
   // the sea, over the keel
   dsc.bg_opa = LV_OPA_COVER;
   dsc.bg_color = lv_color_hex(0x2F8FD0);
@@ -294,8 +298,8 @@ static bool step_spaghetti() {
     }
     const lv_point_t from = noodle.back();
     headings[i] += between(-0.7f, 0.7f) + 0.12f * (i % 2 == 0 ? 1 : -1);  // loops, as it does
-    lv_point_t to = {static_cast<lv_coord_t>(from.x + length * std::cos(headings[i])),
-                     static_cast<lv_coord_t>(from.y + length * std::sin(headings[i]))};
+    lv_point_t to = {static_cast<int32_t>(from.x + length * std::cos(headings[i])),
+                     static_cast<int32_t>(from.y + length * std::sin(headings[i]))};
     if (to.x < 0 || to.x > screen_w() || to.y < 0 || to.y > screen_h()) {
       headings[i] += 3.14f;
       to = from;
@@ -306,7 +310,7 @@ static bool step_spaghetti() {
   return !noodles.empty() && steps < 20 * SECOND;
 }
 
-static void draw_spaghetti(lv_draw_ctx_t *ctx) {
+static void draw_spaghetti(lv_layer_t *ctx) {
   static constexpr uint32_t PASTA[] = {0xF6D98B, 0xEFC969, 0xFBE6AE};
   lv_draw_line_dsc_t line;
   lv_draw_line_dsc_init(&line);
@@ -319,8 +323,8 @@ static void draw_spaghetti(lv_draw_ctx_t *ctx) {
       line.color = lv_color_hex(edge ? 0xB98A35 : PASTA[n % 3]);
       for (size_t i = 1; i < noodle.size(); i++) {
         const lv_area_t area = segment_area(noodle[i - 1], noodle[i]);
-        if (_lv_area_is_on(&area, ctx->clip_area)) {
-          lv_draw_line(ctx, &line, &noodle[i - 1], &noodle[i]);
+        if (lv_area_is_on(&area, &ctx->_clip_area)) {
+          Draw::line(ctx, line, noodle[i - 1], noodle[i]);
         }
       }
     }
@@ -330,8 +334,8 @@ static void draw_spaghetti(lv_draw_ctx_t *ctx) {
 // ---- googly eyes: each pupil hangs on a spring
 static int eye_r() { return scale_r(38); }
 static lv_point_t eye_at(int side) {
-  return {static_cast<lv_coord_t>(screen_w() / 2 + (side == 0 ? -1 : 1) * scale_r(44)),
-          static_cast<lv_coord_t>(screen_h() / 2 - scale_r(20))};
+  return {static_cast<int32_t>(screen_w() / 2 + (side == 0 ? -1 : 1) * scale_r(44)),
+          static_cast<int32_t>(screen_h() / 2 - scale_r(20))};
 }
 
 static bool step_eyes() {
@@ -361,7 +365,7 @@ static bool step_eyes() {
   return steps < 8 * SECOND;
 }
 
-static void draw_eyes(lv_draw_ctx_t *ctx) {
+static void draw_eyes(lv_layer_t *ctx) {
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
   dsc.radius = LV_RADIUS_CIRCLE;
@@ -389,7 +393,7 @@ static void draw_eyes(lv_draw_ctx_t *ctx) {
 
 // ----
 static void draw(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_layer_t *ctx = lv_event_get_layer(e);
   switch (show) {
     case CONFETTI: draw_confetti(ctx); break;
     case BENCHY: draw_benchy(ctx); break;
@@ -407,7 +411,8 @@ static void start(Show what) {
   lv_obj_remove_style_all(stage);
   lv_obj_set_size(stage, LV_PCT(100), LV_PCT(100));
   // the stop button has to work through all of it
-  lv_obj_clear_flag(stage, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_clickable(stage, false);
+  lv_obj_set_scrollable(stage, false);
   lv_obj_add_event_cb(stage, draw, LV_EVENT_DRAW_MAIN, nullptr);
   lv_obj_update_layout(stage);
   timer = lv_timer_create([](lv_timer_t *) { step(); }, STEP_MS, nullptr);
@@ -435,15 +440,15 @@ void benchy() {
 void spaghetti() {
   start(SPAGHETTI);
   for (int i = 0; i < 14; i++) {
-    noodles.push_back({{static_cast<lv_coord_t>(screen_w() * between(0.1f, 0.9f)),
-                        static_cast<lv_coord_t>(screen_h() * between(0.1f, 0.9f))}});
+    noodles.push_back({{static_cast<int32_t>(screen_w() * between(0.1f, 0.9f)),
+                        static_cast<int32_t>(screen_h() * between(0.1f, 0.9f))}});
     headings.push_back(between(0, 6.28f));
   }
 }
 
 void eyes() {
   start(EYES);
-  look = {static_cast<lv_coord_t>(screen_w() / 2), static_cast<lv_coord_t>(screen_h())};
+  look = {static_cast<int32_t>(screen_w() / 2), static_cast<int32_t>(screen_h())};
   pieces.resize(2);
 }
 
@@ -460,18 +465,18 @@ void step() {
 void stop() {
   show = NOTHING;
   if (timer != nullptr) {
-    lv_timer_del(timer);
+    lv_timer_delete(timer);
     timer = nullptr;
   }
   if (stage != nullptr) {
-    lv_obj_del_async(stage);  // it may be this one's own touch
+    lv_obj_delete_async(stage);  // it may be this one's own touch
     stage = nullptr;
   }
   pieces.clear();
   noodles.clear();
   headings.clear();
   if (!paint.empty()) {
-    lv_img_cache_invalidate_src(&boat);
+    lv_image_cache_drop(&boat);
     paint = {};
   }
 }

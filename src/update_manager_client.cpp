@@ -25,7 +25,7 @@ void UpdateManagerClient::start() {
   if (console != nullptr || checking != nullptr) {
     return;
   }
-  checking = create_simple_dialog(lv_scr_act(), UPDATE_BUTTON_TITLE, "Checking for updates...", false, false);
+  checking = create_simple_dialog(lv_screen_active(), UPDATE_BUTTON_TITLE, "Checking for updates...", false, false);
 
   // A refresh asks GitHub now; Moonraker refuses it while printing or busy,
   // and then the status it already has will do.
@@ -62,13 +62,13 @@ void UpdateManagerClient::handle_status(json &j) {
 
   if (j.contains("error")) {
     const std::string msg = j.value("/error/message"_json_pointer, std::string("Moonraker did not answer"));
-    create_simple_dialog(lv_scr_act(), UPDATE_BUTTON_TITLE " Failed", msg.c_str(), true, true);
+    create_simple_dialog(lv_screen_active(), UPDATE_BUTTON_TITLE " Failed", msg.c_str(), true, true);
     return;
   }
 
   const auto info_ptr = json::json_pointer(std::string("/result/version_info/") + UPDATE_APP);
   if (!j.contains(info_ptr) || !j[info_ptr].is_object()) {
-    create_simple_dialog(lv_scr_act(), UPDATE_BUTTON_TITLE " Failed",
+    create_simple_dialog(lv_screen_active(), UPDATE_BUTTON_TITLE " Failed",
                          "Moonraker has no COSMOS updater configured.", true, true);
     return;
   }
@@ -88,13 +88,13 @@ void UpdateManagerClient::handle_status(json &j) {
         msg += "\n" + w.template get<std::string>();
       }
     }
-    create_simple_dialog(lv_scr_act(), UPDATE_BUTTON_TITLE " Failed", msg.c_str(), true, true);
+    create_simple_dialog(lv_screen_active(), UPDATE_BUTTON_TITLE " Failed", msg.c_str(), true, true);
     return;
   }
 
   if (!update_available(info)) {
     const std::string msg = "COSMOS " + version + " is up to date.";
-    create_simple_dialog(lv_scr_act(), UPDATE_BUTTON_TITLE, msg.c_str(), true, false);
+    create_simple_dialog(lv_screen_active(), UPDATE_BUTTON_TITLE, msg.c_str(), true, false);
     return;
   }
 
@@ -113,7 +113,7 @@ void UpdateManagerClient::handle_status(json &j) {
   options.highlighted_button_idx = 1;
   options.result_cb = &UpdateManagerClient::confirm_cb;
   options.user_data = this;
-  create_configurable_dialog(lv_scr_act(), UPDATE_BUTTON_TITLE, msg.c_str(), options);
+  create_configurable_dialog(lv_screen_active(), UPDATE_BUTTON_TITLE, msg.c_str(), options);
 }
 
 void UpdateManagerClient::confirm_cb(lv_obj_t *mbox, uint32_t button_idx, void *user_data) {
@@ -179,8 +179,8 @@ void UpdateManagerClient::open_console() {
 
   // Modal and full-screen: a heading, the log, and an OK button that only
   // works once the update is over.
-  console = Theme::create_screen(lv_scr_act());
-  lv_obj_add_flag(console, LV_OBJ_FLAG_CLICKABLE);  // eat taps meant for what is underneath
+  console = Theme::create_screen(lv_screen_active());
+  lv_obj_set_clickable(console, true);  // eat taps meant for what is underneath
   lv_obj_set_flex_flow(console, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_all(console, Theme::gap(), 0);
   lv_obj_set_style_pad_row(console, Theme::gap(), 0);
@@ -207,15 +207,15 @@ void UpdateManagerClient::open_console() {
   lv_obj_set_scrollbar_mode(log_cont, LV_SCROLLBAR_MODE_AUTO);
   log_label = lv_label_create(log_cont);
   lv_obj_set_width(log_label, LV_PCT(100));
-  lv_label_set_long_mode(log_label, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(log_label, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_text_font(log_label, &dejavusans_mono_14, 0);
   lv_label_set_text(log_label, "");
 
   static const char *ok_map[] = {"OK", ""};
-  ok_btn = lv_btnmatrix_create(console);
-  lv_btnmatrix_set_map(ok_btn, ok_map);
+  ok_btn = lv_buttonmatrix_create(console);
+  lv_buttonmatrix_set_map(ok_btn, ok_map);
   lv_obj_set_size(ok_btn, LV_PCT(100), Theme::touch_h());
-  lv_btnmatrix_set_btn_ctrl(ok_btn, 0, LV_BTNMATRIX_CTRL_DISABLED);
+  lv_buttonmatrix_set_button_ctrl(ok_btn, 0, LV_BUTTONMATRIX_CTRL_DISABLED);
   lv_obj_add_event_cb(ok_btn, &UpdateManagerClient::ok_cb, LV_EVENT_VALUE_CHANGED, this);
 }
 
@@ -252,7 +252,7 @@ void UpdateManagerClient::finish(bool failed) {
     lv_label_set_text(title, UPDATE_BUTTON_TITLE " Failed");
     lv_obj_set_style_bg_color(title, Theme::col(Theme::DANGER), 0);
   }
-  lv_btnmatrix_clear_btn_ctrl(ok_btn, 0, LV_BTNMATRIX_CTRL_DISABLED);
+  lv_buttonmatrix_clear_button_ctrl(ok_btn, 0, LV_BUTTONMATRIX_CTRL_DISABLED);
 }
 
 void UpdateManagerClient::ok_cb(lv_event_t *e) {
@@ -266,7 +266,7 @@ void UpdateManagerClient::close_console() {
   if (console == nullptr) {
     return;
   }
-  lv_obj_del_async(console);
+  lv_obj_delete_async(console);
   console = nullptr;
   title = nullptr;
   log_cont = nullptr;

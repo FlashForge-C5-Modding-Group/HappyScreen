@@ -43,12 +43,12 @@ def image_source(name, size, alpha):
         out.append("  " + ", ".join(f"0x{v:02x}" for v in alpha[start:start + size]) + ",")
     out.extend([
         "};", "",
-        f"const lv_img_dsc_t {name} = {{",
-        "  .header.cf = LV_IMG_CF_ALPHA_8BIT,",
-        "  .header.always_zero = 0,",
-        "  .header.reserved = 0,",
+        f"const lv_image_dsc_t {name} = {{",
+        "  .header.magic = LV_IMAGE_HEADER_MAGIC,",
+        "  .header.cf = LV_COLOR_FORMAT_A8,",
         f"  .header.w = {size},",
         f"  .header.h = {size},",
+        f"  .header.stride = {size},",
         f"  .data_size = sizeof({name}_map),",
         f"  .data = {name}_map,",
         "};", "",

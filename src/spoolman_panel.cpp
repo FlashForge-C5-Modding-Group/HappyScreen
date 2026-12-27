@@ -2,6 +2,7 @@
 #include "mmu_panel.h"  // parse_colour, create_popout
 #include "mmu_tools.h"  // mmu_colour_name
 #include "theme.h"
+#include "draw.h"
 #include "utils.h"
 #include "logger.h"
 #include "icons.h"
@@ -40,8 +41,8 @@ SpoolmanPanel::SpoolmanPanel(KWebSocketClient &c, std::mutex &l)
   , spool_table(lv_table_create(body))
   , empty_label(lv_label_create(body))
 {
-  lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(cont);
+  lv_obj_set_hidden(cont, true);
+  lv_obj_move_to_index(cont, 0);
   style_subpage(cont, body);
 
   const int bar = scale_r(40);
@@ -72,8 +73,8 @@ SpoolmanPanel::SpoolmanPanel(KWebSocketClient &c, std::mutex &l)
     static_cast<SpoolmanPanel *>(lv_event_get_user_data(e))->handle_row();
   }, LV_EVENT_VALUE_CHANGED, this);
   lv_obj_add_event_cb(spool_table, [](lv_event_t *e) {
-    static_cast<SpoolmanPanel *>(lv_event_get_user_data(e))->draw_row(e);
-  }, LV_EVENT_DRAW_PART_END, this);
+    static_cast<SpoolmanPanel *>(lv_event_get_user_data(e))->draw_rows(e);
+  }, LV_EVENT_DRAW_MAIN_END, this);
 
   lv_label_set_text(empty_label, "No spools");
   lv_obj_add_style(empty_label, &styles().dim_label, 0);
@@ -84,7 +85,7 @@ SpoolmanPanel::SpoolmanPanel(KWebSocketClient &c, std::mutex &l)
 
 SpoolmanPanel::~SpoolmanPanel() {
   close_sheet();
-  lv_obj_del(cont);
+  lv_obj_delete(cont);
 }
 
 void SpoolmanPanel::init() {
@@ -147,11 +148,11 @@ void SpoolmanPanel::set_title() {
   const bool page = tab_parent == NULL || pick_done;
   auto *title = back_btn.get_container();
   if (page) {
-    lv_obj_add_flag(title, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_clear_flag(back_btn.get_button(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(title, true);
+    lv_obj_set_hidden(back_btn.get_button(), false);
   } else {
-    lv_obj_clear_flag(title, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(back_btn.get_button(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(title, false);
+    lv_obj_set_hidden(back_btn.get_button(), true);
   }
   back_btn.set_label(pick_done ? fmt::format(I18n::tr("Spool for {}"), pick_lane).c_str() : "Spoolman");
 }
@@ -159,27 +160,27 @@ void SpoolmanPanel::set_title() {
 void SpoolmanPanel::attach(lv_obj_t *parent) {
   tab_parent = parent;
   lv_obj_set_parent(cont, parent);
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(cont, false);
   set_title();
 }
 
 void SpoolmanPanel::detach() {
   end_pick();
   tab_parent = NULL;
-  lv_obj_set_parent(cont, lv_scr_act());
+  lv_obj_set_parent(cont, lv_screen_active());
   hide();
 }
 
 void SpoolmanPanel::hide() {
   close_sheet();
-  lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(cont);
+  lv_obj_set_hidden(cont, true);
+  lv_obj_move_to_index(cont, 0);
 }
 
 void SpoolmanPanel::foreground() {
   end_pick();
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(cont);
+  lv_obj_set_hidden(cont, false);
+  lv_obj_move_to_index(cont, -1);
   init();
 }
 
@@ -192,13 +193,13 @@ void SpoolmanPanel::background() {
 }
 
 void SpoolmanPanel::pick(const std::string &lane, int current_spool, std::function<void(int)> done) {
-  lv_obj_set_parent(cont, lv_scr_act());
+  lv_obj_set_parent(cont, lv_screen_active());
   pick_done = std::move(done);
   pick_lane = lane;
   pick_current = current_spool;
   set_title();
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(cont);
+  lv_obj_set_hidden(cont, false);
+  lv_obj_move_to_index(cont, -1);
   repopulate();
   init();
 }
@@ -208,7 +209,7 @@ void SpoolmanPanel::end_pick() {
   pick_current = -1;
   if (tab_parent != NULL) {
     lv_obj_set_parent(cont, tab_parent);
-    lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(cont, false);
   }
   set_title();
 }
@@ -237,9 +238,9 @@ void SpoolmanPanel::repopulate() {
 
   const auto show = [](lv_obj_t *obj, bool shown) {
     if (shown) {
-      lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, false);
     } else {
-      lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, true);
     }
   };
   show(archived_btn, any_archived);
@@ -254,46 +255,48 @@ void SpoolmanPanel::repopulate() {
   }
 }
 
-void SpoolmanPanel::draw_row(lv_event_t *e) {
-  lv_obj_draw_part_dsc_t *part = lv_event_get_draw_part_dsc(e);
-  if (part->part != LV_PART_ITEMS || part->id >= rows.size()) {
-    return;
-  }
-  const auto found = spools.find(rows[part->id]);
+void SpoolmanPanel::draw_rows(lv_event_t *e) {
+  Draw::rows(e, [this](lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+    if (index < rows.size()) {
+      draw_row(ctx, index, row);
+    }
+  });
+}
+
+void SpoolmanPanel::draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+  const auto found = spools.find(rows[index]);
   if (found == spools.end()) {
     return;
   }
   const SpoolRec &spool = found->second;
-  lv_draw_ctx_t *ctx = part->draw_ctx;
-  const lv_area_t &row = *part->draw_area;
   const bool chosen = pick_done ? (int)spool.id == pick_current : (int32_t)spool.id == active_id;
-  const lv_coord_t middle = (row.y1 + row.y2) / 2;
+  const int32_t middle = (row.y1 + row.y2) / 2;
 
   lv_draw_rect_dsc_t box;
   lv_draw_rect_dsc_init(&box);
   if (chosen) {
     // a stripe down the side of the spool in use
     box.bg_color = theme_primary();
-    const lv_area_t stripe = {row.x1, row.y1, (lv_coord_t)(row.x1 + scale_r(3)), row.y2};
+    const lv_area_t stripe = {row.x1, row.y1, (int32_t)(row.x1 + scale_r(3)), row.y2};
     lv_draw_rect(ctx, &box, &stripe);
   }
 
   // the spool
   lv_color_t colour;
   const bool known = parse_colour(spool.colour, &colour);
-  const lv_coord_t size = scale_r(28);
-  const lv_coord_t left = row.x1 + 2 * gap();
-  const lv_area_t disc = {left, (lv_coord_t)(middle - size / 2), (lv_coord_t)(left + size - 1),
-                          (lv_coord_t)(middle - size / 2 + size - 1)};
+  const int32_t size = scale_r(28);
+  const int32_t left = row.x1 + 2 * gap();
+  const lv_area_t disc = {left, (int32_t)(middle - size / 2), (int32_t)(left + size - 1),
+                          (int32_t)(middle - size / 2 + size - 1)};
   box.radius = LV_RADIUS_CIRCLE;
   box.bg_color = colour;
   box.bg_opa = known ? LV_OPA_COVER : LV_OPA_TRANSP;
   box.border_color = col(TEXT_DIM);
   box.border_width = 1;
   lv_draw_rect(ctx, &box, &disc);
-  const lv_coord_t hole = size / 3;
-  const lv_area_t centre = {(lv_coord_t)(disc.x1 + hole), (lv_coord_t)(disc.y1 + hole),
-                            (lv_coord_t)(disc.x2 - hole), (lv_coord_t)(disc.y2 - hole)};
+  const int32_t hole = size / 3;
+  const lv_area_t centre = {(int32_t)(disc.x1 + hole), (int32_t)(disc.y1 + hole),
+                            (int32_t)(disc.x2 - hole), (int32_t)(disc.y2 - hole)};
   box.bg_color = col(BG);
   box.bg_opa = LV_OPA_COVER;
   lv_draw_rect(ctx, &box, &centre);
@@ -301,17 +304,17 @@ void SpoolmanPanel::draw_row(lv_event_t *e) {
   // what is left, over its bar
   const lv_font_t *big = scale_font(14);
   const lv_font_t *small = scale_font(12);
-  const lv_coord_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small) + scale_r(2)) / 2;
-  const lv_coord_t second = top + lv_font_get_line_height(big) + scale_r(2);
-  const lv_area_t amount = {(lv_coord_t)(row.x2 - 2 * gap() - scale_w(80)), top, (lv_coord_t)(row.x2 - 2 * gap()), row.y2};
+  const int32_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small) + scale_r(2)) / 2;
+  const int32_t second = top + lv_font_get_line_height(big) + scale_r(2);
+  const lv_area_t amount = {(int32_t)(row.x2 - 2 * gap() - scale_w(80)), top, (int32_t)(row.x2 - 2 * gap()), row.y2};
   draw_text(ctx, amount, weight_text(spool), big, col(TEXT), LV_TEXT_ALIGN_RIGHT);
   const int percent = percent_left(spool);
   if (percent >= 0) {
     lv_draw_rect_dsc_init(&box);
     box.radius = LV_RADIUS_CIRCLE;
     box.bg_color = col(RAISED);
-    const lv_coord_t y = second + lv_font_get_line_height(small) / 2 - scale_r(2);
-    lv_area_t bar = {amount.x1, y, amount.x2, (lv_coord_t)(y + scale_r(4) - 1)};
+    const int32_t y = second + lv_font_get_line_height(small) / 2 - scale_r(2);
+    lv_area_t bar = {amount.x1, y, amount.x2, (int32_t)(y + scale_r(4) - 1)};
     lv_draw_rect(ctx, &box, &bar);
     if (percent > 0) {
       box.bg_color = percent <= 10 ? col(DANGER) : percent <= 25 ? col(WARNING) : col(SUCCESS);
@@ -321,7 +324,7 @@ void SpoolmanPanel::draw_row(lv_event_t *e) {
   }
 
   // its name, then what and where it is
-  const lv_area_t name = {(lv_coord_t)(disc.x2 + 2 * gap()), top, (lv_coord_t)(amount.x1 - 2 * gap()), row.y2};
+  const lv_area_t name = {(int32_t)(disc.x2 + 2 * gap()), top, (int32_t)(amount.x1 - 2 * gap()), row.y2};
   draw_text(ctx, name, spool.name, big, col(spool.archived ? TEXT_DIM : TEXT));
   std::string about = fmt::format("#{}", spool.id);
   if (!spool.material.empty()) {
@@ -348,8 +351,8 @@ void SpoolmanPanel::handle_active_id_update(json &j) {
 }
 
 void SpoolmanPanel::handle_row() {
-  uint16_t row;
-  uint16_t column;
+  uint32_t row;
+  uint32_t column;
   lv_table_get_selected_cell(spool_table, &row, &column);
   if (row >= rows.size()) {  // also LV_TABLE_CELL_NONE
     return;
@@ -432,7 +435,7 @@ void SpoolmanPanel::open_sheet(const SpoolRec &spool) {
 
 void SpoolmanPanel::close_sheet() {
   if (sheet != NULL) {
-    lv_obj_del_async(sheet);  // one of its own buttons may be closing it
+    lv_obj_delete_async(sheet);  // one of its own buttons may be closing it
     sheet = NULL;
   }
 }
@@ -469,7 +472,7 @@ void SpoolmanPanel::on_archived(lv_event_t *e) {
 
 void SpoolmanPanel::on_sheet(lv_event_t *e) {
   auto *self = static_cast<SpoolmanPanel *>(lv_event_get_user_data(e));
-  const lv_obj_t *target = lv_event_get_current_target(e);
+  const lv_obj_t *target = lv_event_get_current_target_obj(e);
   const uint32_t id = self->sheet_id;
   if (target == self->use_btn) {
     if ((int32_t)id == self->active_id) {

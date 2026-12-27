@@ -101,7 +101,7 @@ void fit_text(lv_obj_t *label);
 // missed when it is the one the label had taken by itself.
 void set_fit_font(lv_obj_t *label, const lv_font_t *font);
 // The same for text that is drawn without a label: font, or the smaller size that fits width.
-const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space = 0, bool recolour = false);
+const lv_font_t *fit_font(const char *text, const lv_font_t *font, int32_t width, int32_t letter_space = 0, bool recolour = false);
 
 // One column, always as wide as the table. Before anything that lays it out:
 // a size it already has does not change again.
@@ -119,9 +119,9 @@ void close_page(lv_obj_t *page);
 
 // For drawing without widgets, in a table's or an object's draw event: one line
 // of text in area, smaller when it does not fit, and a number on a disc.
-void draw_text(lv_draw_ctx_t *ctx, const lv_area_t &area, const std::string &text, const lv_font_t *font,
+void draw_text(lv_layer_t *ctx, const lv_area_t &area, const std::string &text, const lv_font_t *font,
                lv_color_t colour, lv_text_align_t align = LV_TEXT_ALIGN_LEFT);
-void draw_marker(lv_draw_ctx_t *ctx, lv_coord_t x, lv_coord_t y, int size, const std::string &text,
+void draw_marker(lv_layer_t *ctx, int32_t x, int32_t y, int size, const std::string &text,
                  const lv_font_t *font, lv_color_t colour, bool hollow);
 
 // For something a grid stretched and that now goes elsewhere: LVGL keeps the
@@ -220,7 +220,7 @@ std::string recolor(lv_color_t c);
 // Wear the theme's icon styles: the resting colour, the accent under a finger,
 // grey when disabled. Every bitmap is a white glyph the theme recolours; the
 // destructive actions wear DANGER and cooldown wears pale ice blue. Call after
-// lv_img_set_src, because which bitmap it is decides the resting colour.
+// lv_image_set_src, because which bitmap it is decides the resting colour.
 void style_icon(lv_obj_t *img);
 
 void manage_scroll(lv_obj_t *scrollee);
@@ -229,13 +229,13 @@ void refresh_scroll(lv_obj_t *scrollee);
 // --- images ---------------------------------------------------------------
 
 // Zoom an image (source already set) to fit inside w x h, keeping its aspect,
-// never above max_zoom (LV_IMG_ZOOM_NONE: never enlarge a bitmap, it only
+// never above max_zoom (LV_SCALE_NONE: never enlarge a bitmap, it only
 // blurs). The image is put in REAL size mode and its box refreshed, so layout
-// sees exactly the drawn size. Always use this rather than lv_img_set_zoom:
+// sees exactly the drawn size. Always use this rather than lv_image_set_scale:
 // this LVGL does not refresh a REAL-mode image's box on zoom, and a stale box
 // tiles the drawing inside it. Returns the zoom applied.
 constexpr int FIT_MARGIN = 5;  // px of w and h it leaves free
-int fit_img(lv_obj_t *img, int w, int h, int max_zoom = LV_IMG_ZOOM_NONE);
+int fit_img(lv_obj_t *img, int w, int h, int max_zoom = LV_SCALE_NONE);
 // Action tiles share one icon size, with smaller controls allowed to fit it down.
 int fit_action_icon(lv_obj_t *img, int w, int h);
 // an LV_EVENT_SIZE_CHANGED handler: fits the target's first child (an image)

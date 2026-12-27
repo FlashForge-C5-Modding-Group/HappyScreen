@@ -19,10 +19,15 @@ class ColourPicker {
 
  private:
   static void on_event(lv_event_t *e);
+  static void on_wheel(lv_event_t *e);
+  void draw_wheel(lv_layer_t *layer) const;
+  void create_wheel(lv_obj_t *box);
+  void show_colour();
   lv_color_t colour() const;
 
   lv_obj_t *overlay = NULL;
-  lv_obj_t *wheel = NULL;
+  lv_obj_t *wheel = NULL;  // a ring of every hue, 0 at the right
+  uint16_t hue = 0;
   lv_obj_t *saturation = NULL;
   lv_obj_t *brightness = NULL;
   lv_obj_t *preview = NULL;

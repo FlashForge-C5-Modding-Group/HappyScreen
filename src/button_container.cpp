@@ -22,7 +22,7 @@ ButtonContainer::ButtonContainer(lv_obj_t *parent,
 				 const std::string &prompt,
 				 const std::array<std::string, 2> &buttons)
   : btn_cont(lv_obj_create(parent))
-  , btn(lv_img_create(btn_cont))
+  , btn(lv_image_create(btn_cont))
   , label(lv_label_create(btn_cont))
   , title_text(title)
   , prompt_text(prompt)
@@ -33,10 +33,9 @@ ButtonContainer::ButtonContainer(lv_obj_t *parent,
   lv_obj_add_style(btn_cont, &styles().row, 0);
   lv_obj_set_size(btn_cont, scale_w(90), LV_SIZE_CONTENT);
 
-  lv_obj_clear_flag(btn_cont, LV_OBJ_FLAG_SCROLLABLE);
-  lv_img_set_src(btn, btn_img);
+  lv_obj_set_scrollable(btn_cont, false);
+  lv_image_set_src(btn, btn_img);
   // the recolours are the same two every icon in the UI wears
-  lv_img_set_size_mode(btn, LV_IMG_SIZE_MODE_REAL);
   style_icon(btn);
   lv_obj_align(btn, LV_ALIGN_TOP_MID, 0, 0);
 
@@ -61,7 +60,7 @@ ButtonContainer::ButtonContainer(lv_obj_t *parent,
 
 ButtonContainer::~ButtonContainer() {
   if (pressed_transition_timer != nullptr) {
-    lv_timer_del(pressed_transition_timer);
+    lv_timer_delete(pressed_transition_timer);
   }
 }
 
@@ -114,7 +113,7 @@ void ButtonContainer::use_header(const char *title) {
   lv_obj_set_flex_align(btn_cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_align(btn, LV_ALIGN_DEFAULT);
   lv_obj_set_align(label, LV_ALIGN_DEFAULT);
-  lv_img_set_src(btn, LV_SYMBOL_LEFT);
+  lv_image_set_src(btn, LV_SYMBOL_LEFT);
   lv_obj_set_style_text_font(btn, scale_font(16), 0);
   lv_label_set_text(label, title);
   lv_obj_set_flex_grow(label, 1);
@@ -149,7 +148,7 @@ void ButtonContainer::use_bare() {
 void ButtonContainer::tint(lv_color_t colour) {
   paint(btn_cont, colour);
   for (const lv_state_t state : {LV_STATE_DEFAULT, LV_STATE_PRESSED}) {
-    lv_obj_set_style_img_recolor(btn, col(ON_PRIMARY), state);
+    lv_obj_set_style_image_recolor(btn, col(ON_PRIMARY), state);
   }
   lv_obj_set_style_text_color(label, col(ON_PRIMARY), 0);
 }
@@ -169,7 +168,7 @@ void ButtonContainer::match_height(lv_obj_t *root, lv_obj_t *other) {
 
 void ButtonContainer::float_bottom_right() {
   use_plain();
-  lv_obj_add_flag(btn_cont, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_floating(btn_cont, true);
   // a fixed square, wide enough for a one-word label on one line, so Back and
   // Refresh are the same shape whatever their text and the caller can place
   // one beside the other without measuring; fit_icon sizes the icon to the rest
@@ -183,13 +182,13 @@ int ButtonContainer::float_w() { return scale_w(76); }
 // The theme sets the shared icon size. Available space still bounds the image
 // so a small control or a longer label cannot make it clip.
 void ButtonContainer::fit_icon() {
-  const lv_img_dsc_t *src = static_cast<const lv_img_dsc_t *>(lv_img_get_src(btn));
-  if (src == NULL || lv_img_src_get_type(src) != LV_IMG_SRC_VARIABLE) {
+  const lv_image_dsc_t *src = static_cast<const lv_image_dsc_t *>(lv_image_get_src(btn));
+  if (src == NULL || lv_image_src_get_type(src) != LV_IMAGE_SRC_VARIABLE) {
     return;
   }
-  lv_coord_t avail_h = lv_obj_get_content_height(btn_cont);
-  if (!lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) {
-    avail_h -= lv_obj_get_height(label) + lv_obj_get_style_pad_row(btn_cont, 0);
+  int32_t avail_h = lv_obj_get_content_height(btn_cont);
+  if (!lv_obj_is_hidden(label)) {
+    avail_h -= lv_obj_get_height(label) + lv_obj_get_style_pad_row(btn_cont, LV_PART_MAIN);
   }
   fit_action_icon(btn, lv_obj_get_content_width(btn_cont), avail_h);
 }
@@ -200,35 +199,35 @@ lv_obj_t *ButtonContainer::get_button() {
 
 void ButtonContainer::disable() {
   if (pressed_transition_timer != nullptr) {
-    lv_timer_del(pressed_transition_timer);
+    lv_timer_delete(pressed_transition_timer);
     pressed_transition_timer = nullptr;
   }
-  lv_obj_clear_state(btn, LV_STATE_PRESSED);
+  lv_obj_remove_state(btn, LV_STATE_PRESSED);
   lv_obj_add_state(btn, LV_STATE_DISABLED);
   lv_obj_add_state(btn_cont, LV_STATE_DISABLED);
   lv_obj_add_state(label, LV_STATE_DISABLED);
 }
 
 void ButtonContainer::enable() {
-  lv_obj_clear_state(btn, LV_STATE_DISABLED);
-  lv_obj_clear_state(btn_cont, LV_STATE_DISABLED);
-  lv_obj_clear_state(label, LV_STATE_DISABLED);
+  lv_obj_remove_state(btn, LV_STATE_DISABLED);
+  lv_obj_remove_state(btn_cont, LV_STATE_DISABLED);
+  lv_obj_remove_state(label, LV_STATE_DISABLED);
   // the tile is the click target; the icon must stay non-clickable or taps
   // on it land on the image and go nowhere
-  lv_obj_add_flag(btn_cont, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(btn_cont, true);
 }
 
 void ButtonContainer::hide() {
-  lv_obj_add_flag(btn_cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(btn_cont, true);
 }
 
 void ButtonContainer::hide_label() {
-  lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(label, true);
   lv_obj_set_style_pad_row(btn_cont, 0, 0);
 }
 
 void ButtonContainer::show() {
-  lv_obj_clear_flag(btn_cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(btn_cont, false);
 }
 
 bool ButtonContainer::start_pressed_transition(uint32_t duration_ms) {
@@ -237,7 +236,7 @@ bool ButtonContainer::start_pressed_transition(uint32_t duration_ms) {
   }
 
   lv_obj_add_state(btn, LV_STATE_PRESSED);
-  lv_obj_clear_flag(btn_cont, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(btn_cont, false);
   pressed_transition_timer = lv_timer_create(&ButtonContainer::_handle_pressed_transition_timer,
                                              duration_ms, this);
   lv_timer_set_repeat_count(pressed_transition_timer, 1);
@@ -247,8 +246,8 @@ bool ButtonContainer::start_pressed_transition(uint32_t duration_ms) {
 void ButtonContainer::_handle_pressed_transition_timer(lv_timer_t *timer) {
   ButtonContainer *button_container = static_cast<ButtonContainer *>(timer->user_data);
   button_container->pressed_transition_timer = nullptr;
-  lv_obj_clear_state(button_container->btn, LV_STATE_PRESSED);
-  lv_obj_add_flag(button_container->btn_cont, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_state(button_container->btn, LV_STATE_PRESSED);
+  lv_obj_set_clickable(button_container->btn_cont, true);
 }
 
 void ButtonContainer::set_label(const char *text) {
@@ -261,10 +260,10 @@ void ButtonContainer::set_prompt_condition(std::function<bool()> condition) {
 
 void ButtonContainer::set_image(const void *img) {
   // Setting the same source still redraws the button
-  if (lv_img_get_src(btn) == img) {
+  if (lv_image_get_src(btn) == img) {
     return;
   }
-  lv_img_set_src(btn, img);
+  lv_image_set_src(btn, img);
 }
 
 void ButtonContainer::handle_callback(lv_event_t *e) {
@@ -272,7 +271,7 @@ void ButtonContainer::handle_callback(lv_event_t *e) {
   if (code == LV_EVENT_PRESSED) {
     lv_obj_add_state(btn, LV_STATE_PRESSED);
   } else if (code == LV_EVENT_RELEASED) {
-    lv_obj_clear_state(btn, LV_STATE_PRESSED);
+    lv_obj_remove_state(btn, LV_STATE_PRESSED);
   } else if (code == LV_EVENT_CLICKED && !dispatch_confirmed_click) {
     lv_event_stop_processing(e);
     // with prompting turned off a tap does nothing, only a long press fires
@@ -281,7 +280,7 @@ void ButtonContainer::handle_callback(lv_event_t *e) {
     }
   } else if (code == LV_EVENT_LONG_PRESSED && prompt_condition && !prompt_condition()) {
     dispatch_confirmed_click = true;
-    lv_event_send(btn_cont, LV_EVENT_CLICKED, NULL);
+    lv_obj_send_event(btn_cont, LV_EVENT_CLICKED, NULL);
     dispatch_confirmed_click = false;
   }
 }
@@ -295,13 +294,13 @@ void ButtonContainer::handle_prompt() {
   options.highlighted_button_idx = 1;
   options.result_cb = handle_button_container_dialog_result;
   options.user_data = this;
-  create_configurable_dialog(lv_scr_act(), title_text.c_str(), prompt_text.c_str(), options);
+  create_configurable_dialog(lv_screen_active(), title_text.c_str(), prompt_text.c_str(), options);
 }
 
 void ButtonContainer::handle_prompt_result(uint32_t clicked_btn) {
   if (clicked_btn == 1) {
     dispatch_confirmed_click = true;
-    lv_event_send(btn_cont, LV_EVENT_CLICKED, NULL);
+    lv_obj_send_event(btn_cont, LV_EVENT_CLICKED, NULL);
     dispatch_confirmed_click = false;
   }
 }

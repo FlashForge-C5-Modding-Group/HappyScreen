@@ -52,8 +52,8 @@ lv_obj_t *create_spool(lv_obj_t *parent, int size) {
   lv_obj_set_style_bg_opa(hole, LV_OPA_COVER, 0);
   lv_obj_center(hole);
   for (lv_obj_t *obj : {spool, hole}) {
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(obj, false);
+    lv_obj_set_clickable(obj, false);
     lv_obj_set_style_border_width(obj, scale_r(2), 0);
   }
   return spool;
@@ -157,15 +157,15 @@ MmuPanel::~MmuPanel() {
   NotificationBanner::instance().clear(NotificationBanner::Source::Mmu);
   ws.unregister_notify_update(this);
   if (backup_picker != NULL) {
-    lv_obj_del(backup_picker);
+    lv_obj_delete(backup_picker);
     backup_picker = NULL;
   }
   if (map_picker != NULL) {
-    lv_obj_del(map_picker);
+    lv_obj_delete(map_picker);
     map_picker = NULL;
   }
   if (edit_panel_cont != NULL) {
-    lv_obj_del(edit_panel_cont);
+    lv_obj_delete(edit_panel_cont);
     edit_panel_cont = NULL;
   }
   // cont is owned by the tabview; MainPanel deletes it with the tab
@@ -176,7 +176,7 @@ MmuPanel::~MmuPanel() {
 // =========================================================================
 void MmuPanel::create(lv_obj_t *parent) {
   if (cont != NULL) {
-    lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(cont, false);
     return;
   }
 
@@ -198,8 +198,8 @@ void MmuPanel::create(lv_obj_t *parent) {
   lv_obj_set_style_bg_opa(status_bar, LV_OPA_TRANSP, 0);  // a title, until there is something to act on
   lv_obj_set_style_pad_hor(status_bar, gap() * 2, 0);
   lv_obj_set_style_pad_ver(status_bar, gap() / 2, 0);
-  lv_obj_clear_flag(status_bar, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(status_bar, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_scrollable(status_bar, false);
+  lv_obj_set_clickable(status_bar, true);
   lv_obj_add_event_cb(status_bar, &MmuPanel::_handle_status_bar, LV_EVENT_CLICKED, this);
 
   status_label = lv_label_create(status_bar);
@@ -208,7 +208,7 @@ void MmuPanel::create(lv_obj_t *parent) {
   lv_obj_set_style_text_font(status_label, scale_font(16), 0);
   lv_obj_align(status_label, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_set_width(status_label, LV_PCT(100));
-  lv_obj_clear_flag(status_label, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(status_label, false);
 
   if (open_spoolman) {
     spoolman_btn = std::make_unique<ButtonContainer>(header_row, Icons::NAV_SPOOLMAN, "Spoolman",
@@ -244,7 +244,7 @@ void MmuPanel::create(lv_obj_t *parent) {
   // off the two card rows above
   nav_row = create_row(cont);
   lv_obj_set_size(nav_row, LV_PCT(100), scale_h(26));
-  lv_obj_add_flag(nav_row, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(nav_row, true);
 
   nav_prev_btn = create_text_btn(nav_row, "< Prev", &MmuPanel::_handle_page_prev, this);
   lv_obj_set_size(nav_prev_btn, scale_w(70), LV_PCT(100));
@@ -273,7 +273,7 @@ void MmuPanel::set_spoolman_available(bool available) {
 }
 
 // =========================================================================
-// FULL-SCREEN SPOOL EDIT PANEL (480x272 on lv_scr_act())
+// FULL-SCREEN SPOOL EDIT PANEL (480x272 on lv_screen_active())
 // =========================================================================
 void MmuPanel::create_edit_screen() {
   if (edit_panel_cont != NULL) {
@@ -302,7 +302,7 @@ void MmuPanel::create_edit_screen() {
   const int ring = scale_r(158);
   edit_ring = lv_arc_create(about);
   lv_obj_remove_style(edit_ring, NULL, LV_PART_KNOB);
-  lv_obj_clear_flag(edit_ring, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(edit_ring, false);
   lv_obj_set_size(edit_ring, ring, ring);
   lv_obj_set_style_pad_all(edit_ring, 0, 0);
   lv_arc_set_rotation(edit_ring, 270);
@@ -338,11 +338,11 @@ void MmuPanel::create_edit_screen() {
   // or upright in rows of three
   lv_obj_set_size(actions, LV_PCT(100), tall() ? LV_SIZE_CONTENT : scale_r(60));
   lv_obj_set_flex_flow(actions, tall() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
-  const auto action = [this, actions](const lv_img_dsc_t *icon, const char *text) {
+  const auto action = [this, actions](const lv_image_dsc_t *icon, const char *text) {
     auto button = std::make_unique<ButtonContainer>(actions, icon, text, &MmuPanel::_handle_edit_action, this);
     button->use_plain();
     if (tall()) {
-      lv_obj_set_size(button->get_container(), (lv_disp_get_hor_res(NULL) - 4 * gap()) / 3, scale_r(56));
+      lv_obj_set_size(button->get_container(), (lv_display_get_horizontal_resolution(NULL) - 4 * gap()) / 3, scale_r(56));
     } else {
       lv_obj_set_size(button->get_container(), 0, LV_PCT(100));
       lv_obj_set_flex_grow(button->get_container(), 1);
@@ -357,8 +357,8 @@ void MmuPanel::create_edit_screen() {
   edit_backup_btn = action(Icons::INFINITY_IMG, "Backup");
 
   // built hidden below everything; open_edit() lifts it
-  lv_obj_add_flag(edit_panel_cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(edit_panel_cont);
+  lv_obj_set_hidden(edit_panel_cont, true);
+  lv_obj_move_to_index(edit_panel_cont, 0);
 }
 
 MmuBackend *MmuPanel::select_backend() {
@@ -416,7 +416,7 @@ void MmuPanel::clear() {
   }
   if (cont != NULL) {
     close_edit();
-    lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(cont, true);
   }
 }
 
@@ -560,9 +560,9 @@ void MmuPanel::rebuild_grid(size_t page_count) {
 
   // rows flex-grow, so hiding row 2 hands its share of the height to row 1
   if (single_row_mode) {
-    lv_obj_add_flag(cards_row2, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(cards_row2, true);
   } else {
-    lv_obj_clear_flag(cards_row2, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(cards_row2, false);
   }
   lv_obj_update_layout(cont);
 
@@ -580,8 +580,8 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     paint(card.cont, tile_bg(), 0);
     paint(card.cont, theme_primary(), LV_STATE_PRESSED);
     lv_obj_set_style_radius(card.cont, radius_sm(), 0);
-    lv_obj_clear_flag(card.cont, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(card.cont, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(card.cont, false);
+    lv_obj_set_clickable(card.cont, true);
     lv_obj_add_event_cb(card.cont, &MmuPanel::_handle_card, LV_EVENT_CLICKED, this);
     lv_obj_add_event_cb(card.cont, &MmuPanel::_handle_card, LV_EVENT_PRESSED, this);
     lv_obj_add_event_cb(card.cont, &MmuPanel::_handle_card, LV_EVENT_LONG_PRESSED, this);
@@ -623,11 +623,11 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     lv_obj_set_size(foot, LV_PCT(100), lv_font_get_line_height(scale_font(11)));
     lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(foot, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(foot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(foot, false);
     card.left = lv_bar_create(foot);
     lv_obj_set_size(card.left, 0, scale_r(4));
     lv_obj_set_flex_grow(card.left, 1);
-    lv_obj_clear_flag(card.left, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(card.left, false);
     lv_obj_set_style_bg_color(card.left, col(BG), 0);
     lv_obj_set_style_bg_opa(card.left, LV_OPA_60, 0);
     lv_obj_set_style_bg_grad_dir(card.left, LV_GRAD_DIR_NONE, LV_PART_INDICATOR);
@@ -649,7 +649,7 @@ void MmuPanel::rebuild_grid(size_t page_count) {
     for (size_t i = 0; i < missing; i++) {
       lv_obj_t *sp = create_row(row);
       size_card(sp);
-      lv_obj_clear_flag(sp, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_clickable(sp, false);
     }
   };
   fill_row(cards_row1, CARDS_PER_ROW - row1_cards);
@@ -661,22 +661,22 @@ void MmuPanel::rebuild_grid(size_t page_count) {
 // Pagination row; hide the arrow that has nowhere to go
 void MmuPanel::update_nav(size_t total_pages) {
   if (total_pages <= 1) {
-    lv_obj_add_flag(nav_row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(nav_row, true);
     return;
   }
-  lv_obj_clear_flag(nav_row, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(nav_row, false);
   lv_label_set_text(nav_label, fmt::format(I18n::tr("Page {} / {}"), current_page + 1, total_pages).c_str());
   if (current_page == 0) {
-    lv_obj_add_flag(nav_prev_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(nav_prev_btn, true);
   }
   else {
-    lv_obj_clear_flag(nav_prev_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(nav_prev_btn, false);
   }
   if (current_page + 1 >= total_pages) {
-    lv_obj_add_flag(nav_next_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(nav_next_btn, true);
   }
   else {
-    lv_obj_clear_flag(nav_next_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(nav_next_btn, false);
   }
 }
 
@@ -957,7 +957,7 @@ void MmuPanel::consume(json &j) {
 }
 
 void MmuPanel::handle_card(lv_event_t *e) {
-  lv_obj_t *card = lv_event_get_current_target(e);
+  lv_obj_t *card = lv_event_get_current_target_obj(e);
   int idx = (int)(intptr_t)lv_obj_get_user_data(card);
   const lv_event_code_t code = lv_event_get_code(e);
   if (code == LV_EVENT_PRESSED) {
@@ -1039,8 +1039,8 @@ void MmuPanel::open_edit(int idx) {
   edit_slot_name = slots[idx].name;
 
   if (edit_panel_cont != NULL) {
-    lv_obj_clear_flag(edit_panel_cont, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(edit_panel_cont);
+    lv_obj_set_hidden(edit_panel_cont, false);
+    lv_obj_move_to_index(edit_panel_cont, -1);
   }
   update_edit_preview();
 }
@@ -1052,8 +1052,8 @@ void MmuPanel::close_edit() {
   close_backup_picker();
   close_map_picker();
   if (edit_panel_cont != NULL) {
-    lv_obj_add_flag(edit_panel_cont, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_background(edit_panel_cont);
+    lv_obj_set_hidden(edit_panel_cont, true);
+    lv_obj_move_to_index(edit_panel_cont, 0);
   }
   populate();
 }
@@ -1079,9 +1079,9 @@ void MmuPanel::update_edit_preview() {
   // a line with nothing to say takes no room
   const auto say = [](lv_obj_t *label, const std::string &text) {
     if (text.empty()) {
-      lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(label, true);
     } else {
-      lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(label, false);
       lv_label_set_text(label, text.c_str());
     }
   };
@@ -1165,7 +1165,7 @@ void MmuPanel::update_edit_preview() {
 }
 
 void MmuPanel::handle_edit_action(lv_event_t *e) {
-  lv_obj_t *target = lv_event_get_current_target(e);
+  lv_obj_t *target = lv_event_get_current_target_obj(e);
 
   if (edit_back_btn != nullptr && target == edit_back_btn->get_container()) {
     close_edit();
@@ -1256,11 +1256,11 @@ void MmuPanel::handle_edit_action(lv_event_t *e) {
 // centred on it. All are built and shown through these three helpers.
 // =========================================================================
 lv_obj_t *create_popout(lv_obj_t **overlay, lv_event_cb_t cb, void *user_data) {
-  *overlay = lv_obj_create(lv_scr_act());
+  *overlay = lv_obj_create(lv_screen_active());
   lv_obj_set_size(*overlay, LV_PCT(100), LV_PCT(100));
   lv_obj_add_style(*overlay, &styles().popout, 0);
-  lv_obj_clear_flag(*overlay, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(*overlay, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_scrollable(*overlay, false);
+  lv_obj_set_clickable(*overlay, true);
   lv_obj_add_event_cb(*overlay, cb, LV_EVENT_CLICKED, user_data);
 
   lv_obj_t *box = lv_obj_create(*overlay);
@@ -1276,21 +1276,21 @@ lv_obj_t *MmuPanel::create_popout(lv_obj_t **overlay) {
 }
 
 void show_popout(lv_obj_t *overlay) {
-  lv_obj_clear_flag(overlay, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(overlay);
+  lv_obj_set_hidden(overlay, false);
+  lv_obj_move_to_index(overlay, -1);
 }
 
 void hide_popout(lv_obj_t *overlay) {
   if (overlay == NULL) {
     return;
   }
-  lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(overlay);
+  lv_obj_set_hidden(overlay, true);
+  lv_obj_move_to_index(overlay, 0);
 }
 
 lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int width,
                            lv_event_cb_t cb, void *user_data, bool by_name) {
-  lv_obj_t *b = lv_btn_create(parent);
+  lv_obj_t *b = lv_button_create(parent);
   lv_obj_set_size(b, width, scale_h(74));
   lv_obj_set_style_pad_all(b, scale_r(4), 0);
   lv_obj_set_style_pad_row(b, scale_r(2), 0);
@@ -1313,8 +1313,8 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int w
                                      : (colour_valid && lv_color_brightness(c) < DARK_COLOUR)
                                        ? col(TEXT_DIM)
                                        : col(DISABLED), 0);
-  lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_scrollable(dot, false);
+  lv_obj_set_clickable(dot, false);
 
   std::string name = by_name ? I18n::tr(l.name.c_str()) : slot_label(l, idx);
   if (l.tool_loaded) {
@@ -1326,7 +1326,7 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int w
   lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_text(lbl, name.c_str());
   lv_obj_set_style_text_font(lbl, scale_font(12), 0);
-  lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(lbl, false);
 
   lv_obj_t *mat = lv_label_create(b);
   Theme::fit_text(mat);
@@ -1334,7 +1334,7 @@ lv_obj_t *create_slot_tile(lv_obj_t *parent, const MmuSlot &l, size_t idx, int w
   lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_text(mat, !l.material.empty() ? l.material.c_str() : has_filament ? "Not set" : "Empty");
   lv_obj_add_style(mat, &styles().dim_label, 0);
-  lv_obj_clear_flag(mat, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(mat, false);
   return b;
 }
 
@@ -1464,7 +1464,7 @@ void MmuPanel::close_map_picker() {
 }
 
 void MmuPanel::handle_map_pick(lv_event_t *e) {
-  const int tool = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  const int tool = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target_obj(e));
   close_map_picker();
   if (backend == NULL || edit_slot_idx < 0) {
     return;

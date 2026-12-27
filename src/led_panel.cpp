@@ -92,9 +92,9 @@ LedPanel::LedPanel(KWebSocketClient &websocket_client, std::mutex &lock)
   lv_obj_set_flex_flow(swatches, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(swatches, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(swatches, scale_r(2), 0);
-  lv_obj_add_flag(swatches, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(swatches, true);
   for (size_t i = 0; i < sizeof(SWATCHES) / sizeof(SWATCHES[0]); i++) {
-    auto *swatch = lv_btn_create(swatches);
+    auto *swatch = lv_button_create(swatches);
     lv_obj_add_style(swatch, &styles().swatch, 0);
     lv_obj_set_style_bg_color(swatch, lv_color_hex(SWATCHES[i].shown), 0);
     lv_obj_set_style_bg_grad_dir(swatch, LV_GRAD_DIR_NONE, 0);
@@ -103,7 +103,7 @@ LedPanel::LedPanel(KWebSocketClient &websocket_client, std::mutex &lock)
     lv_obj_set_user_data(swatch, reinterpret_cast<void *>(i));
     lv_obj_add_event_cb(swatch, [](lv_event_t *e) {
       static_cast<LedPanel *>(lv_event_get_user_data(e))->choose_colour(
-          reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_current_target(e))));
+          reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e))));
     }, LV_EVENT_CLICKED, this);
   }
   dials.chosen = [this](const std::string &key) { show_swatches(key); };
@@ -112,7 +112,7 @@ LedPanel::LedPanel(KWebSocketClient &websocket_client, std::mutex &lock)
 
 LedPanel::~LedPanel() {
   ws.unregister_notify_update(this);
-  lv_obj_del(ledpanel_cont);
+  lv_obj_delete(ledpanel_cont);
 }
 
 LedPanel::Led *LedPanel::find(const std::string &key) {
@@ -159,9 +159,9 @@ void LedPanel::show_swatches(const std::string &key) {
   const Led *led = find(key);
   const bool coloured = led != nullptr && led->coloured;
   if (coloured) {
-    lv_obj_clear_flag(swatches, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(swatches, false);
   } else {
-    lv_obj_add_flag(swatches, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(swatches, true);
   }
   lv_color_t ring = col(WARNING);
   double nearest = 0.1;
@@ -183,7 +183,7 @@ void LedPanel::show_swatches(const std::string &key) {
     }
   }
   dials.set_colour(ring);
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(swatches); i++) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(swatches); i++) {
     auto *swatch = lv_obj_get_child(swatches, i);
     lv_obj_set_style_border_color(swatch, static_cast<int>(i) == chosen ? col(TEXT) : col(DISABLED), 0);
     lv_obj_set_style_border_width(swatch, static_cast<int>(i) == chosen ? scale_r(3) : border_w(), 0);

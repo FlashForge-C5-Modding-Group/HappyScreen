@@ -17,7 +17,7 @@ static int failures = 0;
     }                                                                     \
   } while (0)
 
-// LVGL 8.3's recolour parser (_lv_txt_is_cmd in lv_txt.c) and how the label uses
+// LVGL's recolour parser (lv_text_is_cmd in lv_text.c) and how the label uses
 // it: the characters it draws, each with the colour it is drawn in ("" default).
 struct Drawn {
   std::string text;

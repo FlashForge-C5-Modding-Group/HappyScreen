@@ -18,7 +18,7 @@ static const size_t MAX_FILAMENTS = 8;  // chips that fit beside the preview; th
 FilePanel::FilePanel(lv_obj_t *parent)
   : file_cont(create_row(parent))
   , thumbnail_box(lv_obj_create(file_cont))
-  , thumbnail(lv_img_create(thumbnail_box))
+  , thumbnail(lv_image_create(thumbnail_box))
   , text(create_row(file_cont))
   , details(create_row(text))
   , fname_label(lv_label_create(details))
@@ -32,7 +32,7 @@ FilePanel::FilePanel(lv_obj_t *parent)
   lv_obj_set_style_pad_row(file_cont, 2 * gap(), 0);
   lv_obj_set_style_pad_column(file_cont, 2 * gap(), 0);
   lv_obj_add_style(thumbnail_box, &styles().row_card, 0);
-  lv_obj_clear_flag(thumbnail_box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(thumbnail_box, false);
   lv_obj_set_size(thumbnail_box, tall() ? LV_PCT(100) : LV_PCT(46), tall() ? LV_PCT(48) : LV_PCT(100));
   lv_obj_center(thumbnail);
   lv_obj_set_size(text, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
@@ -46,30 +46,27 @@ FilePanel::FilePanel(lv_obj_t *parent)
   lv_obj_set_style_pad_row(details, 3 * gap() / 2, 0);
   manage_scroll(details);
 
-  // REAL: the object is the zoomed bitmap; refresh_view() picks the zoom
-  // that fits its card
-  lv_img_set_size_mode(thumbnail, LV_IMG_SIZE_MODE_REAL);
   lv_obj_set_width(fname_label, LV_PCT(100));
-  lv_label_set_long_mode(fname_label, LV_LABEL_LONG_WRAP);  // the one place with the whole name
+  lv_label_set_long_mode(fname_label, LV_LABEL_LONG_MODE_WRAP);  // the one place with the whole name
   lv_obj_set_style_text_font(fname_label, scale_font(16), 0);
   lv_obj_set_style_max_height(fname_label, 3 * lv_font_get_line_height(scale_font(16)), 0);
   lv_label_set_text(fname_label, "");
 
   // how long, how much, how many layers, from when: two by two
-  static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t rows[] = {LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  static int32_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t rows[] = {LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
   lv_obj_set_size(facts, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_style_pad_row(facts, 2 * gap(), 0);
   lv_obj_set_grid_dsc_array(facts, cols, rows);
-  const lv_img_dsc_t *const icons[] = {Icons::HOURGLASS, Icons::NAV_SPOOL, Icons::LAYERS_IMG, Icons::CLOCK_IMG};
+  const lv_image_dsc_t *const icons[] = {Icons::HOURGLASS, Icons::NAV_SPOOL, Icons::LAYERS_IMG, Icons::CLOCK_IMG};
   for (int i = 0; i < 4; i++) {
     lv_obj_t *cell = create_row(facts);
     lv_obj_set_height(cell, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_grid_cell(cell, LV_GRID_ALIGN_STRETCH, i % 2, 1, LV_GRID_ALIGN_CENTER, i / 2, 1);
-    lv_obj_t *icon = lv_img_create(cell);
-    lv_img_set_src(icon, icons[i]);
+    lv_obj_t *icon = lv_image_create(cell);
+    lv_image_set_src(icon, icons[i]);
     style_icon(icon);
     fit_img(icon, scale_r(16), scale_r(16));
     fact_labels[i] = lv_label_create(cell);
@@ -85,7 +82,7 @@ FilePanel::FilePanel(lv_obj_t *parent)
 
   lv_obj_add_style(message_label, &styles().dim_label, 0);
   lv_obj_set_width(message_label, LV_PCT(100));
-  lv_label_set_long_mode(message_label, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(message_label, LV_LABEL_LONG_MODE_WRAP);
   lv_label_set_text(message_label, "");
   lv_label_set_recolor(message_label, true);
 
@@ -100,7 +97,7 @@ FilePanel::FilePanel(lv_obj_t *parent)
 
 FilePanel::~FilePanel() {
   if (file_cont != NULL) {
-    lv_obj_del(file_cont);
+    lv_obj_delete(file_cont);
     file_cont = NULL;
   }
 }
@@ -108,9 +105,9 @@ FilePanel::~FilePanel() {
 void FilePanel::show_details(bool shown) {
   for (lv_obj_t *obj : {facts, filaments}) {
     if (shown) {
-      lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, false);
     } else {
-      lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, true);
     }
   }
 }
@@ -120,8 +117,8 @@ void FilePanel::clear_view(const std::string &gcode_path, const char *message) {
   lv_label_set_text(message_label, message);
   show_details(false);
   lv_obj_scroll_to_y(details, 0, LV_ANIM_OFF);
-  lv_img_set_src(thumbnail, NULL);
-  lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
+  lv_image_set_src(thumbnail, NULL);
+  lv_obj_set_hidden(thumbnail, true);
 }
 
 void FilePanel::refresh_view(json &j, const std::string &gcode_path, const std::string &thumbnail_path) {
@@ -177,15 +174,15 @@ void FilePanel::refresh_view(json &j, const std::string &gcode_path, const std::
   refresh_scroll(details);
 
   if (!thumbnail_path.empty()) {
-    lv_obj_clear_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(thumbnail, false);
     // a small thumbnail may grow to fill its card, but no further than 2x or
     // it blurs
     lv_obj_update_layout(file_cont);
     Preview::show(thumbnail, thumbnail_path, lv_obj_get_content_width(thumbnail_box),
                   lv_obj_get_content_height(thumbnail_box));
   } else {
-    lv_img_set_src(thumbnail, NULL);
-    lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
+    lv_image_set_src(thumbnail, NULL);
+    lv_obj_set_hidden(thumbnail, true);
   }
 }
 

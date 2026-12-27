@@ -80,8 +80,8 @@ void SetupWizard::open() {
 
 void SetupWizard::close() {
   if (page != nullptr) {
-    lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_del_async(page);  // one of its own buttons may be closing it
+    lv_obj_set_hidden(page, true);
+    lv_obj_delete_async(page);  // one of its own buttons may be closing it
     page = nullptr;
     state_label = nullptr;
     if (closed) {
@@ -143,7 +143,7 @@ void SetupWizard::show(int which) {
     }
   }
   lv_label_set_text(lv_obj_get_child(next_btn, 0), step == FINISH ? "Start" : "Next");
-  (step == FINISH ? lv_obj_add_flag : lv_obj_clear_flag)(skip_btn, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(skip_btn, step == FINISH);
   set_action_btn(back_btn, step > FIRST, col(RAISED));
   set_action_btn(next_btn, step != PRINTER || ready, theme_primary());
   refresh_scroll(body);
@@ -163,7 +163,7 @@ void SetupWizard::add_languages() {
     auto *button = create_text_btn(body, "", [](lv_event_t *e) {
       auto *self = static_cast<SetupWizard *>(lv_event_get_user_data(e));
       const auto all = I18n::available(I18n::default_dir());
-      const uint32_t i = lv_obj_get_index(lv_event_get_current_target(e));
+      const uint32_t i = lv_obj_get_index(lv_event_get_current_target_obj(e));
       if (i >= all.size() || !Config::get_instance()->set_language(all[i].code)) {
         create_simple_dialog(lv_layer_top(), "Unable to Save Setting", "The config file could not be updated.", true, true);
       } else if (all[i].code != I18n::current()) {
@@ -224,7 +224,7 @@ void SetupWizard::add_parts(bool heaters) {
     lv_obj_set_user_data(control, reinterpret_cast<void *>(i));
     lv_obj_add_event_cb(control, [](lv_event_t *e) {
       auto *self = static_cast<SetupWizard *>(lv_event_get_user_data(e));
-      auto *target = lv_event_get_target(e);
+      auto *target = lv_event_get_target_obj(e);
       self->parts[reinterpret_cast<size_t>(lv_obj_get_user_data(target))].on = lv_obj_has_state(target, LV_STATE_CHECKED);
     }, LV_EVENT_VALUE_CHANGED, this);
   }

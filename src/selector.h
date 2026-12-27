@@ -25,6 +25,8 @@ class Selector {
 	   void *cb_data);
   
   ~Selector();
+  Selector(const Selector &) = delete;  // LVGL has the address of cont
+  Selector &operator=(const Selector &) = delete;
   lv_obj_t *get_container();
   lv_obj_t *get_selector();
   // Seat the selector on the bottom edge of a screen: it gives up the padding

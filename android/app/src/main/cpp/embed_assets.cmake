@@ -1,7 +1,7 @@
 # cmake -DSVG_DIR=... -DOUT=... -P embed_assets.cmake
 #
 # Writes a C file with every SVG in SVG_DIR (assets/material_svg) as an image
-# descriptor named after the file (what LV_IMG_DECLARE in src/icons.h
+# descriptor named after the file (what LV_IMAGE_DECLARE in src/icons.h
 # expects), for happy_icons.c to draw.
 file(GLOB svgs ${SVG_DIR}/*.svg)
 list(SORT svgs)
@@ -28,7 +28,7 @@ foreach(svg ${svgs})
     set(nav 0)
   endif()
   string(APPEND c "static const happy_icon_src_t src_${name} = {svg_${name}, sizeof(svg_${name}) - 1, ${nav}};\n")
-  string(APPEND c "const lv_img_dsc_t ${name} = {\n  .header = {.cf = LV_IMG_CF_USER_ENCODED_0},\n  .data_size = sizeof(src_${name}),\n  .data = (const uint8_t *)&src_${name},\n};\n\n")
+  string(APPEND c "const lv_image_dsc_t ${name} = {\n  .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW_ALPHA},\n  .data_size = sizeof(src_${name}),\n  .data = (const uint8_t *)&src_${name},\n};\n\n")
 endforeach()
 
 # only touch the output when it changes, so a reconfigure rebuilds nothing

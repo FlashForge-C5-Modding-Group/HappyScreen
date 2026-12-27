@@ -26,7 +26,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   , finetune_panel(websocket_client, lock)
   , exclude_object_panel(websocket_client, lock)
   , mini_print_status(mini_parent, &PrintStatusPanel::_handle_callback, this)
-  , status_cont(lv_obj_create(lv_scr_act()))
+  , status_cont(lv_obj_create(lv_screen_active()))
   , back_btn(status_cont, Icons::BACK, "Printing", &PrintStatusPanel::_handle_callback, this)
   , body(create_row(status_cont))
   , buttons_cont(create_row(body))
@@ -39,7 +39,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   , again_btn(buttons_cont, Icons::RESTART_IMG, "Print again", &PrintStatusPanel::_handle_callback, this)
   , cool_btn(buttons_cont, Icons::COOLDOWN_IMG, "Cooldown", &PrintStatusPanel::_handle_callback, this)
   , thumbnail_cont(lv_obj_create(body))
-  , thumbnail(lv_img_create(thumbnail_cont))
+  , thumbnail(lv_image_create(thumbnail_cont))
   , progress_card(lv_obj_create(body))
   , file_label(lv_label_create(progress_card))
   , progress_row(create_row(progress_card))
@@ -69,17 +69,17 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   lv_obj_add_style(status_cont, &styles().screen, 0);
   Background::add_page(status_cont);
   close_page(status_cont);
-  lv_obj_clear_flag(status_cont, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(status_cont, false);
   lv_obj_set_size(status_cont, LV_PCT(100), LV_PCT(100));
   back_btn.use_header("Printing");
   style_subpage(status_cont, body);
 
   // preview | progress over readings, and the buttons under both
-  static lv_coord_t rows[] = {LV_GRID_FR(1), (lv_coord_t)scale_r(72), (lv_coord_t)scale_r(40), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t cols[] = {LV_GRID_FR(4), LV_GRID_FR(7), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t tall_rows[] = {LV_GRID_FR(1), (lv_coord_t)scale_r(122), (lv_coord_t)scale_r(72),
-                                   (lv_coord_t)scale_r(54), LV_GRID_TEMPLATE_LAST};
+  static int32_t rows[] = {LV_GRID_FR(1), (int32_t)scale_r(72), (int32_t)scale_r(40), LV_GRID_TEMPLATE_LAST};
+  static int32_t cols[] = {LV_GRID_FR(4), LV_GRID_FR(7), LV_GRID_TEMPLATE_LAST};
+  static int32_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t tall_rows[] = {LV_GRID_FR(1), (int32_t)scale_r(122), (int32_t)scale_r(72),
+                                   (int32_t)scale_r(54), LV_GRID_TEMPLATE_LAST};
   if (tall()) {
     lv_obj_set_grid_dsc_array(body, one_col, tall_rows);
     int row = 0;
@@ -95,7 +95,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   }
   for (auto *card : {thumbnail_cont, progress_card, readings}) {
     lv_obj_add_style(card, &styles().row_card, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(card, 2 * gap(), 0);
@@ -106,7 +106,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   // any pivot arithmetic; handle_metadata zooms it to what the card leaves.
   lv_obj_set_flex_align(thumbnail_cont, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_all(thumbnail_cont, gap(), 0);
-  lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);  // until a print has a preview
+  lv_obj_set_hidden(thumbnail, true);  // until a print has a preview
 
   lv_obj_set_width(file_label, LV_PCT(100));
   lv_obj_set_style_text_font(file_label, scale_font(14), 0);
@@ -129,7 +129,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   for (ImageLabel *item : {&layers, &elapsed}) {
     item->use_inline(12);
     lv_obj_set_size(item->get_container(), item == &layers ? LV_PCT(56) : LV_PCT(42), scale_r(16));
-    lv_obj_move_foreground(item->get_container());
+    lv_obj_move_to_index(item->get_container(), -1);
   }
   lv_obj_set_height(time_row, scale_r(16));
   // under the time left, and in line with it
@@ -137,11 +137,11 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
   lv_obj_set_width(finish_label, LV_PCT(40));
   lv_obj_set_style_text_font(finish_label, scale_font(12), 0);
   fit_text(finish_label);
-  lv_obj_move_foreground(finish_label);
-  lv_obj_add_flag(finish_label, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_to_index(finish_label, -1);
+  lv_obj_set_hidden(finish_label, true);
 
   if (chamber_sensor_key_.empty()) {
-    lv_obj_add_flag(chamber_temp.get_container(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(chamber_temp.get_container(), true);
   }
   for (auto *row : {heat_row, motion_row}) {
     lv_obj_set_height(row, scale_r(20));
@@ -150,13 +150,13 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
     item->use_inline(9);  // one size the longest of them fits
     lv_obj_set_size(item->get_container(), 0, LV_PCT(100));
     lv_obj_set_flex_grow(item->get_container(), 1);  // two rows of three, in line
-    lv_obj_move_foreground(item->get_container());
+    lv_obj_move_to_index(item->get_container(), -1);
   }
 
   // a row of equal buttons, the word beside its icon
   lv_obj_set_flex_flow(buttons_cont, LV_FLEX_FLOW_ROW);
   for (ButtonContainer *b : {&pause_btn, &resume_btn, &again_btn, &cool_btn, &cancel_btn, &finetune_btn, &objects_btn}) {
-    if (tall() || lv_disp_get_hor_res(NULL) < 640) {
+    if (tall() || lv_display_get_horizontal_resolution(NULL) < 640) {
       b->use_plain();  // no room beside the icon
     } else {
       b->use_line();
@@ -166,7 +166,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
     lv_obj_set_style_text_font(lv_obj_get_child(b->get_container(), 1), scale_font(12), 0);
     lv_obj_set_size(b->get_container(), 0, LV_PCT(100));
     lv_obj_set_flex_grow(b->get_container(), 1);
-    lv_obj_move_foreground(b->get_container());
+    lv_obj_move_to_index(b->get_container(), -1);
   }
   pause_btn.tint(col(WARNING));
   resume_btn.tint(col(SUCCESS));
@@ -179,7 +179,7 @@ PrintStatusPanel::PrintStatusPanel(KWebSocketClient &websocket_client,
 
 PrintStatusPanel::~PrintStatusPanel() {
   if (status_cont != NULL) {
-    lv_obj_del(status_cont);
+    lv_obj_delete(status_cont);
     status_cont = NULL;
   }
 
@@ -256,18 +256,18 @@ void PrintStatusPanel::show_print_state(const std::string &state) {
   // nothing moves any more: what it used takes the place of these
   for (ImageLabel *item : {&print_speed, &flow_rate}) {
     if (finished) {
-      lv_obj_add_flag(item->get_container(), LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(item->get_container(), true);
     } else {
-      lv_obj_clear_flag(item->get_container(), LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(item->get_container(), false);
     }
   }
   if (finished) {
     show_filament_used();
     // Klipper winds its progress back once the file is closed
     show_progress(100);
-    lv_obj_add_flag(time_left.get_container(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(time_left.get_container(), true);
   } else {
-    lv_obj_clear_flag(time_left.get_container(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(time_left.get_container(), false);
   }
 }
 
@@ -390,11 +390,11 @@ std::string PrintStatusPanel::finish_text(bool or_left) {
 void PrintStatusPanel::show_finish() {
   const std::string text = finish_text(false);
   const bool shown = !text.empty();
-  if (shown == lv_obj_has_flag(finish_label, LV_OBJ_FLAG_HIDDEN)) {
+  if (shown == lv_obj_is_hidden(finish_label)) {
     if (shown) {
-      lv_obj_clear_flag(finish_label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(finish_label, false);
     } else {
-      lv_obj_add_flag(finish_label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(finish_label, true);
     }
     lv_obj_set_width(layers.get_container(), shown ? LV_PCT(28) : LV_PCT(56));
     lv_obj_set_width(elapsed.get_container(), shown ? LV_PCT(28) : LV_PCT(42));
@@ -434,9 +434,9 @@ void PrintStatusPanel::reset() {
   // no preview until the next print's metadata arrives. Drop the finished print's decoded preview from LVGL's
   // image cache as well: it is keyed by file name, so it would otherwise sit in RAM until evicted and a
   // re-sliced file of the same name would keep showing the old picture.
-  lv_obj_add_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(thumbnail, true);
   const std::string old_thumbnail = Preview::path(thumbnail);
-  lv_img_set_src(thumbnail, NULL);
+  lv_image_set_src(thumbnail, NULL);
 
   mini_print_status.reset();
   mini_print_status.hide();
@@ -535,10 +535,10 @@ void PrintStatusPanel::handle_metadata(const std::string &gcode_file, json &j) {
     // reset() only drops the previous print's preview. This file may have been re-sliced under the same name
     // while the print list (which caches the same source) was never refreshed, so always decode it afresh.
     Preview::forget(fullpath);
-    lv_img_set_src(thumbnail, NULL);
+    lv_image_set_src(thumbnail, NULL);
     // as large as the cell, whole and in proportion; a small bitmap is
     // enlarged at most 2x so it stays crisp
-    lv_obj_clear_flag(thumbnail, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(thumbnail, false);
     lv_obj_update_layout(thumbnail_cont);
     const int avail_w = lv_obj_get_content_width(thumbnail_cont);
     const int avail_h = lv_obj_get_content_height(thumbnail_cont);
@@ -745,7 +745,7 @@ void PrintStatusPanel::update_active_extruder(const json &update) {
 }
 
 void PrintStatusPanel::handle_callback(lv_event_t *event) {
-  lv_obj_t *btn = lv_event_get_current_target(event);
+  lv_obj_t *btn = lv_event_get_current_target_obj(event);
   if (btn == back_btn.get_container()) {
     close();
   } else if (btn == pause_btn.get_container()) {

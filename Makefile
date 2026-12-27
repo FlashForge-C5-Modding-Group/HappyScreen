@@ -8,6 +8,11 @@ ifdef INGENIC_SDK
 export CROSS_COMPILE := $(INGENIC_SDK)/bin/mips-xburst2-linux-gnu-
 DEPS_KEY := mips-xburst2-linux-gnu
 ARCH_FLAGS := -march=xburst2 -mmsa
+# INGENIC_STATIC=true is for a printer with an older C library, as a K1: all of it
+# comes along.
+ifdef INGENIC_STATIC
+LDFLAGS ?= -static -Wl,--gc-sections -lm -L$(DEPS_LIB_DIR) -l:libhv.a -latomic -lpthread -l:libwpa_client.a -lstdc++fs
+endif
 LDFLAGS ?= -static-libstdc++ -static-libgcc -Wl,--gc-sections -Wl,--as-needed -lm -L$(DEPS_LIB_DIR) -l:libhv.a -latomic -lpthread -l:libwpa_client.a -lstdc++fs
 # or the program exports, and so keeps, everything in those libraries
 LDFLAGS += -Wl,--exclude-libs,ALL
@@ -78,9 +83,8 @@ else
 MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/i18n.cpp,$(MAINSRC))
 endif
 
-include $(LVGL_DIR)/lvgl/lvgl.mk
-include $(LVGL_DIR)/lv_drivers/lv_drivers.mk
-CSRCS			:= $(filter-out $(LVGL_DIR)/lv_drivers/wayland/%.c,$(CSRCS))
+# LVGL's own lvgl.mk has its demos and examples as well
+CSRCS			+= $(shell find $(LVGL_DIR)/lvgl/src -name '*.c')
 
 CSRCS 			+= $(wildcard $(LVGL_DIR)/assets/*.c) $(LVGL_DIR)/src/fast_draw.c
 ifdef COSMOS
@@ -90,7 +94,6 @@ endif
 ifdef GUPPY_CALIBRATE
 CSRCS			+= $(wildcard $(LVGL_DIR)/lv_touch_calibration/*.c)
 DEFINES += -D GUPPY_CALIBRATE
-DEFINES += -D EVDEV_CALIBRATE
 endif
 
 CSRCS 			+= $(wildcard $(LVGL_DIR)/assets/material/*.c)
@@ -168,7 +171,7 @@ endif
 LDFLAGS				:= $(filter-out -static,$(LDFLAGS))
 INC					+= $(SDL_CFLAGS)
 LDFLAGS				+= $(SDL_LIBS)
-DEFINES				+= -D GUPPY_SDL -D USE_SDL=1
+DEFINES				+= -D GUPPY_SDL
 else
 # the framebuffer drives the display and blanks it for the screen timeout
 # wherever there is no SDL window
@@ -239,8 +242,7 @@ clean:
 	rm -rf $(BUILD_DIR)
 
 CONSOLE_FONT_TEST_SRCS = assets/dejavusans_mono_14.c \
- lvgl/src/font/lv_font.c lvgl/src/font/lv_font_fmt_txt.c \
- lvgl/src/misc/lv_mem.c lvgl/src/misc/lv_utils.c lvgl/src/misc/lv_gc.c
+ $(patsubst ./%,%,$(filter $(LVGL_DIR)/lvgl/src/%.c,$(CSRCS))) src/fast_draw.c
 ifndef COSMOS
 CONSOLE_FONT_TEST_SRCS += assets/dejavusans_mono_hh_14.c
 endif
@@ -248,13 +250,13 @@ CONSOLE_FONT_TEST_OBJS = $(addprefix $(BUILD_OBJ_DIR)/,$(CONSOLE_FONT_TEST_SRCS:
 
 .PHONY: test-console-font
 test-console-font: $(CONSOLE_FONT_TEST_OBJS)
-	$(CXX) -std=c++17 $(INC) $(DEFINES) tests/test_console_font.cpp $(CONSOLE_FONT_TEST_OBJS) -o $(BUILD_DIR)/test_console_font
+	$(CXX) -std=c++17 $(INC) $(DEFINES) tests/test_console_font.cpp $(CONSOLE_FONT_TEST_OBJS) -lm $(SDL_LIBS) -o $(BUILD_DIR)/test_console_font
 	$(BUILD_DIR)/test_console_font
 
-LVGL_TEST_OBJS = $(filter-out $(BUILD_OBJ_DIR)/lv_drivers/%.o,$(filter $(BUILD_OBJ_DIR)/lvgl/%.o $(BUILD_OBJ_DIR)/lv_%.o,$(TARGET)))
+LVGL_TEST_OBJS = $(filter $(BUILD_OBJ_DIR)/lvgl/%.o,$(TARGET)) $(BUILD_OBJ_DIR)/src/fast_draw.o
 .PHONY: test-notification-banner
 test-notification-banner: $(LVGL_TEST_OBJS) $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/message_log.o $(BUILD_OBJ_DIR)/src/error_help.o $(BUILD_OBJ_DIR)/src/i18n.o
-	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_notification_banner.cpp $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/message_log.o $(BUILD_OBJ_DIR)/src/error_help.o $(BUILD_OBJ_DIR)/src/i18n.o $(LVGL_TEST_OBJS) -lm -lstdc++fs -o $(BUILD_DIR)/test_notification_banner
+	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_notification_banner.cpp $(BUILD_OBJ_DIR)/src/notification_banner.o $(BUILD_OBJ_DIR)/src/message_log.o $(BUILD_OBJ_DIR)/src/error_help.o $(BUILD_OBJ_DIR)/src/i18n.o $(LVGL_TEST_OBJS) -lm $(SDL_LIBS) -lstdc++fs -o $(BUILD_DIR)/test_notification_banner
 	$(BUILD_DIR)/test_notification_banner
 	$(BUILD_DIR)/test_notification_banner --small
 
@@ -271,8 +273,9 @@ test-mmu-lifecycle: libhv.a wpaclient $(MMU_TEST_OBJS)
 # four pixels at a time against LVGL's one; to run it on another processor, make
 # test-fast-draw RUN="qemu-mipsel -cpu P5600 -L $$INGENIC_SDK/sysroot"
 .PHONY: test-fast-draw
-test-fast-draw: $(LVGL_TEST_OBJS) $(BUILD_OBJ_DIR)/src/fast_draw.o
-	@$(CXX) -std=c++17 -O2 $(ARCH_FLAGS) -I./src $(INC) $(DEFINES) tests/test_fast_draw.cpp $(BUILD_OBJ_DIR)/src/fast_draw.o $(LVGL_TEST_OBJS) -lm -o $(BUILD_DIR)/test_fast_draw
+test-fast-draw: $(LVGL_TEST_OBJS)
+	@$(COMPILE_CC) -c tests/fast_draw_off.c -o $(BUILD_DIR)/fast_draw_off.o
+	@$(CXX) -std=c++17 -O2 $(ARCH_FLAGS) -I./src $(INC) $(DEFINES) tests/test_fast_draw.cpp $(BUILD_DIR)/fast_draw_off.o $(LVGL_TEST_OBJS) -lm $(SDL_LIBS) -o $(BUILD_DIR)/test_fast_draw
 	$(RUN) $(BUILD_DIR)/test_fast_draw
 
 .PHONY: test-prompt-panel

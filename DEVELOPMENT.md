@@ -19,7 +19,7 @@ https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository
 
 ## Building
 
-Clone the HappyScreen repo (and submodules) and apply a couple of patches locally.
+Clone the HappyScreen repo and its submodules. LVGL (9.6) is the upstream one, without patches. What it is built with is in `lv_conf.h`.
 
 1. `git clone --recursive https://github.com/FlashForge-C5-Modding-Group/HappyScreen && cd HappyScreen`
 
@@ -29,6 +29,14 @@ This one uses Ingenic's own SDK (`mips-xburst2-linux-toolchain-r6.0.0`, GCC 12.1
 
 ```
 INGENIC_SDK=/path/to/mips-xburst2-linux-toolchain-r6.0.0 ./build.sh c5
+```
+
+With the driver of [c5-2d-module](https://github.com/FlashForge-C5-Modding-Group/c5-2d-module) on the printer, its 2D engine draws too. `src/c5_2d.h` is a copy of the driver's.
+
+The K1 and K1 Max have a processor with the same SIMD, but an older C library. This makes a static build for them, which scrolls about twice as fast as the one below:
+
+```
+make -j INGENIC_SDK=/path/to/mips-xburst2-linux-toolchain-r6.0.0 INGENIC_STATIC=true BUILD_DIR=build/k1
 ```
 
 ### Build for Creality OS (K1, K1M, Ender 3 V3 KE, etc) 

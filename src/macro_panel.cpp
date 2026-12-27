@@ -17,11 +17,11 @@
 
 using namespace Theme;
 
-static lv_coord_t grid_col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1),
+static int32_t grid_col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1),
     LV_GRID_TEMPLATE_LAST};
 
 // FIXME - do we actually need all these icons for macros maybe we should only be supporting a subset
-static const std::map<std::string, const lv_img_dsc_t *> macro_icons = {
+static const std::map<std::string, const lv_image_dsc_t *> macro_icons = {
   {"arrow_down", Icons::ARROW_DOWN}, {"arrow_left", Icons::ARROW_LEFT},
   {"arrow_right", Icons::ARROW_RIGHT}, {"arrow_up", Icons::ARROW_UP},
   {"back", Icons::BACK}, {"bed", Icons::BED}, {"cancel", Icons::CANCEL},
@@ -43,7 +43,7 @@ static const std::map<std::string, const lv_img_dsc_t *> macro_icons = {
   {"update", Icons::UPDATE_IMG}, {"z_closer", Icons::Z_CLOSER}, {"z_farther", Icons::Z_FARTHER},
 };
 
-static const lv_img_dsc_t *macro_icon(const std::string &name) {
+static const lv_image_dsc_t *macro_icon(const std::string &name) {
   auto it = macro_icons.find(name);
   if (it != macro_icons.end()) {
     return it->second;
@@ -243,7 +243,7 @@ void MacroPanel::reload() {
 void MacroPanel::build() {
   for (const MacroButton &m : macro_buttons()) {
     const std::string &gcode = m.gcode;
-    const lv_img_dsc_t *icon = macro_icon(m.icon);
+    const lv_image_dsc_t *icon = macro_icon(m.icon);
     buttons.push_back(std::make_unique<ButtonContainer>(grid, icon, m.name.c_str(),
                                                         &MacroPanel::handle_click, this));
     lv_obj_add_event_cb(buttons.back()->get_container(), &MacroPanel::handle_long_press,
@@ -293,7 +293,7 @@ void MacroPanel::build() {
 
 MacroPanel::~MacroPanel() {
   if (refresh_timer != NULL) {
-    lv_timer_del(refresh_timer);
+    lv_timer_delete(refresh_timer);
   }
   close_dialog();
 }
@@ -304,7 +304,7 @@ void MacroPanel::handle_click(lv_event_t *event) {
     panel->suppress_click = false;
     return;
   }
-  lv_obj_t *tile = lv_event_get_current_target(event);
+  lv_obj_t *tile = lv_event_get_current_target_obj(event);
   for (size_t i = 0; i < panel->buttons.size(); i++) {
     if (panel->buttons[i]->get_container() == tile) {
       if (!panel->macros[i].parameters.empty()) {
@@ -319,7 +319,7 @@ void MacroPanel::handle_click(lv_event_t *event) {
 
 void MacroPanel::handle_long_press(lv_event_t *event) {
   MacroPanel *panel = (MacroPanel *)event->user_data;
-  lv_obj_t *tile = lv_event_get_current_target(event);
+  lv_obj_t *tile = lv_event_get_current_target_obj(event);
   for (size_t i = 0; i < panel->buttons.size(); i++) {
     if (panel->buttons[i]->get_container() == tile) {
       if (panel->klipper_params[i].empty()) {
@@ -402,12 +402,12 @@ void MacroPanel::refresh_klipper_params() {
       // a small settings badge in the tile's corner: hold for settings
       badges[i] = lv_label_create(tile);
       lv_label_set_text(badges[i], LV_SYMBOL_SETTINGS);
-      lv_obj_add_flag(badges[i], LV_OBJ_FLAG_FLOATING);
-      lv_obj_clear_flag(badges[i], LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_floating(badges[i], true);
+      lv_obj_set_clickable(badges[i], false);
       lv_obj_set_style_text_color(badges[i], theme_secondary(), 0);
       lv_obj_align(badges[i], LV_ALIGN_TOP_RIGHT, -scale_r(4), scale_r(4));
     } else if (found.empty() && badges[i] != NULL) {
-      lv_obj_del(badges[i]);
+      lv_obj_delete(badges[i]);
       badges[i] = NULL;
     }
   }
@@ -416,7 +416,7 @@ void MacroPanel::refresh_klipper_params() {
 void MacroPanel::open_dialog(size_t idx) {
   close_dialog();
   dialog_idx = idx;
-  lv_coord_t w = lv_disp_get_hor_res(NULL), h = lv_disp_get_ver_res(NULL);
+  int32_t w = lv_display_get_horizontal_resolution(NULL), h = lv_display_get_vertical_resolution(NULL);
 
   dialog = lv_obj_create(lv_layer_top());
   lv_obj_set_size(dialog, w, h);
@@ -424,7 +424,7 @@ void MacroPanel::open_dialog(size_t idx) {
   lv_obj_set_style_bg_opa(dialog, LV_OPA_70, 0);
   lv_obj_set_style_border_width(dialog, 0, 0);
   lv_obj_set_style_radius(dialog, 0, 0);
-  lv_obj_clear_flag(dialog, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(dialog, false);
   // a tap on the dimmed background puts the keyboard away
   lv_obj_add_event_cb(dialog, &MacroPanel::handle_dialog, LV_EVENT_CLICKED, this);
 
@@ -492,34 +492,34 @@ void MacroPanel::open_dialog(size_t idx) {
   lv_obj_add_event_cb(keyboard, &MacroPanel::handle_dialog, LV_EVENT_READY, this);
   lv_obj_add_event_cb(keyboard, &MacroPanel::handle_dialog, LV_EVENT_CANCEL, this);
   lv_keyboard_set_textarea(keyboard, NULL);
-  lv_obj_add_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(keyboard, true);
 }
 
 void MacroPanel::show_keyboard(lv_obj_t *field) {
   if (dialog == NULL) {
     return;
   }
-  lv_coord_t h = lv_disp_get_ver_res(NULL);
+  int32_t h = lv_display_get_vertical_resolution(NULL);
   if (field != NULL) {
     lv_keyboard_set_textarea(keyboard, field);
-    lv_obj_clear_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(keyboard, false);
     lv_obj_set_height(card, h / 2 - 2 * gap());
     lv_obj_update_layout(card);
     lv_obj_scroll_to_view(lv_obj_get_parent(field), LV_ANIM_ON);
   } else {
     lv_obj_t *ta = lv_keyboard_get_textarea(keyboard);
     if (ta != NULL) {
-      lv_obj_clear_state(ta, LV_STATE_FOCUSED);
+      lv_obj_remove_state(ta, LV_STATE_FOCUSED);
     }
     lv_keyboard_set_textarea(keyboard, NULL);
-    lv_obj_add_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(keyboard, true);
     lv_obj_set_height(card, h - 2 * gap());
   }
 }
 
 void MacroPanel::close_dialog() {
   if (dialog != NULL) {
-    lv_obj_del(dialog);  // its children (keyboard, fields) go with it
+    lv_obj_delete(dialog);  // its children (keyboard, fields) go with it
   }
   dialog = card = keyboard = send_btn = cancel_btn = NULL;
   fields.clear();
@@ -527,7 +527,7 @@ void MacroPanel::close_dialog() {
 
 void MacroPanel::handle_dialog(lv_event_t *event) {
   MacroPanel *panel = (MacroPanel *)event->user_data;
-  lv_obj_t *target = lv_event_get_target(event);
+  lv_obj_t *target = lv_event_get_target_obj(event);
   lv_event_code_t code = lv_event_get_code(event);
   if (code == LV_EVENT_FOCUSED) {
     panel->show_keyboard(target);
@@ -629,7 +629,7 @@ void MacroPanel::open_popup(size_t macro_index, const std::string &title) {
   popup = lv_obj_create(lv_layer_top());
   lv_obj_add_style(popup, &styles().popout, 0);
   lv_obj_set_size(popup, LV_PCT(100), LV_PCT(100));
-  lv_obj_clear_flag(popup, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(popup, false);
 
   lv_obj_t *box = lv_obj_create(popup);
   lv_obj_add_style(box, &styles().popout_box, 0);
@@ -649,7 +649,7 @@ void MacroPanel::open_popup(size_t macro_index, const std::string &title) {
   lv_obj_set_style_pad_all(form, 0, 0);
   lv_obj_set_style_border_width(form, 0, 0);
   lv_obj_set_style_pad_row(form, gap(), 0);
-  lv_obj_clear_flag(form, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(form, false);
 
   for (Parameter &parameter : macro.parameters) {
     lv_obj_t *row = create_row(form);
@@ -706,24 +706,24 @@ void MacroPanel::open_popup(size_t macro_index, const std::string &title) {
   // contains rows which themselves have flex-grow, and LVGL otherwise lets
   // their content height win before distributing the spare space.
   lv_obj_update_layout(box);
-  const lv_coord_t form_height = std::max<lv_coord_t>(0,
+  const int32_t form_height = std::max<int32_t>(0,
       lv_obj_get_content_height(box) - lv_obj_get_height(heading) - lv_obj_get_height(actions)
       - 2 * gap());
   lv_obj_set_flex_grow(form, 0);
   lv_obj_set_height(form, form_height);
-  const lv_coord_t row_height = macro.parameters.empty() ? 0 :
-      (form_height - gap() * static_cast<lv_coord_t>(macro.parameters.size() - 1))
-      / static_cast<lv_coord_t>(macro.parameters.size());
+  const int32_t row_height = macro.parameters.empty() ? 0 :
+      (form_height - gap() * static_cast<int32_t>(macro.parameters.size() - 1))
+      / static_cast<int32_t>(macro.parameters.size());
   // Dropdowns have a compact natural height while textareas previously used
   // touch_h(), which made the two control types look mismatched.  Use one
   // middle ground, reducing it only if a five-field form needs the space.
-  const lv_coord_t field_height = std::max<lv_coord_t>(0, std::min(scale_r(34), row_height));
+  const int32_t field_height = std::max<int32_t>(0, std::min(scale_r(34), row_height));
   const lv_font_t *field_font = scale_font(16);
   for (Parameter &parameter : macro.parameters) {
     lv_obj_set_height(parameter.control, field_height);
     lv_obj_set_style_text_font(parameter.control, field_font, 0);
     if (parameter.type == Parameter::Type::IntegerRange) {
-      const lv_coord_t padding = std::max<lv_coord_t>(0,
+      const int32_t padding = std::max<int32_t>(0,
           (field_height - lv_font_get_line_height(field_font)) / 2
           - lv_obj_get_style_border_width(parameter.control, LV_PART_MAIN));
       lv_obj_set_style_pad_ver(parameter.control, padding, 0);
@@ -739,7 +739,7 @@ void MacroPanel::open_popup(size_t macro_index, const std::string &title) {
 
 void MacroPanel::handle_range_input(lv_event_t *event) {
   MacroPanel *panel = static_cast<MacroPanel *>(lv_event_get_user_data(event));
-  panel->active_range_control = lv_event_get_target(event);
+  panel->active_range_control = lv_event_get_target_obj(event);
   Macro &macro = panel->macros[panel->active_macro];
   for (const Parameter &parameter : macro.parameters) {
     if (parameter.control != panel->active_range_control) {
@@ -757,7 +757,7 @@ void MacroPanel::handle_range_input(lv_event_t *event) {
 
 void MacroPanel::handle_popup_action(lv_event_t *event) {
   MacroPanel *panel = static_cast<MacroPanel *>(lv_event_get_user_data(event));
-  if (reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_target(event))) != 0) {
+  if (reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_target_obj(event))) != 0) {
     panel->send_popup_macro();
   }
   panel->close_popup();
@@ -800,7 +800,7 @@ void MacroPanel::close_popup() {
   // before deleting the popup that contains it.
   popup_numpad.reset();
   if (popup != nullptr) {
-    lv_obj_del(popup);
+    lv_obj_delete(popup);
   }
   popup = nullptr;
   active_range_control = nullptr;

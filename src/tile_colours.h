@@ -15,7 +15,7 @@ class TileColours {
   struct Tile {
     const char *id;
     const char *name;
-    const lv_img_dsc_t *icon;
+    const lv_image_dsc_t *icon;
     lv_color_t usual;
   };
 

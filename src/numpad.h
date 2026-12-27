@@ -26,7 +26,7 @@ class Numpad {
   void foreground_reset();
   void background();
   // cover the parent from x (parent-content coordinates) to its right edge
-  void cover_from(lv_coord_t x);
+  void cover_from(int32_t x);
   // A square keypad anchored to the parent's right edge.  This leaves the
   // left side of a popup visible while a value is being entered.
   void cover_square_right();

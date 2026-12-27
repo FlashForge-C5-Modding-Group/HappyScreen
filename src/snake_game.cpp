@@ -34,7 +34,7 @@ SnakeGame::SnakeGame()
   // four arrows in a cross, pressed and not tapped so that a turn is at once
   const int key = scale_r(46);
   lv_obj_set_size(pad, 3 * key, 3 * key);
-  lv_obj_clear_flag(pad, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(pad, false);
   const auto arrow = [this, key](const char *symbol, lv_align_t place, lv_event_cb_t cb) {
     auto *button = create_text_btn(pad, symbol, NULL, NULL);
     lv_obj_set_size(button, key, key);
@@ -53,14 +53,14 @@ SnakeGame::SnakeGame()
   lv_obj_set_style_bg_color(field, col(SURFACE), 0);
   lv_obj_set_style_bg_opa(field, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(field, radius_sm(), 0);
-  lv_obj_clear_flag(field, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(field, false);
   lv_obj_set_size(field, columns * cell_px, rows * cell_px);
   lv_obj_add_event_cb(field, [](lv_event_t *e) {
     static_cast<SnakeGame *>(lv_event_get_user_data(e))->draw(e);
   }, LV_EVENT_DRAW_MAIN_END, this);
   lv_obj_add_event_cb(field, [](lv_event_t *e) {
     lv_point_t point;
-    lv_indev_get_point(lv_indev_get_act(), &point);
+    lv_indev_get_point(lv_indev_active(), &point);
     static_cast<SnakeGame *>(lv_event_get_user_data(e))->touch(point);
   }, LV_EVENT_PRESSED, this);
   lv_label_set_text(message, "Tangled! Tap to try again");
@@ -70,7 +70,7 @@ SnakeGame::SnakeGame()
   timer = lv_timer_create([](lv_timer_t *t) {
     auto *self = static_cast<SnakeGame *>(t->user_data);
     // a print's page can come up over it
-    if (!lv_obj_has_flag(self->page, LV_OBJ_FLAG_HIDDEN)) {
+    if (!lv_obj_is_hidden(self->page)) {
       self->step();
     }
   }, 180, this);
@@ -79,8 +79,8 @@ SnakeGame::SnakeGame()
 }
 
 SnakeGame::~SnakeGame() {
-  lv_timer_del(timer);
-  lv_obj_del(page);
+  lv_timer_delete(timer);
+  lv_obj_delete(page);
 }
 
 void SnakeGame::open() {
@@ -104,7 +104,7 @@ void SnakeGame::restart() {
   direction = {1, 0};
   turns.clear();
   ended = false;
-  lv_obj_add_flag(message, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(message, true);
   place_spool();
   show_score();
   lv_obj_invalidate(field);
@@ -170,7 +170,7 @@ void SnakeGame::step() {
       best = score();
       Config::get_instance()->set_ui("snake_best", std::to_string(best));
     }
-    lv_obj_clear_flag(message, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(message, false);
     return;
   }
   cells.insert(cells.begin(), next);
@@ -183,16 +183,16 @@ void SnakeGame::step() {
   // colour is another now
   redraw(tail);
   for (size_t i = 0; i < cells.size(); i++) {
-    if (i < 2 || i + 1 == cells.size() || colours[i].full != colours[i - 1].full) {
+    if (i < 2 || i + 1 == cells.size() || !lv_color_eq(colours[i], colours[i - 1])) {
       redraw(cells[i]);
     }
   }
 }
 
 lv_area_t SnakeGame::area_of(const Cell &cell) const {
-  const lv_coord_t x = field->coords.x1 + cell.x * cell_px;
-  const lv_coord_t y = field->coords.y1 + cell.y * cell_px;
-  return {x, y, static_cast<lv_coord_t>(x + cell_px - 1), static_cast<lv_coord_t>(y + cell_px - 1)};
+  const int32_t x = field->coords.x1 + cell.x * cell_px;
+  const int32_t y = field->coords.y1 + cell.y * cell_px;
+  return {x, y, static_cast<int32_t>(x + cell_px - 1), static_cast<int32_t>(y + cell_px - 1)};
 }
 
 void SnakeGame::redraw(const Cell &cell) {
@@ -201,12 +201,12 @@ void SnakeGame::redraw(const Cell &cell) {
 }
 
 void SnakeGame::draw(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_layer_t *ctx = lv_event_get_layer(e);
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
-  const auto fill = [&](lv_area_t area, int inset, lv_color_t colour, lv_coord_t radius) {
+  const auto fill = [&](lv_area_t area, int inset, lv_color_t colour, int32_t radius) {
     lv_area_increase(&area, -inset, -inset);
-    if (_lv_area_is_on(&area, ctx->clip_area)) {
+    if (lv_area_is_on(&area, &ctx->_clip_area)) {
       dsc.bg_color = colour;
       dsc.radius = radius;
       lv_draw_rect(ctx, &dsc, &area);
@@ -221,8 +221,8 @@ void SnakeGame::draw(lv_event_t *e) {
   for (const int side : {-1, 1}) {
     const int x = (head.x1 + head.x2) / 2 + direction.x * cell_px / 6 + direction.y * side * cell_px / 5;
     const int y = (head.y1 + head.y2) / 2 + direction.y * cell_px / 6 + direction.x * side * cell_px / 5;
-    fill({static_cast<lv_coord_t>(x - eye), static_cast<lv_coord_t>(y - eye), static_cast<lv_coord_t>(x + eye),
-          static_cast<lv_coord_t>(y + eye)}, 0, text_on(colours.front()), LV_RADIUS_CIRCLE);
+    fill({static_cast<int32_t>(x - eye), static_cast<int32_t>(y - eye), static_cast<int32_t>(x + eye),
+          static_cast<int32_t>(y + eye)}, 0, text_on(colours.front()), LV_RADIUS_CIRCLE);
   }
   fill(area_of(spool), 0, spool_colour, LV_RADIUS_CIRCLE);
   fill(area_of(spool), cell_px / 3, col(SURFACE), LV_RADIUS_CIRCLE);

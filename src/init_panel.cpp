@@ -106,7 +106,7 @@ static json fields_of(const std::string &object) {
 }
 
 InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
-  : cont(lv_obj_create(lv_scr_act()))
+  : cont(lv_obj_create(lv_screen_active()))
   , title(lv_label_create(cont))
   , label(lv_label_create(cont))
   , reason(lv_label_create(cont))
@@ -117,8 +117,8 @@ InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
   // a centred card: what it waits for while Klipper starts; why, in Klipper's
   // words and in plain ones, and the buttons for it when it does not
   lv_obj_add_style(cont, &styles().panel, 0);
-  lv_obj_set_size(cont, std::min<int>(scale_w(350), lv_disp_get_hor_res(NULL) - 4 * gap()), LV_SIZE_CONTENT);
-  lv_obj_set_style_max_height(cont, lv_disp_get_ver_res(NULL) - 4 * gap(), 0);
+  lv_obj_set_size(cont, std::min<int>(scale_w(350), lv_display_get_horizontal_resolution(NULL) - 4 * gap()), LV_SIZE_CONTENT);
+  lv_obj_set_style_max_height(cont, lv_display_get_vertical_resolution(NULL) - 4 * gap(), 0);
   lv_obj_set_style_pad_all(cont, 2 * gap(), 0);
   lv_obj_set_style_pad_row(cont, gap() + gap() / 2, 0);
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
@@ -164,9 +164,9 @@ InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
 
 InitPanel::~InitPanel() {
   main_panel.remove_tab_change_cb(&InitPanel::_tabview_event_cb, this);
-  lv_timer_del(poll_timer);
+  lv_timer_delete(poll_timer);
   if (cont != NULL) {
-    lv_obj_del(cont);
+    lv_obj_delete(cont);
     cont = NULL;
   }
 }
@@ -408,7 +408,7 @@ void InitPanel::show_error(const std::string &heading, const std::string &messag
   (lv_label_set_text)(reason, first_line.c_str());
   lv_obj_set_style_text_color(label, col(TEXT), 0);
   const auto show = [](lv_obj_t *obj, bool visible) {
-    (visible ? lv_obj_clear_flag : lv_obj_add_flag)(obj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(obj, !visible);
   };
   show(reason, help != nullptr);
   show(buttons, true);
@@ -420,7 +420,7 @@ void InitPanel::show_error(const std::string &heading, const std::string &messag
   refresh_scroll(cont);
   main_panel.show_home_page();  // whatever was open is no use now
   update_visibility();
-  lv_disp_trig_activity(NULL);  // wakes a sleeping screen
+  lv_display_trigger_activity(NULL);  // wakes a sleeping screen
 }
 
 // caller holds lv_lock: the timer
@@ -545,17 +545,17 @@ void InitPanel::set_message(const char *what, const char *detail) {
   lv_obj_set_style_border_width(cont, border_w(), 0);
   lv_obj_set_style_border_color(cont, col(BORDER), 0);
   for (auto *part : {reason, buttons}) {
-    lv_obj_add_flag(part, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(part, true);
   }
 }
 
 void InitPanel::update_visibility() {
   if (waiting && main_panel.home_active() && !main_panel.setup.is_open()) {
-    lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(cont);
+    lv_obj_set_hidden(cont, false);
+    lv_obj_move_to_index(cont, -1);
   } else {
-    lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_background(cont);
+    lv_obj_set_hidden(cont, true);
+    lv_obj_move_to_index(cont, 0);
   }
 }
 

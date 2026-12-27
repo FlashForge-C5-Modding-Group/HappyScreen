@@ -203,7 +203,7 @@ void DryerPanel::attach(lv_obj_t *on, bool filament) {
   close_sheet();
   open(Page::Filament);
   if (strip != nullptr) {
-    lv_obj_del(strip);
+    lv_obj_delete(strip);
     strip = nullptr;
     lv_obj_set_style_pad_top(tab, 0, 0);
   }
@@ -231,20 +231,20 @@ void DryerPanel::attach(lv_obj_t *on, bool filament) {
   map.push_back("");
 
   // Over the top of the tab's own panels, which fill what is left of it
-  const lv_coord_t height = scale_r(30);
-  lv_obj_clear_flag(tab, LV_OBJ_FLAG_SCROLLABLE);
+  const int32_t height = scale_r(30);
+  lv_obj_set_scrollable(tab, false);
   lv_obj_set_style_pad_top(tab, height + gap(), 0);
-  strip = lv_btnmatrix_create(tab);
-  lv_btnmatrix_set_map(strip, map.data());
-  lv_btnmatrix_set_btn_ctrl_all(strip, LV_BTNMATRIX_CTRL_CHECKABLE | LV_BTNMATRIX_CTRL_CLICK_TRIG);
-  lv_btnmatrix_set_one_checked(strip, true);
+  strip = lv_buttonmatrix_create(tab);
+  lv_buttonmatrix_set_map(strip, map.data());
+  lv_buttonmatrix_set_button_ctrl_all(strip, static_cast<lv_buttonmatrix_ctrl_t>(LV_BUTTONMATRIX_CTRL_CHECKABLE | LV_BUTTONMATRIX_CTRL_CLICK_TRIG));
+  lv_buttonmatrix_set_one_checked(strip, true);
   style_tab_strip(strip);
   lv_obj_set_width(strip, LV_PCT(100));
   lv_obj_set_height(strip, height);
   lv_obj_set_pos(strip, 0, -height - gap() / 2);
   lv_obj_add_event_cb(strip, [](lv_event_t *e) {
     auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
-    const uint16_t button = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
+    const uint16_t button = lv_buttonmatrix_get_selected_button(lv_event_get_target_obj(e));
     if (button < self->pages.size()) {
       self->open(self->pages[button]);
     }
@@ -266,10 +266,10 @@ void DryerPanel::open(Page next) {
   page = next;
   if (strip != nullptr) {
     const auto at = std::find(pages.begin(), pages.end(), page);
-    lv_btnmatrix_set_btn_ctrl(strip, at - pages.begin(), LV_BTNMATRIX_CTRL_CHECKED);
+    lv_buttonmatrix_set_button_ctrl(strip, at - pages.begin(), LV_BUTTONMATRIX_CTRL_CHECKED);
   }
   if (body != nullptr) {
-    lv_obj_del(body);
+    lv_obj_delete(body);
     body = nullptr;
   }
   cards.clear();
@@ -325,7 +325,7 @@ void DryerPanel::add_card(size_t index) {
   Card card;
   auto *frame = lv_obj_create(lv_obj_get_child(body, 0));
   lv_obj_add_style(frame, &styles().row_card, 0);
-  lv_obj_clear_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(frame, false);
   lv_obj_set_width(frame, LV_PCT(100));
   lv_obj_set_style_min_height(frame, scale_r(box.spools.empty() ? 72 : 130), 0);
   lv_obj_set_style_max_height(frame, scale_r(box.spools.empty() ? 110 : 220), 0);
@@ -376,7 +376,7 @@ void DryerPanel::add_card(size_t index) {
   card.button = create_text_btn(row, "Dry", [](lv_event_t *e) {
     auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
     for (size_t i = 0; i < self->cards.size(); i++) {
-      if (self->cards[i].button == lv_event_get_current_target(e)) {
+      if (self->cards[i].button == lv_event_get_current_target_obj(e)) {
         self->press(i);
         return;
       }
@@ -432,13 +432,13 @@ void DryerPanel::add_card(size_t index) {
 
 // LVGL draws and lays it out again for a flag it already has
 static void show_if(lv_obj_t *obj, bool shown) {
-  if (shown != lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
+  if (shown != lv_obj_is_hidden(obj)) {
     return;
   }
   if (shown) {
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(obj, false);
   } else {
-    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(obj, true);
   }
 }
 
@@ -459,7 +459,7 @@ void DryerPanel::show_progress(Card &card, const Box &box) {
   lv_bar_set_value(card.bar, box.percent, LV_ANIM_OFF);
   // hidden with the row alone, the time keeps its place at the right
   const lv_opa_t opa = box.percent < 0 ? LV_OPA_TRANSP : LV_OPA_COVER;
-  if (lv_obj_get_style_opa(card.bar, 0) != opa) {
+  if (lv_obj_get_style_opa(card.bar, LV_PART_MAIN) != opa) {
     lv_obj_set_style_opa(card.bar, opa, 0);
   }
   show_if(card.finish, timed);
@@ -615,7 +615,7 @@ void DryerPanel::ask(const Box &box, int degrees, int time, bool keep) {
 
 void DryerPanel::warn(const std::string &material, int limit) {
   auto *box = create_popout(&sheet, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       static_cast<DryerPanel *>(lv_event_get_user_data(e))->close_sheet();
     }
   }, this);
@@ -632,12 +632,12 @@ void DryerPanel::warn(const std::string &material, int limit) {
                                          : "There is {} inside. Above {}° it can go soft and stick together."),
                                        material, limit).c_str());
   lv_obj_set_width(why, LV_PCT(100));
-  lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(why, LV_LABEL_LONG_MODE_WRAP);
 
   const auto add = [&](const std::string &text, int degrees, bool primary) {
     auto *button = create_text_btn(box, "", [](lv_event_t *e) {
       auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
-      const int at = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      const int at = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
       self->close_sheet();
       if (at > 0) {
         self->start(self->chosen, at, self->hours, self->keep_dry);
@@ -663,7 +663,7 @@ void DryerPanel::open_sheet(const Box &box) {
   temperature = std::min(chosen.hottest, suggested < 0 ? 55 : MATERIALS[suggested].temperature);
   hours = suggested < 0 ? 8 : MATERIALS[suggested].hours;
   auto *sheet_box = create_popout(&sheet, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       static_cast<DryerPanel *>(lv_event_get_user_data(e))->close_sheet();
     }
   }, this);
@@ -673,7 +673,7 @@ void DryerPanel::open_sheet(const Box &box) {
   lv_obj_set_style_text_font(title, scale_font(16), 0);
 
   // why one of the materials is lit up
-  const lv_coord_t third = (popout_row_w() - 2 * gap()) / 3;
+  const int32_t third = (popout_row_w() - 2 * gap()) / 3;
   std::string materials;
   for (const Box::Spool &spool : inside(box)) {
     if (spool.filled && !spool.material.empty() && (", " + materials + ", ").find(", " + spool.material + ", ") == std::string::npos) {
@@ -698,7 +698,7 @@ void DryerPanel::open_sheet(const Box &box) {
     }
     auto *button = create_text_btn(sheet_box, "", [](lv_event_t *e) {
       auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
-      const auto &material = MATERIALS[reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)))];
+      const auto &material = MATERIALS[reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)))];
       self->ask(self->chosen, material.temperature, material.hours, self->keep_switch != nullptr &&
                 lv_obj_has_state(self->keep_switch, LV_STATE_CHECKED));
     }, this);
@@ -736,13 +736,13 @@ void DryerPanel::open_sheet(const Box &box) {
   };
   temperature_label = stepper([](lv_event_t *e) {
     auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
-    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
     self->temperature = std::max(std::min(COOLEST, self->chosen.hottest), std::min(self->chosen.hottest, self->temperature + step * 5));
     self->show_numbers();
   });
   hours_label = stepper([](lv_event_t *e) {
     auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
-    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
     self->hours = std::max(1, std::min(48, self->hours + step));
     self->show_numbers();
   });
@@ -783,7 +783,7 @@ void DryerPanel::show_numbers() {
 
 void DryerPanel::close_sheet() {
   if (sheet != nullptr) {
-    lv_obj_del_async(sheet);  // from a button on it
+    lv_obj_delete_async(sheet);  // from a button on it
     sheet = nullptr;
     keep_switch = nullptr;
   }

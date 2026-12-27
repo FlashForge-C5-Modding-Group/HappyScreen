@@ -22,52 +22,32 @@ struct SimpleDialogContext {
     simple_dialog_result_cb_t result_cb;
     void *user_data;
     bool auto_close;
-    int32_t highlighted_button_idx;
 };
 
-static inline void simple_dialog_btnm_draw_part_cb(lv_event_t *e) {
-    if (lv_event_get_code(e) != LV_EVENT_DRAW_PART_BEGIN) {
-        return;
-    }
-
-    auto *ctx = static_cast<SimpleDialogContext *>(lv_event_get_user_data(e));
-    if (ctx == nullptr || ctx->highlighted_button_idx < 0) {
-        return;
-    }
-
-    lv_obj_draw_part_dsc_t *dsc = lv_event_get_draw_part_dsc(e);
-    if (dsc == nullptr || dsc->part != LV_PART_ITEMS) {
-        return;
-    }
-    if (static_cast<int32_t>(dsc->id) != ctx->highlighted_button_idx) {
-        return;
-    }
-
-    lv_obj_t *btnm = lv_event_get_current_target(e);
-    if (lv_obj_has_state(btnm, LV_STATE_PRESSED) &&
-        lv_btnmatrix_get_selected_btn(btnm) == static_cast<int32_t>(dsc->id)) {
-        return;
-    }
-
-    dsc->rect_dsc->bg_color = Theme::col(Theme::DANGER);
-    dsc->rect_dsc->bg_grad.dir = LV_GRAD_DIR_NONE;  // the key's own fill is the accent
-    dsc->label_dsc->color = Theme::text_on(Theme::col(Theme::DANGER));
+// The parts of a dialog: a title, a message in a box that scrolls, and a row of
+// buttons, which one without them lacks.
+static inline bool is_simple_dialog(lv_obj_t *obj) {
+    return lv_obj_get_user_flag(obj, 1);
 }
+static inline lv_obj_t *simple_dialog_title(lv_obj_t *mbox) { return lv_obj_get_child(mbox, 0); }
+static inline lv_obj_t *simple_dialog_content(lv_obj_t *mbox) { return lv_obj_get_child(mbox, 1); }
+static inline lv_obj_t *simple_dialog_text(lv_obj_t *mbox) { return lv_obj_get_child(simple_dialog_content(mbox), 0); }
+static inline lv_obj_t *simple_dialog_buttons(lv_obj_t *mbox) { return lv_obj_get_child(mbox, 2); }
 
 static inline bool simple_dialog_has_overlay(lv_obj_t *overlay) {
     if (overlay == nullptr) {
         return false;
     }
-    return lv_obj_has_flag(overlay, LV_OBJ_FLAG_USER_1);
+    return lv_obj_get_user_flag(overlay, 0);
 }
 
 static inline void simple_dialog_close(lv_obj_t * mbox) {
     lv_obj_t * overlay = lv_obj_get_parent(mbox);
 
     if (simple_dialog_has_overlay(overlay)) {
-        lv_obj_del_async(overlay);   // kills mbox as a child too
+        lv_obj_delete_async(overlay);   // kills mbox as a child too
     } else {
-        lv_obj_del_async(mbox);
+        lv_obj_delete_async(mbox);
     }
 }
 
@@ -76,20 +56,20 @@ static inline void simple_dialog_event_cb(lv_event_t * e) {
         return;
     }
 
-    lv_obj_t * mbox = lv_event_get_current_target(e);
+    lv_obj_t * mbox = lv_event_get_current_target_obj(e);
     if (mbox == NULL) {
         return;
     }
 
-    lv_obj_t * btnm = lv_event_get_target(e);
-    int32_t id = lv_btnmatrix_get_selected_btn(btnm);
-    if (id < 0) {
+    lv_obj_t * btnm = lv_event_get_target_obj(e);
+    const uint32_t id = lv_buttonmatrix_get_selected_button(btnm);
+    if (id == LV_BUTTONMATRIX_BUTTON_NONE) {
         return;
     }
 
     SimpleDialogContext *ctx = static_cast<SimpleDialogContext *>(lv_event_get_user_data(e));
     if (ctx != nullptr && ctx->result_cb != nullptr) {
-        ctx->result_cb(mbox, static_cast<uint32_t>(id), ctx->user_data);
+        ctx->result_cb(mbox, id, ctx->user_data);
     }
 
     if (ctx == nullptr || ctx->auto_close) {
@@ -107,13 +87,15 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
         lv_obj_remove_style_all(overlay);
         lv_obj_set_size(overlay, LV_PCT(100), LV_PCT(100));
         lv_obj_add_style(overlay, &Theme::styles().popout, 0);
-        lv_obj_add_flag(overlay, LV_OBJ_FLAG_CLICKABLE);      // eat clicks/taps
-        lv_obj_add_flag(overlay, LV_OBJ_FLAG_USER_1);
-        lv_obj_clear_flag(overlay, LV_OBJ_FLAG_SCROLLABLE);   // no scroll
+        lv_obj_set_clickable(overlay, true);      // eat clicks/taps
+        lv_obj_set_user_flag(overlay, 0, true);
+        lv_obj_set_scrollable(overlay, false);   // no scroll
         dialog_parent = overlay;
     }
 
-    lv_obj_t * mbox = lv_msgbox_create(dialog_parent, title, message, options.buttons, false);
+    lv_obj_t * mbox = lv_obj_create(dialog_parent);
+    lv_obj_set_user_flag(mbox, 1, true);
+    lv_obj_set_scrollable(mbox, false);
     lv_obj_center(mbox);
     lv_obj_set_flex_flow(mbox, LV_FLEX_FLOW_COLUMN);
     // the popout box look: surface, hairline, gap()*1.5 padding, capped at the
@@ -132,8 +114,11 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
         ? Theme::col(Theme::DANGER)
         : Theme::theme_primary();
 
-    lv_obj_t * title_label = lv_msgbox_get_title(mbox);
-    lv_obj_t *content = lv_msgbox_get_content(mbox);
+    lv_obj_t * title_label = lv_label_create(mbox);
+    lv_label_set_text(title_label, title);
+    lv_obj_t *content = lv_obj_create(mbox);
+    lv_obj_remove_style_all(content);
+    lv_obj_set_height(content, LV_SIZE_CONTENT);
     lv_obj_set_width(title_label, LV_PCT(100));
     lv_obj_set_style_bg_color(title_label, title_bg, 0);
     lv_obj_set_style_bg_opa(title_label, LV_OPA_COVER, 0);
@@ -148,13 +133,13 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
 
     // the message sits in its own margin, clear of the banner above it and the
     // buttons below: this is the one thing in the dialog anyone has to read
-    const lv_coord_t text_pad = 2 * Theme::gap();
+    const int32_t text_pad = 2 * Theme::gap();
     lv_obj_set_width(content, LV_PCT(100));
     lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(content, text_pad, 0);
     // the text area grows with the message but never past what the screen can
     // show with the title and buttons still visible: beyond that it scrolls.
-    const lv_coord_t button_h = Theme::touch_h();
+    const int32_t button_h = Theme::touch_h();
     lv_obj_set_style_max_height(content,
         Theme::popout_max_h() - Theme::gap()
         - (lv_font_get_line_height(Theme::scale_font(18)) + 2 * Theme::gap())
@@ -166,22 +151,22 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
     // cannot size a content-sized parent.
     // Each of the three rows carries its own side padding, so each one asks for
     // a different box width and the widest ask wins.
-    const lv_coord_t box_max_w = std::min(Theme::popout_w(), Theme::scale_w(400));
-    const lv_coord_t banner_pad = 2 * Theme::popout_pad();
+    const int32_t box_max_w = std::min(Theme::popout_w(), Theme::scale_w(400));
+    const int32_t banner_pad = 2 * Theme::popout_pad();
     const lv_font_t *body_font = options.body_font != nullptr ? options.body_font : Theme::scale_font(16);
     lv_point_t text_size, title_size;
-    lv_txt_get_size(&text_size, message, body_font, 0, 0, box_max_w - 2 * text_pad, LV_TEXT_FLAG_NONE);
-    lv_txt_get_size(&title_size, title, Theme::scale_font(18), 0, 0, box_max_w - banner_pad, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&text_size, message, body_font, 0, 0, box_max_w - 2 * text_pad, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&title_size, title, Theme::scale_font(18), 0, 0, box_max_w - banner_pad, LV_TEXT_FLAG_NONE);
 
     // Every key in a button matrix is the same width, so the widest label sets
     // how wide the row has to be for none of them to read as cramped.
-    lv_coord_t buttons_w = 0;
+    int32_t buttons_w = 0;
     if (options.buttons != nullptr) {
-        lv_coord_t widest = 0;
+        int32_t widest = 0;
         int count = 0;
         for (const char **b = options.buttons; *b != nullptr && (*b)[0] != '\0'; ++b, ++count) {
             lv_point_t s;
-            lv_txt_get_size(&s, *b, Theme::scale_font(16), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            lv_text_get_size(&s, *b, Theme::scale_font(16), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
             widest = std::max(widest, s.x);
         }
         if (count > 0) {
@@ -190,24 +175,30 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
     }
     // a few pixels of slack: a box measured to the exact text width still
     // wraps it, since the label is laid out inside the content's own padding
-    const lv_coord_t asked = std::max({text_size.x + 2 * text_pad,
+    const int32_t asked = std::max({text_size.x + 2 * text_pad,
                                        title_size.x + banner_pad,
                                        buttons_w + banner_pad});
-    const lv_coord_t box_w = std::clamp<lv_coord_t>(asked + Theme::scale_w(8),
+    const int32_t box_w = std::clamp<int32_t>(asked + Theme::scale_w(8),
                                                     Theme::scale_w(260), box_max_w);  // 260: two buttons
 
-    lv_obj_t * text_label = lv_msgbox_get_text(mbox);
+    lv_obj_t * text_label = lv_label_create(content);
+    lv_label_set_text(text_label, message);
     lv_obj_set_style_text_align(text_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(text_label, LV_PCT(100));
 
     const bool has_buttons = options.buttons != nullptr;
     if (has_buttons) {
-        // the key look comes from the theme callback; only the highlighted
-        // button is CHECKED (the draw callback then paints it the danger
-        // colour), the rest stay plain keys
-        lv_obj_t *btnm = lv_msgbox_get_btns(mbox);
+        // the key look comes from the theme callback; the highlighted button is
+        // the CHECKED one, in the danger colour
+        lv_obj_t *btnm = lv_buttonmatrix_create(mbox);
+        lv_buttonmatrix_set_map(btnm, options.buttons);
+        lv_obj_set_event_bubble(btnm, true);
+        const lv_style_selector_t highlighted = static_cast<lv_style_selector_t>(LV_PART_ITEMS) | LV_STATE_CHECKED;
+        lv_obj_set_style_bg_color(btnm, Theme::col(Theme::DANGER), highlighted);
+        lv_obj_set_style_bg_grad_dir(btnm, LV_GRAD_DIR_NONE, highlighted);  // the key's own fill is the accent
+        lv_obj_set_style_text_color(btnm, Theme::text_on(Theme::col(Theme::DANGER)), highlighted);
         if (options.highlighted_button_idx >= 0) {
-            lv_btnmatrix_set_btn_ctrl(btnm, options.highlighted_button_idx, LV_BTNMATRIX_CTRL_CHECKED);
+            lv_buttonmatrix_set_button_ctrl(btnm, options.highlighted_button_idx, LV_BUTTONMATRIX_CTRL_CHECKED);
         }
         // the buttons line up with the message above them
         lv_obj_set_size(btnm, LV_PCT(100), button_h);
@@ -217,10 +208,8 @@ static inline lv_obj_t * create_configurable_dialog(lv_obj_t * parent,
             options.result_cb,
             options.user_data,
             options.auto_close,
-            options.highlighted_button_idx,
         };
         lv_obj_add_event_cb(mbox, simple_dialog_event_cb, LV_EVENT_VALUE_CHANGED, ctx);
-        lv_obj_add_event_cb(btnm, simple_dialog_btnm_draw_part_cb, LV_EVENT_DRAW_PART_BEGIN, ctx);
         lv_obj_add_event_cb(
             mbox,
             [](lv_event_t *e) {

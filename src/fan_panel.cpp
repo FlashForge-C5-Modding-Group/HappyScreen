@@ -30,7 +30,7 @@ FanPanel::FanPanel(KWebSocketClient &websocket_client, std::mutex &lock)
 
 FanPanel::~FanPanel() {
   ws.unregister_notify_update(this);
-  lv_obj_del(fanpanel_cont);
+  lv_obj_delete(fanpanel_cont);
 }
 
 int FanPanel::read_percent(const json &fan) {

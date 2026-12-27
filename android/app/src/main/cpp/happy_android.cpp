@@ -29,6 +29,7 @@
 #include "self_update.h"
 #include "smooth_gradient.h"
 #include "guppyscreen.h"
+#include "linux_panel.h"
 #include "logger.h"
 #include "theme.h"
 
@@ -64,7 +65,7 @@ std::atomic<bool> press_pending{false};
 // display: one display frame each.
 std::atomic<int> frame_ms{16};
 std::atomic<float> refresh_hz{60.0f};
-lv_disp_t *lv_display = nullptr;
+lv_display_t *lv_display = nullptr;
 lv_indev_t *lv_touch = nullptr;
 
 // the activity, to ask it for the printer list from the UI thread
@@ -91,8 +92,8 @@ std::string kept_path() { return files + "/restart"; }
 // Call with the LVGL lock held (or before the UI loop starts).
 void apply_frame_period() {
   const uint32_t p = static_cast<uint32_t>(frame_ms.load());
-  if (lv_display != nullptr) lv_timer_set_period(lv_display->refr_timer, p);
-  if (lv_touch != nullptr) lv_timer_set_period(lv_touch->driver->read_timer, p);
+  if (lv_display != nullptr) lv_timer_set_period(lv_display_get_refr_timer(lv_display), p);
+  if (lv_touch != nullptr) lv_timer_set_period(lv_indev_get_read_timer(lv_touch), p);
   if (lv_anim_get_timer() != nullptr) lv_timer_set_period(lv_anim_get_timer(), p);
 }
 
@@ -124,71 +125,61 @@ void present_locked() {
   ANativeWindow_unlockAndPost(window);
 }
 
-void flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p) {
+void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels) {
   const int x1 = LV_MAX(area->x1, 0);
   const int y1 = LV_MAX(area->y1, 0);
   const int x2 = LV_MIN(area->x2, disp_w - 1);
   const int y2 = LV_MIN(area->y2, disp_h - 1);
   const int area_w = area->x2 - area->x1 + 1;
 
-  // LVGL's 32 bit colour is B,G,R,A in memory; the window wants R,G,B,A.
+  // LVGL's 32 bit colour is B,G,R,X in memory; the window wants R,G,B,A.
   for (int y = y1; y <= y2; y++) {
-    const lv_color_t *src = color_p + (y - area->y1) * area_w + (x1 - area->x1);
+    const auto *src = reinterpret_cast<const lv_color32_t *>(pixels) + (y - area->y1) * area_w + (x1 - area->x1);
     uint32_t *dst = frame.data() + y * disp_w + x1;
     for (int x = x1; x <= x2; x++, src++, dst++) {
-      *dst = 0xFF000000u | (uint32_t(src->ch.blue) << 16) |
-             (uint32_t(src->ch.green) << 8) | uint32_t(src->ch.red);
+      *dst = 0xFF000000u | (uint32_t(src->blue) << 16) |
+             (uint32_t(src->green) << 8) | uint32_t(src->red);
     }
   }
 
   // one post per frame, not per strip
-  if (lv_disp_flush_is_last(drv)) {
+  if (lv_display_flush_is_last(disp)) {
     std::lock_guard<std::mutex> g(window_lock);
     present_locked();
   }
-  lv_disp_flush_ready(drv);
+  lv_display_flush_ready(disp);
 }
 
-void touch_read_cb(lv_indev_drv_t *, lv_indev_data_t *data) {
+void touch_read_cb(lv_indev_t *, lv_indev_data_t *data) {
   data->point.x = touch_x.load();
   data->point.y = touch_y.load();
   const bool pending = press_pending.exchange(false);
-  data->state = (touched.load() || pending) ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+  data->state = (touched.load() || pending) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 void hal_init(lv_color_t primary, lv_color_t secondary) {
-  static std::vector<lv_color_t> buf;
-  const uint32_t buf_px = static_cast<uint32_t>(disp_w) * disp_h / 4;
-  buf.resize(buf_px);
+  lv_tick_set_cb(&custom_tick_get);
+  smooth_gradient_init();
 
-  // single buffered: flush_cb copies the pixels before returning
-  static lv_disp_draw_buf_t disp_buf;
-  lv_disp_draw_buf_init(&disp_buf, buf.data(), nullptr, buf_px);
-
-  static lv_disp_drv_t disp_drv;
-  lv_disp_drv_init(&disp_drv);
-  disp_drv.draw_buf = &disp_buf;
-  disp_drv.flush_cb = flush_cb;
-  disp_drv.hor_res = disp_w;
-  disp_drv.ver_res = disp_h;
-  disp_drv.dpi = LV_DPI_DEF * LV_MAX(disp_w, disp_h) / 480;  // as main.cpp: scale with the screen
-  disp_drv.draw_ctx_init = smooth_gradient_ctx_init;
-  lv_disp_t *disp = lv_disp_drv_register(&disp_drv);
+  lv_display_t *disp = lv_display_create(disp_w, disp_h);
   lv_display = disp;
+  lv_display_set_dpi(disp, LV_DPI_DEF * LV_MAX(disp_w, disp_h) / 480);  // as main.cpp: scale with the screen
+  lv_display_set_flush_cb(disp, flush_cb);
+  // single buffered: flush_cb copies the pixels before returning
+  static std::vector<lv_color32_t> buf(static_cast<size_t>(disp_w) * disp_h / 4);
+  lv_display_set_buffers(disp, buf.data(), nullptr, buf.size() * sizeof(lv_color32_t), LV_DISPLAY_RENDER_MODE_PARTIAL);
   // before anything asks an icon its size
   happy_icons_init(disp_w, disp_h);
 
-  static lv_indev_drv_t indev_drv;
-  lv_indev_drv_init(&indev_drv);
-  indev_drv.type = LV_INDEV_TYPE_POINTER;
-  indev_drv.read_cb = touch_read_cb;
-  lv_touch = lv_indev_drv_register(&indev_drv);
+  lv_touch = lv_indev_create();
+  lv_indev_set_type(lv_touch, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(lv_touch, touch_read_cb);
 
   apply_frame_period();
 
   const bool dark = lv_color_brightness(Theme::col(Theme::BG)) < 128;
   lv_theme_t *th = lv_theme_default_init(disp, primary, secondary, dark, Theme::scale_font(12));
-  lv_disp_set_theme(disp, th);
+  lv_display_set_theme(disp, th);
 }
 
 bool load_config(const Start &s) {
@@ -289,8 +280,9 @@ bool AndroidApp::hidden() {
   return window == nullptr;
 }
 
-// lv_drivers' touch device, which there is none of
-extern "C" int evdev_fd = -1;
+// Touches come from the activity: there is no device for the loop to wait on.
+int LinuxPanel::touch_fd() { return -1; }
+bool LinuxPanel::touch_changed() { return false; }
 
 // An app is updated as an APK, and starts again as a new process.
 SelfUpdate::SelfUpdate() {}
@@ -383,7 +375,7 @@ Java_io_github_opencreatorcfw_happyscreen_HappyNative_surfaceChanged(
     std::thread(ui_thread, s).detach();
   } else if (ready) {
     std::lock_guard<std::mutex> g(GuppyScreen::get()->get_lock());
-    lv_obj_invalidate(lv_scr_act());
+    lv_obj_invalidate(lv_screen_active());
   }
 }
 

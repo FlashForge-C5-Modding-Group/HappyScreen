@@ -1,4 +1,7 @@
+#include "test_display.h"
+#include "simple_dialog.h"
 #include "preview.h"
+#include "tabs.h"
 #include "extruder_panel.h"
 #include "easter_eggs.h"
 #include "mmu_panel.h"
@@ -27,7 +30,7 @@
 #include "theme.h"
 #define LODEPNG_NO_COMPILE_CPP
 extern "C" {
-#include "lvgl/src/extra/libs/png/lodepng.h"
+#include "lvgl/src/libs/lodepng/lodepng.h"
 }
 
 #include <cmath>
@@ -112,7 +115,7 @@ static lv_obj_t *panel_root = nullptr;
 // what a label says, also when a small screen left room for only its start
 static bool says(lv_obj_t *label, const char *text) {
   const std::string shown = lv_label_get_text(label);
-  if (lv_label_get_long_mode(label) == LV_LABEL_LONG_DOT && shown.size() > 3 &&
+  if (lv_label_get_long_mode(label) == LV_LABEL_LONG_MODE_DOTS && shown.size() > 3 &&
       shown.compare(shown.size() - 3, 3, "...") == 0) {
     return std::strncmp(shown.c_str(), text, shown.size() - 3) == 0;
   }
@@ -123,7 +126,7 @@ static lv_obj_t *find_label(lv_obj_t *parent, const char *text, bool visible_onl
       (!visible_only || lv_obj_is_visible(lv_obj_get_parent(parent)))) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *found = find_label(lv_obj_get_child(parent, i), text, visible_only)) {
       return found;
     }
@@ -133,7 +136,7 @@ static lv_obj_t *find_label(lv_obj_t *parent, const char *text, bool visible_onl
 static lv_obj_t *label(const char *text) {
   auto *found = find_label(lv_layer_top(), text, true);
   if (found == nullptr) {
-    found = find_label(panel_root == nullptr ? lv_scr_act() : panel_root, text);
+    found = find_label(panel_root == nullptr ? lv_screen_active() : panel_root, text);
   }
   if (found == nullptr) {
     std::fprintf(stderr, "Missing label: %s\n", text);
@@ -145,7 +148,7 @@ static lv_obj_t *find_spinner(lv_obj_t *parent) {
   if (lv_obj_check_type(parent, &lv_spinner_class)) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *spinner = find_spinner(lv_obj_get_child(parent, i))) {
       return spinner;
     }
@@ -194,12 +197,12 @@ static void click(const char *text, lv_event_code_t code = LV_EVENT_CLICKED) {
     std::fprintf(stderr, "Missing visible label: %s\n", text);
   }
   assert(found);
-  lv_event_send(found, code, nullptr);
+  lv_obj_send_event(found, code, nullptr);
 }
 static void choose(lv_obj_t *dialog, uint16_t index) {
-  auto *buttons = lv_msgbox_get_btns(dialog);
-  lv_btnmatrix_set_selected_btn(buttons, index);
-  lv_event_send(buttons, LV_EVENT_VALUE_CHANGED, nullptr);
+  auto *buttons = simple_dialog_buttons(dialog);
+  lv_buttonmatrix_set_selected_button(buttons, index);
+  lv_obj_send_event(buttons, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_timer_handler(); // close the dialog's asynchronous overlay
 }
 static void printer_state(const char *state) {
@@ -219,7 +222,7 @@ static json file_list(int count = 18) {
 }
 
 static lv_obj_t *refresh_spinner() {
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(panel_root); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(panel_root); ++i) {
     auto *child = lv_obj_get_child(panel_root, i);
     if (lv_obj_check_type(child, &lv_spinner_class)) {
       return child;
@@ -259,10 +262,11 @@ static void test_refresh_with_visible_tiles(PrintPanel &panel) {
 
 static int screen_width, screen_height;
 static std::vector<unsigned char> screenshot;
-static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *pixels) {
+static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *map) {
+  const auto *pixels = reinterpret_cast<const uint32_t *>(map);
   for (int y = area->y1; y <= area->y2; ++y) {
     for (int x = area->x1; x <= area->x2; ++x) {
-      const auto rgb = lv_color_to32(*pixels++);
+      const uint32_t rgb = *pixels++;
       const auto offset = (y * screen_width + x) * 4;
       screenshot[offset] = (rgb >> 16) & 255;
       screenshot[offset + 1] = (rgb >> 8) & 255;
@@ -270,32 +274,32 @@ static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *pixe
       screenshot[offset + 3] = 255;
     }
   }
-  lv_disp_flush_ready(driver);
+  lv_display_flush_ready(display);
 }
 
 static void test_drawn_rows() {
-  auto *table = lv_table_create(lv_scr_act());
-  lv_table_set_col_cnt(table, 1);
+  auto *table = lv_table_create(lv_screen_active());
+  lv_table_set_column_count(table, 1);
   for (const int count : {5, 2, 7, 1}) {  // fewer rows must not crash
     Theme::set_drawn_rows(table, count);
-    assert(lv_table_get_row_cnt(table) == count);
+    assert(lv_table_get_row_count(table) == count);
   }
-  lv_obj_del(table);
+  lv_obj_delete(table);
 }
 
 static void test_pages() {
-  auto *first = lv_obj_create(lv_scr_act());
-  auto *second = lv_obj_create(lv_scr_act());
-  const auto hidden = [](lv_obj_t *page) { return lv_obj_has_flag(page, LV_OBJ_FLAG_HIDDEN); };
+  auto *first = lv_obj_create(lv_screen_active());
+  auto *second = lv_obj_create(lv_screen_active());
+  const auto hidden = [](lv_obj_t *page) { return lv_obj_is_hidden(page); };
   Theme::open_page(first);
   Theme::open_page(second);
   assert(hidden(first) && !hidden(second));
   Theme::close_page(second);
   assert(!hidden(first) && hidden(second));
   Theme::open_page(second);
-  lv_obj_del(first);  // one under the open page
+  lv_obj_delete(first);  // one under the open page
   Theme::close_page(second);
-  lv_obj_del(second);
+  lv_obj_delete(second);
 }
 
 static void test_vendors() {
@@ -311,9 +315,9 @@ static void test_vendors() {
 }
 
 static void test_dial_list() {
-  auto *body = lv_obj_create(lv_scr_act());
+  auto *body = lv_obj_create(lv_screen_active());
   lv_obj_set_size(body, screen_width, screen_height);
-  lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);  // filled before its page is opened
+  lv_obj_set_hidden(body, true);  // filled before its page is opened
   int sent = 0;
   DialList dials(body, Icons::FAN, lv_color_white(), [&](const std::string &, int) { sent++; });
   const auto name = [](int i) { return "fan " + std::to_string(i); };
@@ -322,34 +326,41 @@ static void test_dial_list() {
   }
   dials.finish();
   auto *list = lv_obj_get_child(lv_obj_get_child(body, 0), 0);
-  assert(lv_obj_has_flag(list, LV_OBJ_FLAG_SCROLLABLE));  // more than fit
+  assert(lv_obj_is_scrollable(list));  // more than fit
   for (int i = 0; i < 9; i++) {  // the automatic ones last, and not to be picked
-    assert(lv_obj_has_flag(lv_obj_get_child(list, i), LV_OBJ_FLAG_CLICKABLE) == (i < 6));
+    assert(lv_obj_is_clickable(lv_obj_get_child(list, i)) == (i < 6));
   }
   assert(dials.current() == name(3));
-  lv_event_send(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(body, 0), 1), 0), LV_EVENT_CLICKED, nullptr);  // All Off
+  lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(body, 0), 1), 0), LV_EVENT_CLICKED, nullptr);  // All Off
   assert(sent == 6);
-  lv_obj_del(body);
+  lv_obj_delete(body);
 }
 
 static lv_indev_data_t pointer_input;
 static lv_indev_t *create_pointer() {
-  static lv_indev_drv_t driver; // LVGL retains the driver pointer
-  lv_indev_drv_init(&driver);
-  driver.type = LV_INDEV_TYPE_POINTER;
-  driver.read_cb = [](lv_indev_drv_t *, lv_indev_data_t *data) { *data = pointer_input; };
-  return lv_indev_drv_register(&driver);
+  auto *pointer = lv_indev_create();
+  lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_read_cb(pointer, [](lv_indev_t *, lv_indev_data_t *data) {
+    data->point = pointer_input.point;
+    data->state = pointer_input.state;
+  });
+  return pointer;
+}
+
+static void delete_pointer(lv_indev_t *pointer) {
+  lv_anim_delete(pointer, nullptr);  // LVGL leaves a list it set gliding to run on
+  lv_indev_delete(pointer);
 }
 
 static void pointer_event(lv_indev_t *pointer, int x, int y, lv_indev_state_t state) {
-  pointer_input.point = {static_cast<lv_coord_t>(x), static_cast<lv_coord_t>(y)};
+  pointer_input.point = {static_cast<int32_t>(x), static_cast<int32_t>(y)};
   pointer_input.state = state;
-  lv_indev_read_timer_cb(pointer->driver->read_timer);
+  lv_indev_read(pointer);
 }
 
 // A phone reads the finger every 8 ms: the dial has to keep up in steps that small.
 static void test_dial_drag() {
-  auto *body = lv_obj_create(lv_scr_act());
+  auto *body = lv_obj_create(lv_screen_active());
   lv_obj_set_size(body, screen_width, screen_height);
   int sent = -1;
   DialList dials(body, Icons::FAN, lv_color_white(), [&](const std::string &, int percent) { sent = percent; });
@@ -372,8 +383,8 @@ static void test_dial_drag() {
     pointer_event(pointer, pointer_input.point.x, pointer_input.point.y, LV_INDEV_STATE_RELEASED);
     assert(std::abs(sent - target) <= 1);
   }
-  lv_indev_delete(pointer);
-  lv_obj_del(body);
+  delete_pointer(pointer);
+  lv_obj_delete(body);
 }
 
 // A Creator 5 with an ACE: four slots for the first head, three heads of their
@@ -407,36 +418,36 @@ static void test_extruder_tools(KWebSocketClient &ws, std::mutex &lock) {
     auto *page = panel.get_container();
     auto *heads = lv_obj_get_child(lv_obj_get_child(page, 1), 0);
     const auto text = [&](int i) { return std::string(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(heads, i), 0))); };
-    assert(lv_obj_get_child_cnt(heads) == 7);
+    assert(lv_obj_get_child_count(heads) == 7);
     for (int i = 0; i < 7; i++) {
       assert(text(i) == "T" + std::to_string(i));
     }
     const auto button = [page](const char *name) { return lv_obj_get_parent(find_label(page, name)); };
     assert(lv_obj_has_state(button("Load"), LV_STATE_DISABLED));  // nothing in the first
-    lv_event_send(lv_obj_get_child(heads, 5), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_child(heads, 5), LV_EVENT_CLICKED, nullptr);
     assert(requests.empty());  // its head is in use: picking it moves nothing
     assert(!lv_obj_has_state(button("Load"), LV_STATE_DISABLED));
-    lv_event_send(button("Load"), LV_EVENT_CLICKED, nullptr);
-    lv_event_send(button("Load"), LV_EVENT_CLICKED, nullptr);  // a bounce
+    lv_obj_send_event(button("Load"), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button("Load"), LV_EVENT_CLICKED, nullptr);  // a bounce
     assert(loaded == std::vector<int>{2} && requests.empty());
-    lv_event_send(lv_obj_get_child(heads, 3), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_child(heads, 3), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"] == "ACTIVATE_EXTRUDER EXTRUDER=extruder3");
 
     // a temperature of one's own goes to the head in use
     json limits = {{"configfile", {{"settings", {{"extruder", {{"min_temp", -200.0}, {"max_temp", 350.0}}}}}}}};
     State::get_instance()->set_data("printer_state", limits, "");
-    lv_event_send(button("Custom"), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button("Custom"), LV_EVENT_CLICKED, nullptr);
     auto *pad = lv_obj_get_child(page, -1);
     lv_textarea_set_text(lv_obj_get_child(pad, 0), "235");
-    lv_event_send(lv_obj_get_child(pad, 0), LV_EVENT_READY, nullptr);
+    lv_obj_send_event(lv_obj_get_child(pad, 0), LV_EVENT_READY, nullptr);
     assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=235");
-    assert(lv_obj_has_flag(pad, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_is_hidden(pad));
     // more than the head allows is put right, and sent only when confirmed
-    lv_event_send(button("Custom"), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button("Custom"), LV_EVENT_CLICKED, nullptr);
     lv_textarea_set_text(lv_obj_get_child(pad, 0), "999");
-    lv_event_send(lv_obj_get_child(pad, 0), LV_EVENT_READY, nullptr);
+    lv_obj_send_event(lv_obj_get_child(pad, 0), LV_EVENT_READY, nullptr);
     assert(requests.empty());
-    lv_event_send(lv_obj_get_child(pad, 0), LV_EVENT_READY, nullptr);
+    lv_obj_send_event(lv_obj_get_child(pad, 0), LV_EVENT_READY, nullptr);
     assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=350");
 
     // a slot given another head's number goes by its own name
@@ -448,8 +459,8 @@ static void test_extruder_tools(KWebSocketClient &ws, std::mutex &lock) {
     panel.set_slots({});
     objects(8);
     panel.foreground();
-    assert(lv_obj_get_child_cnt(heads) == 8 && text(7) == "T7");
-    lv_event_send(lv_obj_get_child(heads, 7), LV_EVENT_CLICKED, nullptr);
+    assert(lv_obj_get_child_count(heads) == 8 && text(7) == "T7");
+    lv_obj_send_event(lv_obj_get_child(heads, 7), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"] == "ACTIVATE_EXTRUDER EXTRUDER=extruder7");
     ws.unregister_notify_update(&panel);
   }
@@ -474,23 +485,23 @@ static void test_cold_nozzle(KWebSocketClient &ws, std::mutex &lock) {
     panel.foreground();
     auto *page = panel.get_container();
     const auto button = [page](const char *name) { return lv_obj_get_parent(find_label(page, name)); };
-    const auto shown = [&](const char *name) { return !lv_obj_has_flag(button(name), LV_OBJ_FLAG_HIDDEN); };
+    const auto shown = [&](const char *name) { return !lv_obj_is_hidden(button(name)); };
     assert(find_label(page, "PETG-CF"));
     assert(shown("Heat to 240°") && !shown("Extrude") && !shown("Retract"));
-    lv_event_send(button("Heat to 240°"), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button("Heat to 240°"), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=240");
     json heating = heater(100, 240);
     panel.consume(heating);
-    assert(!lv_obj_has_flag(button("Heating to 240°"), LV_OBJ_FLAG_CLICKABLE));
+    assert(!lv_obj_is_clickable(button("Heating to 240°")));
     json ready = heater(238, 240);
     panel.consume(ready);
     assert(shown("Extrude") && shown("Retract"));
-    lv_event_send(button("Extrude"), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button("Extrude"), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"].get<std::string>().find("EXTRUDER_TEMP=240") != std::string::npos);
     // still warm from something else: too low a target is not what to extrude at
     json standby = heater(200, 60);
     panel.consume(standby);
-    lv_event_send(button("Load"), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button("Load"), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"].get<std::string>().find("240") != std::string::npos);
     slots[0].tool_loaded = false;
     panel.set_slots(slots);
@@ -573,11 +584,11 @@ static void test_bed_map(KWebSocketClient &ws, std::mutex &lock) {
   {
     HomingPanel panel(ws, lock);
     auto *root = panel.get_container();
-    const auto page = [] { return find_label(lv_scr_act(), "Move to position") != nullptr; };
+    const auto page = [] { return find_label(lv_screen_active(), "Move to position") != nullptr; };
     const auto open = [&](const char *coordinates) {
       auto *tile = lv_obj_get_parent(find_label(root, coordinates));
       if (!lv_obj_has_state(tile, LV_STATE_DISABLED)) {  // as a finger finds it
-        lv_event_send(tile, LV_EVENT_CLICKED, nullptr);
+        lv_obj_send_event(tile, LV_EVENT_CLICKED, nullptr);
       }
       return page();
     };
@@ -594,7 +605,7 @@ static void test_bed_map(KWebSocketClient &ws, std::mutex &lock) {
     report("xyz", "standby", 20, 2, false);
     panel.foreground();
     assert(open("X 20.0\nY 100.0\nZ 2.0"));
-    lv_event_send(lv_obj_get_parent(find_label(lv_scr_act(), "Rear")), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_parent(find_label(lv_screen_active(), "Rear")), LV_EVENT_CLICKED, nullptr);
     assert(moves(take("printer.gcode.script").params["script"]) == "G1 Z10 F600\nG1 X149 Y250 F7800");
     // a print from elsewhere, or motors switched off, takes it away
     panel.set_allowed(false);
@@ -612,7 +623,7 @@ static void test_bed_map(KWebSocketClient &ws, std::mutex &lock) {
     report("xyz", "standby", 248.5, 20, true);
     panel.foreground();
     for (int i = 0; i < 3; i++) {
-      lv_event_send(key("X+"), LV_EVENT_CLICKED, nullptr);
+      lv_obj_send_event(key("X+"), LV_EVENT_CLICKED, nullptr);
     }
     assert(moves(take("printer.gcode.script").params["script"]) == "G1 X249.5 F7800");
     assert(moves(take("printer.gcode.script").params["script"]) == "G1 X250 F7800");
@@ -623,7 +634,7 @@ static void test_bed_map(KWebSocketClient &ws, std::mutex &lock) {
     report("xyz", "standby", 280, 20, true);
     panel.foreground();
     assert(!usable("X+") && usable("X-") && !usable("Y+") && !usable("Y-") && usable("Z+"));
-    lv_obj_del(root);  // its parent's, as a page of the home screen
+    lv_obj_delete(root);  // its parent's, as a page of the home screen
   }
   State::get_instance()->reset();
 }
@@ -670,18 +681,18 @@ static void test_heat_eta() {
 static void test_print_status(KWebSocketClient &ws, std::mutex &lock) {
   json printer = {{"objects", json::array({"extruder", "extruder1"})}};
   State::get_instance()->set_data("printer_objs", printer, "");
-  auto *status = new PrintStatusPanel(ws, lock, lv_scr_act());  // for the whole run, as on the printer
+  auto *status = new PrintStatusPanel(ws, lock, lv_screen_active());  // for the whole run, as on the printer
   const auto update = [&](json patch) {
     State::get_instance()->set_data("printer_state", patch, "");
     json j = {{"params", json::array({patch})}};
     status->consume(j);
     status->get_finetune_panel().consume(j);
-    lv_obj_update_layout(lv_scr_act());
+    lv_obj_update_layout(lv_screen_active());
   };
   auto *page = status->get_container();
   const auto has = [](lv_obj_t *root, const char *text) { return find_label(root, text) != nullptr; };
   const auto shown = [page](const char *name) {
-    return !lv_obj_has_flag(lv_obj_get_parent(find_label(page, name)), LV_OBJ_FLAG_HIDDEN);
+    return !lv_obj_is_hidden(lv_obj_get_parent(find_label(page, name)));
   };
   update({{"toolhead", {{"extruder", "extruder1"}}},
           {"extruder1", {{"target", 210}, {"temperature", 210}, {"pressure_advance", 0.04}}},
@@ -714,7 +725,7 @@ static void test_print_status(KWebSocketClient &ws, std::mutex &lock) {
   assert(has(page, "Printing"));
   update({{"print_stats", {{"state", "paused"}}}});
   assert(has(page, "Paused"));
-  lv_event_send(lv_obj_get_parent(find_label(page, "Resume")), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(lv_obj_get_parent(find_label(page, "Resume")), LV_EVENT_CLICKED, nullptr);
   take("printer.print.resume");
   update({{"print_stats", {{"state", "printing"}}}});
 
@@ -726,7 +737,7 @@ static void test_print_status(KWebSocketClient &ws, std::mutex &lock) {
     auto *button = which == 2 ? lv_obj_get_child(lv_obj_get_child(row(name), 0), 2)
                               : lv_obj_get_child(lv_obj_get_child(row(name), 1), which == 0 ? 0 : 2);
     assert(!lv_obj_has_state(button, LV_STATE_DISABLED));
-    lv_event_send(button, LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button, LV_EVENT_CLICKED, nullptr);
   };
   const auto script = [] { return take("printer.gcode.script").params["script"].get<std::string>(); };
   json ok = {{"result", "ok"}}, refused = {{"error", {{"message", "no"}}}};
@@ -742,7 +753,7 @@ static void test_print_status(KWebSocketClient &ws, std::mutex &lock) {
   assert(has(tune, "117%"));
   second.callback(refused);
   assert(has(tune, "116%"));
-  lv_event_send(find_label(tune, "116%"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(find_label(tune, "116%"), LV_EVENT_CLICKED, nullptr);
   assert(script() == "M220 S100");
 
   // the nozzle's own offset is not a change, and Reset never goes to zero
@@ -887,7 +898,7 @@ static void test_background() {
 }
 
 static void test_sleep_animations() {
-  auto *spinner = lv_spinner_create(lv_scr_act(), 1000, 60);
+  auto *spinner = lv_spinner_create(lv_screen_active());
   auto *animation = lv_anim_get(spinner, nullptr);
   assert(animation != nullptr);
   const auto paused_time = animation->act_time;
@@ -896,16 +907,14 @@ static void test_sleep_animations() {
   lv_timer_ready(lv_anim_get_timer());
 
   int touch_reads = 0;
-  lv_indev_drv_t input;
-  lv_indev_drv_init(&input);
-  input.type = LV_INDEV_TYPE_POINTER;
-  input.user_data = &touch_reads;
-  input.read_cb = [](lv_indev_drv_t *driver, lv_indev_data_t *data) {
-    ++*static_cast<int *>(driver->user_data);
-    data->state = LV_INDEV_STATE_REL;
-  };
-  auto *pointer = lv_indev_drv_register(&input);
-  lv_timer_ready(pointer->driver->read_timer);
+  auto *pointer = lv_indev_create();
+  lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_user_data(pointer, &touch_reads);
+  lv_indev_set_read_cb(pointer, [](lv_indev_t *indev, lv_indev_data_t *data) {
+    ++*static_cast<int *>(lv_indev_get_user_data(indev));
+    data->state = LV_INDEV_STATE_RELEASED;
+  });
+  lv_timer_ready(lv_indev_get_read_timer(pointer));
 
   struct Update {
     lv_obj_t *spinner = nullptr;
@@ -915,7 +924,7 @@ static void test_sleep_animations() {
     auto *update = static_cast<Update *>(timer->user_data);
     ++update->calls;
     // A metadata/UI update can create animations after the loop paused them.
-    update->spinner = lv_spinner_create(lv_scr_act(), 1000, 60);
+    update->spinner = lv_spinner_create(lv_screen_active());
   }, 1, &update);
   lv_timer_set_repeat_count(timer, 1);
   lv_timer_ready(timer);
@@ -936,9 +945,9 @@ static void test_sleep_animations() {
   assert(animation->act_time > paused_time && added_animation->act_time > 0);
 
   GuppyScreen::pause_animations(true);
-  lv_obj_del(spinner);
-  lv_obj_del(update.spinner);
-  lv_indev_delete(pointer);
+  lv_obj_delete(spinner);
+  lv_obj_delete(update.spinner);
+  delete_pointer(pointer);
   GuppyScreen::pause_animations(false);
   assert(lv_anim_count_running() == 0 && lv_anim_get_timer()->paused);
   std::puts("display sleep pauses animations while input and UI timers keep running");
@@ -1005,7 +1014,7 @@ static void test_tile_captions(PrintPanel &panel, PrintStatusPanel &status) {
     assert(lv_obj_get_x(material) + lv_obj_get_width(material) <= lv_obj_get_x(time));
     assert(lv_obj_get_x(time) + lv_obj_get_width(time) <= lv_obj_get_x(weight));
     assert(lv_obj_get_x(weight) + lv_obj_get_width(weight) <=
-        lv_obj_get_width(footer) - lv_obj_get_style_pad_right(footer, 0));
+        lv_obj_get_width(footer) - lv_obj_get_style_pad_right(footer, LV_PART_MAIN));
     if (check_start_path) {
       click(example.caption.c_str());
       assert(find_label(lv_layer_top(), path.c_str()));
@@ -1033,15 +1042,15 @@ static void test_tile_captions(PrintPanel &panel, PrintStatusPanel &status) {
   auto *long_card = lv_obj_get_child(grid, 0);
   auto *long_label = lv_obj_get_child(long_card, -2);
   assert(std::strncmp(lv_label_get_text(long_label), "a_very_long", 11) == 0);
-  assert(lv_obj_get_style_text_font(long_label, 0)->line_height <= lv_obj_get_style_text_font(first, 0)->line_height);
+  assert(lv_obj_get_style_text_font(long_label, LV_PART_MAIN)->line_height <= lv_obj_get_style_text_font(first, LV_PART_MAIN)->line_height);
   assert(lv_obj_get_height(long_label) == lv_obj_get_height(first));
   assert(!lv_anim_get(long_label, nullptr));
   // its own page has the whole name
-  lv_event_send(long_card, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(long_card, LV_EVENT_CLICKED, nullptr);
   auto *modal_name = find_label(lv_layer_top(), long_path.c_str());
   assert(modal_name);
   lv_obj_update_layout(lv_layer_top());
-  assert(lv_obj_get_height(modal_name) > lv_font_get_line_height(lv_obj_get_style_text_font(modal_name, 0)));
+  assert(lv_obj_get_height(modal_name) > lv_font_get_line_height(lv_obj_get_style_text_font(modal_name, LV_PART_MAIN)));
   reply("server.files.metadata", metadata());
   assert(std::strcmp(lv_label_get_text(modal_name), long_path.c_str()) == 0);
   click("Back");
@@ -1052,6 +1061,36 @@ static void test_tile_captions(PrintPanel &panel, PrintStatusPanel &status) {
   pending.callback(stale);
   assert(requests.empty());
   panel.foreground();
+}
+
+// A picture as LVGL draws it, and whether it is kept for the next time.
+struct Decoded {
+  explicit Decoded(const void *source) {
+    ok = source != nullptr && lv_image_decoder_open(&dsc, source, nullptr) == LV_RESULT_OK && dsc.decoded != nullptr;
+    if (ok) {
+      w = dsc.header.w;
+      h = dsc.header.h;
+      pixels = dsc.decoded->data;
+      lv_image_decoder_close(&dsc);  // it stays in the cache
+    }
+  }
+  bool ok;
+  int w = 0, h = 0;
+  const void *pixels = nullptr;
+
+ private:
+  lv_image_decoder_dsc_t dsc{};
+};
+static bool cached(const std::string &source) {
+  lv_image_cache_data_t key{};
+  key.src_type = LV_IMAGE_SRC_FILE;
+  key.src = source.c_str();
+  auto *cache = LV_GLOBAL_DEFAULT()->img_cache;
+  auto *entry = lv_cache_acquire(cache, &key, nullptr);
+  if (entry != nullptr) {
+    lv_cache_release(cache, entry, nullptr);
+  }
+  return entry != nullptr;
 }
 
 static void test_preview_size() {
@@ -1069,39 +1108,67 @@ static void test_preview_size() {
   size_t size = 0;
   assert(lodepng_encode32(&png, &size, rgba.data(), W, H) == 0);
   std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(png), size);
-  lv_mem_free(png);
+  lv_free(png);
 
-  auto *img = lv_img_create(lv_scr_act());
-  const auto decoded = [&] { return _lv_img_cache_open(lv_img_get_src(img), lv_color_black(), 0); };
+  auto *img = lv_image_create(lv_screen_active());
+  const auto decoded = [&] { return Decoded(lv_image_get_src(img)); };
   Preview::show(img, path, 0, 0);  // no room yet
-  assert(lv_img_get_src(img) == nullptr);
+  assert(lv_image_get_src(img) == nullptr);
   Preview::show(img, path, 125, 125);
-  assert(Preview::path(img) == path && lv_img_get_zoom(img) == LV_IMG_ZOOM_NONE);  // nothing left to zoom
-  auto *entry = decoded();
-  assert(entry && entry->dec_dsc.header.w == 120 && entry->dec_dsc.header.h == 79);
-  const auto *pixels = reinterpret_cast<const lv_color32_t *>(entry->dec_dsc.img_data);
-  const auto at = [&](int x, int y) { return pixels[y * 120 + x].ch; };
+  assert(Preview::path(img) == path && lv_image_get_scale(img) == LV_SCALE_NONE);  // nothing left to zoom
+  auto entry = decoded();
+  assert(entry.ok && entry.w == 120 && entry.h == 79);
+  const auto *pixels = static_cast<const lv_color32_t *>(entry.pixels);
+  const auto at = [&](int x, int y) { return pixels[y * 120 + x]; };
   assert(at(0, 0).red == 255 && at(0, 0).green == 0 && at(0, 0).alpha == 255 && at(119, 0).alpha == 0);
   // the edge fades, and keeps its colour: what cannot be seen does not count
   assert(at(59, 40).red == 255 && at(59, 40).green == 0 && at(60, 40).alpha < 128);
   assert(at(10, 78).green > 80 && at(10, 78).green < 120 && at(110, 78).alpha > 80 && at(110, 78).green == 255);
-  // high and narrow, then as it is: enlarged on the screen only
+  // low and wide, then with more room than it needs
   Preview::show(img, path, 305, 55);
   entry = decoded();
-  assert(entry && entry->dec_dsc.header.w == 75 && entry->dec_dsc.header.h == 50);
+  assert(entry.ok && entry.w == 75 && entry.h == 50);
   Preview::show(img, path, 455, 455);
   entry = decoded();
-  assert(entry && entry->dec_dsc.header.w == W && entry->dec_dsc.header.h == H && lv_img_get_zoom(img) > LV_IMG_ZOOM_NONE);
+  assert(entry.ok && entry.w == 450 && entry.h == 299 && lv_image_get_scale(img) == LV_SCALE_NONE);
+  const auto *large = static_cast<const lv_color32_t *>(entry.pixels);
+  const auto in_large = [&](int x, int y) { return large[y * 450 + x]; };
+  assert(in_large(0, 0).red == 255 && in_large(0, 0).green == 0 && in_large(0, 0).alpha == 255);
+  assert(in_large(449, 0).alpha == 0 && in_large(449, 298).alpha == 255 && in_large(449, 298).green == 255);
+  int faded = 0;  // the edge, still in its colour
+  for (int x = 0; x < 450; x++) {
+    const lv_color32_t p = in_large(x, 100);
+    faded += p.alpha > 0 && p.alpha < 255;
+    assert(p.alpha == 0 || (p.red == 255 && p.green == 0 && p.blue == 0));
+  }
+  assert(faded >= 1 && faded <= 2);
+  Preview::show(img, path, 1000, 1000);  // twice its size and no more
+  entry = decoded();
+  assert(entry.ok && entry.w == 2 * W && entry.h == 2 * H);
+  Preview::show(img, path, 455, 455);
+  assert(decoded().ok);
+  const std::string source = static_cast<const char *>(lv_image_get_src(img));
+  assert(cached(source));
   Preview::forget(path);
-  assert(entry->dec_dsc.src == nullptr);
+  assert(!cached(source));
+  // sliced again: another picture of the same name
+  unsigned char *smaller = nullptr;
+  assert(lodepng_encode32(&smaller, &size, rgba.data(), 40, 20) == 0);
+  std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(smaller), size);
+  lv_free(smaller);
+  lv_image_set_src(img, nullptr);
+  Preview::show(img, path, 455, 455);
+  entry = decoded();
+  assert(entry.ok && entry.w == 80 && entry.h == 40);
+  Preview::forget(path);
   // gone, or not a picture
   std::ofstream(path) << "no";
   Preview::show(img, path, 125, 125);
-  assert(decoded() == nullptr);
+  assert(!decoded().ok);
   std::remove(path.c_str());
   Preview::show(img, path, 135, 135);
-  assert(decoded() == nullptr);
-  lv_obj_del(img);
+  assert(!decoded().ok);
+  lv_obj_delete(img);
   std::puts("preview size tests passed");
 }
 
@@ -1117,7 +1184,7 @@ static void test_preview_cache(PrintPanel &panel) {
     std::ofstream image_file(image_path, std::ios::binary);
     image_file.write(reinterpret_cast<const char *>(png), size);
   }
-  lv_mem_free(png);
+  lv_free(png);
   json roots = json::array({{{"name", "gcodes"}, {"path", directory}}});
   State::get_instance()->set_data("roots", roots, "");
   auto preview = metadata();
@@ -1144,12 +1211,10 @@ static void test_preview_cache(PrintPanel &panel) {
   auto *grid = lv_obj_get_parent(card);
   assert(!find_spinner(grid)); // success, including files without previews, stops animation
   auto *image = lv_obj_get_child(lv_obj_get_child(card, 0), 0);
-  const void *source = lv_img_get_src(image);
-  assert(lv_img_src_get_type(source) == LV_IMG_SRC_FILE);
-  auto *decoded = _lv_img_cache_open(source, lv_color_black(), 0);
-  assert(decoded && decoded->dec_dsc.img_data);
-  const void *pixels = decoded->dec_dsc.img_data;
-  decoded->life = 1000;  // a real preview takes long to decode, which keeps it over the icons
+  const void *source = lv_image_get_src(image);
+  assert(lv_image_src_get_type(source) == LV_IMAGE_SRC_FILE);
+  const Decoded decoded(source);
+  assert(decoded.ok);
   click("cache_0");
   click("Back");
   assert(requests.empty());
@@ -1169,10 +1234,10 @@ static void test_preview_cache(PrintPanel &panel) {
   reply_files(listing);
   assert(requests.empty()); // no metadata requests for surviving files
   assert(!find_spinner(grid)); // cached cards do not restart their spinners
-  assert(lv_obj_get_child_cnt(grid) == 2);
+  assert(lv_obj_get_child_count(grid) == 2);
   assert(lv_obj_get_parent(label("cache_0")) == card);
-  assert(lv_img_get_src(image) == source);
-  assert(_lv_img_cache_open(source, lv_color_black(), 0)->dec_dsc.img_data == pixels);
+  assert(lv_image_get_src(image) == source);
+  assert(Decoded(source).pixels == decoded.pixels);
   assert(find_label(card, "PLA"));
   assert(find_label(card, "2m3s"));
 
@@ -1189,11 +1254,11 @@ static void test_preview_cache(PrintPanel &panel) {
     assert(requests.empty());
     assert(lv_obj_get_parent(label("cache_0")) == card);
   }
-  decoded = _lv_img_cache_open(lv_img_get_src(image), lv_color_black(), 0);
-  assert(decoded && decoded->dec_dsc.img_data);
+  const std::string shown = static_cast<const char *>(lv_image_get_src(image));
+  assert(Decoded(shown.c_str()).ok && cached(shown));
   panel.background();
-  assert(lv_obj_get_child_cnt(grid) == 0);
-  assert(decoded->dec_dsc.src == nullptr); // decoded image memory was released
+  assert(lv_obj_get_child_count(grid) == 0);
+  assert(!cached(shown)); // decoded image memory was released
   panel.foreground();
   reply_files(listing);
   assert(load_previews() == 2); // a new visit starts with an empty cache
@@ -1208,13 +1273,13 @@ static void test_preview_cache(PrintPanel &panel) {
   panel.background();
   assert(!lv_anim_get(loading_spinner, nullptr));
   stale.callback(preview);
-  assert(lv_obj_get_child_cnt(grid) == 0 && requests.empty());
+  assert(lv_obj_get_child_count(grid) == 0 && requests.empty());
   panel.foreground();
   stale = take("server.files.list");
   panel.background();
   panel.foreground();
   stale.callback(listing);
-  assert(lv_obj_get_child_cnt(grid) == 0);
+  assert(lv_obj_get_child_count(grid) == 0);
   reply_files(listing);
   assert(load_previews() == 2);
   panel.background();
@@ -1234,9 +1299,9 @@ static MainPanel &create_navigation(KWebSocketClient &ws, std::mutex &lock) {
 }
 
 static lv_obj_t *navigation() {
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(lv_scr_act()); ++i) {
-    auto *child = lv_obj_get_child(lv_scr_act(), i);
-    if (lv_obj_check_type(child, &lv_tabview_class)) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(lv_screen_active()); ++i) {
+    auto *child = lv_obj_get_child(lv_screen_active(), i);
+    if (Tabs::is(child)) {
       return child;
     }
   }
@@ -1246,22 +1311,22 @@ static lv_obj_t *navigation() {
 
 static void select_page(lv_obj_t *tabs, uint16_t index) {
   lv_obj_update_layout(tabs);
-  auto *buttons = lv_tabview_get_tab_btns(tabs);
-  const auto &area = reinterpret_cast<lv_btnmatrix_t *>(buttons)->button_areas[index];
+  auto *buttons = Tabs::buttons(tabs);
+  const auto &area = reinterpret_cast<lv_buttonmatrix_t *>(buttons)->button_areas[index];
   const int x = buttons->coords.x1 + (area.x1 + area.x2) / 2;
   const int y = buttons->coords.y1 + (area.y1 + area.y2) / 2;
   auto *pointer = create_pointer();
   for (auto state : {LV_INDEV_STATE_PRESSED, LV_INDEV_STATE_RELEASED}) {
     pointer_event(pointer, x, y, state);
   }
-  lv_indev_delete(pointer);
+  delete_pointer(pointer);
   lv_obj_update_layout(tabs);
 }
 
 static lv_obj_t *file_tabs() {
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(panel_root); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(panel_root); ++i) {
     auto *child = lv_obj_get_child(panel_root, i);
-    if (lv_obj_check_type(child, &lv_tabview_class)) {
+    if (Tabs::is(child)) {
       return child;
     }
   }
@@ -1271,7 +1336,7 @@ static lv_obj_t *file_tabs() {
 
 static lv_obj_t *gallery() {
   auto *tabs = file_tabs();
-  auto *page = lv_obj_get_child(lv_tabview_get_content(tabs), lv_tabview_get_tab_act(tabs));
+  auto *page = lv_obj_get_child(Tabs::pages(tabs), Tabs::selected(tabs));
   return lv_obj_get_child(lv_obj_get_child(page, 0), 0);
 }
 
@@ -1294,7 +1359,7 @@ static void test_tile_activation(PrintPanel &panel) {
     const int y = (tile->coords.y1 + tile->coords.y2) / 2;
     auto *pointer = create_pointer();
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-    assert(pointer->proc.types.pointer.act_obj == tile);
+    assert(pointer->pointer.act_obj == tile);
     assert(!find_action(lv_layer_top(), "Print")); // it opens on release
     pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
     assert(find_action(lv_layer_top(), "Print"));
@@ -1305,7 +1370,7 @@ static void test_tile_activation(PrintPanel &panel) {
 
     // A slow tap opens it too, once the finger lifts.
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-    usleep((pointer->driver->long_press_time + 1) * 1000);
+    usleep((pointer->long_press_time + 1) * 1000);
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
     assert(!find_action(lv_layer_top(), "Print"));
     pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
@@ -1317,9 +1382,9 @@ static void test_tile_activation(PrintPanel &panel) {
     pointer_event(pointer, x, y - Theme::scale_r(30), LV_INDEV_STATE_PRESSED);
     pointer_event(pointer, x, y - Theme::scale_r(60), LV_INDEV_STATE_PRESSED);
     pointer_event(pointer, x, y - Theme::scale_r(60), LV_INDEV_STATE_RELEASED);
-    assert(pointer->proc.types.pointer.scroll_obj == grid); // still gliding
+    assert(pointer->pointer.scroll_obj == grid); // still gliding
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-    assert(pointer->proc.types.pointer.scroll_obj == nullptr);
+    assert(pointer->pointer.scroll_obj == nullptr);
     pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
     assert(!find_action(lv_layer_top(), "Print"));
     lv_obj_scroll_to_y(grid, 0, LV_ANIM_OFF);
@@ -1330,19 +1395,19 @@ static void test_tile_activation(PrintPanel &panel) {
     click("Back");
 
     // Pausing mid-scroll past the hold threshold must not open a dialog.
-    lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLL_MOMENTUM);
+    lv_obj_set_scroll_momentum(grid, false);
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
     const int drag_y = y - Theme::scale_r(50);
     pointer_event(pointer, x, drag_y, LV_INDEV_STATE_PRESSED);
     assert(lv_indev_get_scroll_obj(pointer) == grid);
-    usleep((pointer->driver->long_press_time + 1) * 1000);
+    usleep((pointer->long_press_time + 1) * 1000);
     pointer_event(pointer, x, drag_y, LV_INDEV_STATE_PRESSED);
     assert(!find_action(lv_layer_top(), "Print"));
     pointer_event(pointer, x, drag_y, LV_INDEV_STATE_RELEASED);
     assert(lv_obj_get_scroll_y(grid) > 0);
     assert(!find_action(lv_layer_top(), "Print"));
-    lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLL_MOMENTUM);
-    lv_indev_delete(pointer);
+    lv_obj_set_scroll_momentum(grid, true);
+    delete_pointer(pointer);
     while (!requests.empty()) {
       reply("server.files.metadata", metadata());
     }
@@ -1374,7 +1439,7 @@ static void test_large_library(PrintPanel &panel) {
     assert(!find_label(grid, "archive_2002"));
     // File names remain lightweight data; widget count stays bounded even
     // when jumping through thousands of files with a request still pending.
-    const size_t widget_count = lv_obj_get_child_cnt(grid);
+    const size_t widget_count = lv_obj_get_child_count(grid);
     assert(widget_count <= 17);
     std::vector<lv_obj_t *> widgets;
     for (size_t i = 0; i < widget_count; ++i) {
@@ -1384,7 +1449,7 @@ static void test_large_library(PrintPanel &panel) {
     assert(bottom > 10000);
     for (int step = 1; step <= 10; ++step) {
       lv_obj_scroll_to_y(grid, bottom * step / 10, LV_ANIM_OFF);
-      assert(lv_obj_get_child_cnt(grid) == widget_count);
+      assert(lv_obj_get_child_count(grid) == widget_count);
       for (size_t i = 0; i < widget_count; ++i) {
         assert(std::find(widgets.begin(), widgets.end(), lv_obj_get_child(grid, i)) != widgets.end());
       }
@@ -1437,14 +1502,14 @@ static void test_large_library(PrintPanel &panel) {
     auto *first = lv_obj_get_parent(label("archive_0"));
     assert(find_label(first, "INITIAL"));
     auto *image = lv_obj_get_child(lv_obj_get_child(first, 0), 0);
-    assert(lv_img_src_get_type(lv_img_get_src(image)) == LV_IMG_SRC_SYMBOL);
+    assert(lv_image_src_get_type(lv_image_get_src(image)) == LV_IMAGE_SRC_SYMBOL);
     while (!requests.empty()) {
       assert(requests.front().params["filename"] != first_path); // reuse the cached reply
       reply("server.files.metadata", metadata());
     }
 
     // Actual swipes must keep scrolling when tile widgets are recycled.
-    lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLL_MOMENTUM);
+    lv_obj_set_scroll_momentum(grid, false);
     auto *pointer = create_pointer();
     const int columns = screen_width == 480 ? 3 : 4;
     const int pitch = lv_obj_get_height(first) + Theme::gap();
@@ -1455,15 +1520,15 @@ static void test_large_library(PrintPanel &panel) {
       const int x = (card->coords.x1 + card->coords.x2) / 2;
       const int y = (card->coords.y1 + card->coords.y2) / 2;
       pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-      assert(pointer->proc.types.pointer.act_obj == card);
+      assert(pointer->pointer.act_obj == card);
       pointer_event(pointer, x, y - pitch / 3, LV_INDEV_STATE_PRESSED);
       assert(lv_indev_get_scroll_obj(pointer) == grid);
       pointer_event(pointer, x, y - pitch / 3, LV_INDEV_STATE_RELEASED);
-      assert(lv_obj_get_child_cnt(grid) == widget_count);
+      assert(lv_obj_get_child_count(grid) == widget_count);
       assert(!find_action(lv_layer_top(), "Print"));
     }
-    lv_indev_delete(pointer);
-    lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLL_MOMENTUM);
+    delete_pointer(pointer);
+    lv_obj_set_scroll_momentum(grid, true);
     while (!requests.empty()) {
       reply("server.files.metadata", metadata());
     }
@@ -1475,7 +1540,7 @@ static void test_large_library(PrintPanel &panel) {
     panel.handle_file_list_change(changed);
     reply_files(listing);
     assert(lv_obj_get_scroll_y(grid) == scroll_y);
-    assert(lv_obj_get_child_cnt(grid) == widget_count);
+    assert(lv_obj_get_child_count(grid) == widget_count);
     auto stale_data = metadata();
     stale_data["result"]["filament_type"] = "STALE";
     stale.callback(stale_data);
@@ -1507,7 +1572,7 @@ static void test_large_library(PrintPanel &panel) {
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
   }
-  assert(lv_obj_get_child_cnt(grid) == 2);
+  assert(lv_obj_get_child_count(grid) == 2);
   assert(lv_obj_get_scroll_y(grid) == 0);
   panel.background();
   panel.foreground();
@@ -1516,11 +1581,11 @@ static void test_large_library(PrintPanel &panel) {
 
 static void search_for(const char *text) {
   click("Search");
-  auto *box = lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 0);
+  auto *box = lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 0);
   auto *entry = lv_obj_get_child(box, 1);
   assert(lv_obj_check_type(entry, &lv_textarea_class));
   lv_textarea_set_text(entry, text);
-  lv_event_send(entry, LV_EVENT_READY, nullptr);
+  lv_obj_send_event(entry, LV_EVENT_READY, nullptr);
   lv_timer_handler();
 }
 
@@ -1570,7 +1635,7 @@ static void test_sort_and_search(PrintPanel &panel) {
   // every word, in any order and case, but not in the extension
   search_for(" 49 cable ");
   loaded();
-  assert(lv_obj_get_child_cnt(gallery()) == 15 && shown(0) == "Cable_Clip_49" && shown(14) == "Cable_Clip_499");
+  assert(lv_obj_get_child_count(gallery()) == 15 && shown(0) == "Cable_Clip_49" && shown(14) == "Cable_Clip_499");
   assert(find_label(panel_root, "Files: 15"));
   // a file that arrives meanwhile does not end the search
   json changed = {{"params", json::array({{{"item", {{"root", "gcodes"}}}}})}};
@@ -1590,7 +1655,7 @@ static void test_sort_and_search(PrintPanel &panel) {
   click(LV_SYMBOL_CLOSE "  gcode");
   lv_timer_handler();
   loaded();
-  assert(lv_obj_get_child_cnt(gallery()) == 2 && !find_label(panel_root, "Search"));
+  assert(lv_obj_get_child_count(gallery()) == 2 && !find_label(panel_root, "Search"));
   panel.handle_file_list_change(changed);
   reply_files(listing);
   loaded();
@@ -1638,14 +1703,14 @@ static void test_last_print(PrintPanel &panel) {
 
 static void test_source_tabs(PrintPanel &panel) {
   auto tab_count = [] {
-    return lv_obj_get_child_cnt(lv_tabview_get_content(file_tabs()));
+    return lv_obj_get_child_count(Tabs::pages(file_tabs()));
   };
   json changed = {{"params", json::array({{{"item", {{"root", "gcodes"}}}}})}};
   reply_files({{"result", json::array()}});
   assert(tab_count() == 1);
-  assert(std::strcmp(lv_btnmatrix_get_btn_text(lv_tabview_get_tab_btns(file_tabs()), 0), "Printer") == 0);
+  assert(std::strcmp(lv_buttonmatrix_get_button_text(Tabs::buttons(file_tabs()), 0), "Printer") == 0);
   assert(find_label(gallery(), "No G-code files"));
-  assert(!lv_obj_is_visible(lv_tabview_get_tab_btns(file_tabs())));
+  assert(!lv_obj_is_visible(Tabs::buttons(file_tabs())));
   lv_obj_update_layout(panel_root);
   const int full_gallery_height = lv_obj_get_height(gallery());
   const int full_gallery_top = gallery()->coords.y1;
@@ -1653,21 +1718,21 @@ static void test_source_tabs(PrintPanel &panel) {
   panel.handle_file_list_change(changed);
   reply_files({{"result", json::array()}}, true);
   assert(tab_count() == 2); // directory existence is sufficient, even with no files
-  assert(std::strcmp(lv_btnmatrix_get_btn_text(lv_tabview_get_tab_btns(file_tabs()), 1), "USB") == 0);
-  assert(lv_obj_is_visible(lv_tabview_get_tab_btns(file_tabs())));
+  assert(std::strcmp(lv_buttonmatrix_get_button_text(Tabs::buttons(file_tabs()), 1), "USB") == 0);
+  assert(lv_obj_is_visible(Tabs::buttons(file_tabs())));
   lv_obj_update_layout(panel_root);
   assert(lv_obj_get_height(gallery()) < full_gallery_height);
   assert(gallery()->coords.y1 > full_gallery_top);
   select_page(file_tabs(), 1);
-  assert(lv_tabview_get_tab_act(file_tabs()) == 1);
+  assert(Tabs::selected(file_tabs()) == 1);
   assert(find_label(gallery(), "No G-code files"));
   assert(requests.empty());
 
   // Losing the USB directory removes the header and restores the gallery space.
   panel.handle_file_list_change(changed);
   reply_files({{"result", json::array()}});
-  assert(tab_count() == 1 && lv_tabview_get_tab_act(file_tabs()) == 0);
-  assert(!lv_obj_is_visible(lv_tabview_get_tab_btns(file_tabs())));
+  assert(tab_count() == 1 && Tabs::selected(file_tabs()) == 0);
+  assert(!lv_obj_is_visible(Tabs::buttons(file_tabs())));
   assert(lv_obj_get_height(gallery()) == full_gallery_height);
   assert(gallery()->coords.y1 == full_gallery_top);
 
@@ -1682,7 +1747,7 @@ static void test_source_tabs(PrintPanel &panel) {
   panel.handle_file_list_change(changed);
   reply_files(listing);
   auto *grid = gallery();
-  assert(lv_obj_get_child_cnt(grid) == 22);
+  assert(lv_obj_get_child_count(grid) == 22);
   assert(find_label(grid, "backup") && find_label(grid, "nested") && find_label(grid, "usb"));
   assert(!find_label(grid, "usb_0"));
   while (!requests.empty()) {
@@ -1691,12 +1756,12 @@ static void test_source_tabs(PrintPanel &panel) {
   }
   lv_obj_scroll_to_y(grid, LV_COORD_MAX, LV_ANIM_OFF);
   const int printer_scroll = lv_obj_get_scroll_y(grid);
-  lv_event_send(grid, LV_EVENT_SCROLL_END, nullptr);
+  lv_obj_send_event(grid, LV_EVENT_SCROLL_END, nullptr);
   auto old_preview = take("server.files.metadata");
   select_page(file_tabs(), 1);
   assert(gallery() == grid);
   assert(lv_obj_get_scroll_y(grid) == 0);
-  assert(lv_obj_get_child_cnt(grid) == 20);
+  assert(lv_obj_get_child_count(grid) == 20);
   assert(!find_label(grid, "part_0") && !find_label(grid, "backup"));
   assert(lv_obj_get_parent(label("usb_0")) == lv_obj_get_child(grid, 0));
   assert(lv_obj_get_parent(label("usb_1")) == lv_obj_get_child(grid, 1));
@@ -1734,7 +1799,7 @@ static void test_source_tabs(PrintPanel &panel) {
   panel.foreground();
   json old_directory = {{"result", {{"dirs", json::array({{{"dirname", "usb"}}})}}}};
   directory.callback(old_directory);
-  assert(lv_obj_get_child_cnt(grid) == 0);
+  assert(lv_obj_get_child_count(grid) == 0);
   reply_files(file_list(1));
   assert(tab_count() == 1);
   while (!requests.empty()) {
@@ -1772,7 +1837,7 @@ static void test_usb_metadata_scan(PrintPanel &panel) {
     std::ofstream image_file(drive + "/models/preview.png", std::ios::binary);
     image_file.write(reinterpret_cast<const char *>(png), size);
   }
-  lv_mem_free(png);
+  lv_free(png);
   json roots = json::array({{{"name", "gcodes"}, {"path", root}}});
   State::get_instance()->set_data("roots", roots, "");
   const std::string path = "usb/models/usb_preview.gcode";
@@ -1797,8 +1862,7 @@ static void test_usb_metadata_scan(PrintPanel &panel) {
   assert(!lv_obj_has_state(lv_obj_get_parent(label("Print")), LV_STATE_DISABLED));
   auto *image = lv_obj_get_child(lv_obj_get_child(card, 0), 0);
   assert(Preview::path(image) == root + "/usb/models/preview.png");
-  auto *decoded = _lv_img_cache_open(lv_img_get_src(image), lv_color_black(), 0);
-  assert(decoded && decoded->dec_dsc.img_data); // decode through the USB symlink
+  assert(Decoded(lv_image_get_src(image)).ok); // decode through the USB symlink
   click("Back");
   select_page(file_tabs(), 0);
   select_page(file_tabs(), 1);
@@ -1878,7 +1942,7 @@ static void stress_preview_scrolling(const json &fixture) {
       frame(); // exercise momentum, label animations and actual PNG decoding
     }
   }
-  lv_indev_delete(pointer);
+  delete_pointer(pointer);
   std::puts("edge scrolling with momentum and thumbnail rendering passed");
 }
 
@@ -1886,7 +1950,7 @@ static lv_obj_t *find_chart(lv_obj_t *parent) {
   if (lv_obj_check_type(parent, &lv_chart_class)) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *chart = find_chart(lv_obj_get_child(parent, i))) {
       return chart;
     }
@@ -1900,7 +1964,7 @@ static lv_obj_t *button_of(lv_obj_t *parent, const char *text) {
     std::fprintf(stderr, "Missing button: %s\n", text);
   }
   assert(obj);
-  while (!lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) {
+  while (!lv_obj_is_clickable(obj)) {
     obj = lv_obj_get_parent(obj);
   }
   return obj;
@@ -1910,7 +1974,8 @@ static lv_obj_t *button_of(lv_obj_t *parent, const char *text) {
 static void test_home_temperatures(MainPanel &main, lv_obj_t *home) {
   auto *chart = find_chart(home);
   assert(chart);
-  auto *box = lv_obj_get_parent(chart);
+  auto *view = lv_obj_get_parent(chart);
+  auto *box = lv_obj_get_parent(view);
   lv_obj_update_layout(home);
   const auto bounds = box->coords;
   assert(lv_obj_get_height(box) >= Theme::scale_h(60));
@@ -1944,50 +2009,50 @@ static void test_home_temperatures(MainPanel &main, lv_obj_t *home) {
       auto *temps = lv_obj_get_child(card, -1);
       assert(temps->coords.y1 > name->coords.y2 && temps->coords.y2 <= card->coords.y2);
     }
-    assert(lv_obj_has_flag(list, LV_OBJ_FLAG_SCROLLABLE) == (count > 2 * columns));
+    assert(lv_obj_is_scrollable(list) == (count > 2 * columns));
   }
 
   // Tapping the graph opens it on its own page, where a heater's line can be
   // hidden; closing brings the same graph back whole.
-  lv_event_send(chart, LV_EVENT_CLICKED, nullptr);
-  auto *graph_page = lv_obj_get_child(lv_scr_act(), -1);
+  lv_obj_send_event(chart, LV_EVENT_CLICKED, nullptr);
+  auto *graph_page = lv_obj_get_child(lv_screen_active(), -1);
   assert(find_chart(graph_page) == chart && find_chart(home) == nullptr);
   lv_obj_update_layout(graph_page);
   assert(lv_obj_get_height(box) > 3 * lv_area_get_height(&bounds) / 2);
-  assert(lv_obj_get_scroll_right(chart) <= 1);
+  assert(lv_obj_get_scroll_right(view) <= 1);
   for (const char *span : {"5 min", "15 min", "1 h", "2.5 h"}) {
-    lv_event_send(button_of(graph_page, span), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button_of(graph_page, span), LV_EVENT_CLICKED, nullptr);
     assert(lv_obj_has_state(button_of(graph_page, span), LV_STATE_CHECKED));
-    assert(lv_obj_get_scroll_right(chart) <= 1);  // still at the newest reading
+    assert(lv_obj_get_scroll_right(view) <= 1);  // still at the newest reading
   }
   auto *item = button_of(graph_page, "Tool 0");
   auto *line = static_cast<lv_chart_series_t *>(lv_obj_get_user_data(item));
   lv_obj_add_state(item, LV_STATE_CHECKED);
-  lv_event_send(item, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_send_event(item, LV_EVENT_VALUE_CHANGED, nullptr);
   assert(line->hidden);
-  lv_event_send(lv_obj_get_child(graph_page, 0), LV_EVENT_CLICKED, nullptr);
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_send_event(lv_obj_get_child(graph_page, 0), LV_EVENT_CLICKED, nullptr);
+  lv_obj_update_layout(lv_screen_active());
   assert(find_chart(home) == chart && !line->hidden && !lv_obj_is_visible(graph_page));
   assert(std::memcmp(&box->coords, &bounds, sizeof(bounds)) == 0);
-  assert(lv_obj_get_scroll_right(chart) <= 1);  // at the newest reading
+  assert(lv_obj_get_scroll_right(view) <= 1);  // at the newest reading
   // losing Klipper or new heaters close it too
-  lv_event_send(chart, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(chart, LV_EVENT_CLICKED, nullptr);
   main.set_klipper_ready(false);
   assert(find_chart(home) == chart);
   main.set_klipper_ready(true);
-  lv_event_send(chart, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(chart, LV_EVENT_CLICKED, nullptr);
   json one = {{"extruder", {{"display_name", "Tool 0"}, {"controllable", true}, {"color", "red"}}}};
   main.create_sensors(one);
   assert(find_chart(home) == chart);
 
   // The keypad opens over half the page.
-  lv_event_send(button_of(home, "Tool 0"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(button_of(home, "Tool 0"), LV_EVENT_CLICKED, nullptr);
   auto *page = lv_obj_get_child(home, 0);
   auto *keypad = lv_obj_get_child(page, -1);
   lv_obj_update_layout(home);
   assert(lv_obj_check_type(lv_obj_get_child(keypad, -1), &lv_keyboard_class));
   assert(lv_obj_get_width(keypad) >= lv_obj_get_content_width(page) / 2);
-  lv_event_send(lv_obj_get_child(keypad, 0), LV_EVENT_CANCEL, nullptr);
+  lv_obj_send_event(lv_obj_get_child(keypad, 0), LV_EVENT_CANCEL, nullptr);
 }
 
 // Nothing may move or heat from the screen during a print, or while Klipper is
@@ -2058,11 +2123,11 @@ static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
   const int x = (bed->coords.x1 + bed->coords.x2) / 2;
   const int y = (bed->coords.y1 + bed->coords.y2) / 2;
   pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-  usleep((pointer->driver->long_press_time + 1) * 1000);
+  usleep((pointer->long_press_time + 1) * 1000);
   pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
   assert(find_label(home, "Add a page"));
   pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
-  lv_indev_delete(pointer);
+  delete_pointer(pointer);
   assert(requests.empty());  // letting go does not press the widget
   auto *done = button_of(home, "Done");
   assert(lv_obj_is_visible(done));
@@ -2073,15 +2138,15 @@ static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
     if (lv_obj_check_type(obj, &lv_label_class) && std::strcmp(lv_label_get_text(obj), LV_SYMBOL_CLOSE) == 0) {
       crosses.push_back(lv_obj_get_parent(obj));
     }
-    for (uint32_t i = 0; i < lv_obj_get_child_cnt(obj); ++i) {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
       collect(lv_obj_get_child(obj, i));
     }
   };
   collect(home);
   assert(crosses.size() >= 6);  // last print, print, nozzle, bed, temperatures, move
-  lv_event_send(crosses[3], LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(crosses[3], LV_EVENT_CLICKED, nullptr);
   lv_timer_handler();
-  lv_event_send(done, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(done, LV_EVENT_CLICKED, nullptr);
   lv_timer_handler();
   assert(!find_label(home, "Add a page") && !lv_obj_is_visible(button_of(home, "Done")));
   const auto saved = Config::get_instance()->get<std::string>("/ui/home_pages");
@@ -2100,7 +2165,7 @@ static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
 static void test_lights(MainPanel &main, lv_obj_t *home, lv_obj_t *control) {
   auto *tile = button_of(control, "LED");
   const auto script = [] { return take("printer.gcode.script").params["script"].get<std::string>(); };
-  const auto tap = [&] { lv_event_send(tile, LV_EVENT_CLICKED, nullptr); };
+  const auto tap = [&] { lv_obj_send_event(tile, LV_EVENT_CLICKED, nullptr); };
   const auto state = [](json data) { State::get_instance()->set_data("printer_state", data, ""); };
   json only = json::array({{{"id", "output_pin light"}, {"display_name", "Light"}, {"pwm", true}}});
   requests.clear();
@@ -2112,14 +2177,14 @@ static void test_lights(MainPanel &main, lv_obj_t *home, lv_obj_t *control) {
   tap();
   assert(script() == "SET_PIN PIN=light VALUE=0.4");
 
-  lv_event_send(tile, LV_EVENT_LONG_PRESSED, nullptr);
-  auto *page = lv_obj_get_child(lv_scr_act(), -1);
-  lv_event_send(button_of(page, "75%"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(tile, LV_EVENT_LONG_PRESSED, nullptr);
+  auto *page = lv_obj_get_child(lv_screen_active(), -1);
+  lv_obj_send_event(button_of(page, "75%"), LV_EVENT_CLICKED, nullptr);
   assert(script() == "SET_PIN PIN=light VALUE=0.75");
   json nothing = json::object();
   main.consume(nothing);
   assert(find_label(tile, "75%"));
-  lv_obj_move_background(page);
+  lv_obj_move_to_index(page, 0);
 
   // several: one tap for all of them, a line for each
   json several = json::array({{{"id", "output_pin light"}, {"display_name", "Light"}, {"pwm", true}},
@@ -2129,12 +2194,12 @@ static void test_lights(MainPanel &main, lv_obj_t *home, lv_obj_t *control) {
   assert(requests.size() == 2 && script() == "SET_PIN PIN=light VALUE=0" && script() == "SET_LED LED=bar WHITE=0");
   tap();
   assert(requests.size() == 2 && script().rfind("SET_PIN PIN=light VALUE=0.", 0) == 0 && script() == "SET_LED LED=bar WHITE=1");
-  lv_event_send(tile, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_send_event(tile, LV_EVENT_LONG_PRESSED, nullptr);
   lv_obj_update_layout(page);
-  assert(lv_obj_get_child(lv_scr_act(), -1) == page && lv_obj_is_visible(find_label(page, "Bar")));
-  lv_event_send(button_of(page, "Bar"), LV_EVENT_CLICKED, nullptr);
-  assert(lv_obj_has_flag(button_of(page, "50%"), LV_OBJ_FLAG_HIDDEN));  // it only switches
-  lv_obj_move_background(page);
+  assert(lv_obj_get_child(lv_screen_active(), -1) == page && lv_obj_is_visible(find_label(page, "Bar")));
+  lv_obj_send_event(button_of(page, "Bar"), LV_EVENT_CLICKED, nullptr);
+  assert(lv_obj_is_hidden(button_of(page, "50%")));  // it only switches
+  lv_obj_move_to_index(page, 0);
 
   // Colours where Klipper has them, at the brightness in use; the white LED for
   // white where there is one.
@@ -2145,31 +2210,31 @@ static void test_lights(MainPanel &main, lv_obj_t *home, lv_obj_t *control) {
   json coloured = json::array({{{"id", "led rgbw"}, {"display_name", "Ring"}}});
   main.create_leds(coloured);
   assert(find_label(tile, "50%"));
-  lv_event_send(tile, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_send_event(tile, LV_EVENT_LONG_PRESSED, nullptr);
   auto *line = lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(button_of(page, "25%"))), 2);
-  assert(lv_obj_get_child_cnt(line) == 10 && !lv_obj_has_flag(line, LV_OBJ_FLAG_HIDDEN));
-  lv_event_send(lv_obj_get_child(line, 2), LV_EVENT_CLICKED, nullptr);
+  assert(lv_obj_get_child_count(line) == 10 && !lv_obj_is_hidden(line));
+  lv_obj_send_event(lv_obj_get_child(line, 2), LV_EVENT_CLICKED, nullptr);
   assert(script() == "SET_LED LED=rgbw RED=0.5 GREEN=0 BLUE=0 WHITE=0");
-  lv_event_send(button_of(page, "Max"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(button_of(page, "Max"), LV_EVENT_CLICKED, nullptr);
   assert(script() == "SET_LED LED=rgbw RED=1 GREEN=0 BLUE=0 WHITE=0");
   tap();
   tap();
   assert(script() == "SET_LED LED=rgbw RED=0 GREEN=0 BLUE=0 WHITE=0");
   assert(script() == "SET_LED LED=rgbw RED=1 GREEN=0 BLUE=0 WHITE=0");
-  lv_event_send(lv_obj_get_child(line, 0), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(lv_obj_get_child(line, 0), LV_EVENT_CLICKED, nullptr);
   assert(script() == "SET_LED LED=rgbw RED=0 GREEN=0 BLUE=0 WHITE=1");
   json strip = json::array({{{"id", "neopixel strip"}, {"display_name", "Strip"}}});
   main.create_leds(strip);
   tap();
   assert(script() == "SET_LED LED=strip RED=1 GREEN=1 BLUE=1 WHITE=0");
-  lv_obj_move_background(page);
+  lv_obj_move_to_index(page, 0);
 
   // one that only switches has no page
   json simple = json::array({{{"id", "led bar"}, {"display_name", "Bar"}, {"pwm", false}}});
   main.create_leds(simple);
-  auto *front = lv_obj_get_child(lv_scr_act(), -1);
-  lv_event_send(tile, LV_EVENT_LONG_PRESSED, nullptr);
-  assert(lv_obj_get_child(lv_scr_act(), -1) == front && requests.empty());
+  auto *front = lv_obj_get_child(lv_screen_active(), -1);
+  lv_obj_send_event(tile, LV_EVENT_LONG_PRESSED, nullptr);
+  assert(lv_obj_get_child(lv_screen_active(), -1) == front && requests.empty());
   (void)home;
 }
 
@@ -2180,18 +2245,18 @@ static void test_tile_colours(MainPanel &main, lv_obj_t *home, lv_obj_t *control
   const std::string before = conf->get_path();
   std::ofstream(path) << "[ui]\nlanguage: en\n";
   assert(conf->load(path));
-  const auto fill = [](lv_obj_t *obj) { return lv_color_to32(lv_obj_get_style_bg_color(obj, 0)); };
+  const auto fill = [](lv_obj_t *obj) { return lv_color_to_u32(lv_obj_get_style_bg_color(obj, LV_PART_MAIN)); };
   const auto row = [](uint32_t i) {  // the names, the tiles, the colours
-    return lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 0), i);
+    return lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 0), i);
   };
-  const auto tap = [](lv_obj_t *obj) { lv_event_send(obj, LV_EVENT_CLICKED, nullptr); };
+  const auto tap = [](lv_obj_t *obj) { lv_obj_send_event(obj, LV_EVENT_CLICKED, nullptr); };
   auto *fans = button_of(control, "Fans");
   auto *home_fans = button_of(home, "Fans");
   auto *macros = button_of(control, "Macros");
   const uint32_t usual = fill(fans), other = fill(macros);
-  const uint32_t pages = lv_obj_get_child_cnt(lv_scr_act());
-  lv_event_send(fans, LV_EVENT_LONG_PRESSED, nullptr);
-  assert(lv_obj_get_child_cnt(lv_scr_act()) == pages + 1 && find_label(row(0), "Fans"));
+  const uint32_t pages = lv_obj_get_child_count(lv_screen_active());
+  lv_obj_send_event(fans, LV_EVENT_LONG_PRESSED, nullptr);
+  assert(lv_obj_get_child_count(lv_screen_active()) == pages + 1 && find_label(row(0), "Fans"));
   auto *reset = lv_obj_get_child(row(0), 1);
   assert(lv_obj_has_state(reset, LV_STATE_DISABLED));
   tap(lv_obj_get_child(row(2), 3));
@@ -2225,32 +2290,32 @@ static void test_tile_colours(MainPanel &main, lv_obj_t *home, lv_obj_t *control
   tap(lv_obj_get_child(row(2), 1));
   assert(fill(light) != on && fill(light) != off);
   assert(lit(0) == off);
-  tap(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 0), 3));  // Done
+  tap(lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 0), 3));  // Done
   lv_timer_handler();
-  assert(lv_obj_get_child_cnt(lv_scr_act()) == pages);
+  assert(lv_obj_get_child_count(lv_screen_active()) == pages);
   // what is not a colour is not one
   std::ofstream(path) << "[ui]\nlanguage: en\ntile_colours: fans, , macros zzz, light\n";
   assert(conf->load(path));
-  assert(TileColours::of("fans", lv_color_black()).full == lv_color_black().full);
-  assert(TileColours::of("macros", lv_color_black()).full == lv_color_black().full);
+  assert(lv_color_eq(TileColours::of("fans", lv_color_black()), lv_color_black()));
+  assert(lv_color_eq(TileColours::of("macros", lv_color_black()), lv_color_black()));
   unlink(path.c_str());
   assert(conf->load(before));
   requests.clear();
 }
 
 static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
-  auto *pages = lv_tabview_get_content(tabs);
+  auto *pages = Tabs::pages(tabs);
   auto *home = lv_obj_get_child(pages, 0);
-  const auto control_index = lv_obj_get_child_cnt(pages) - 2;
+  const auto control_index = lv_obj_get_child_count(pages) - 2;
   auto *control = lv_obj_get_child(pages, control_index);
   auto *stop_label = find_label(tabs, "Stop");
   assert(stop_label);
   auto *stop = lv_obj_get_parent(stop_label);
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_update_layout(lv_screen_active());
   assert(lv_obj_get_parent(stop) == tabs);
   assert(!find_label(home, "Stop"));
-  auto *buttons = lv_tabview_get_tab_btns(tabs);
-  auto *matrix = reinterpret_cast<lv_btnmatrix_t *>(buttons);
+  auto *buttons = Tabs::buttons(tabs);
+  auto *matrix = reinterpret_cast<lv_buttonmatrix_t *>(buttons);
   // Stop lines up with the tabs above it and keeps clear of them
   const auto &last = matrix->button_areas[matrix->btn_cnt - 1];
   assert(stop->coords.x1 == buttons->coords.x1 + last.x1 && std::abs(stop->coords.x2 - (buttons->coords.x1 + last.x2)) <= 1);
@@ -2274,9 +2339,9 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
                              std::make_pair("Preheat", "PETG"), std::make_pair("Fine Tune", "Flow")}) {
     auto open = [&] {
       select_page(tabs, control_index);
-      lv_event_send(button_of(control, action.first), LV_EVENT_CLICKED, nullptr);
-      auto *panel = lv_obj_get_child(lv_scr_act(), -1);
-      lv_obj_update_layout(lv_scr_act());
+      lv_obj_send_event(button_of(control, action.first), LV_EVENT_CLICKED, nullptr);
+      auto *panel = lv_obj_get_child(lv_screen_active(), -1);
+      lv_obj_update_layout(lv_screen_active());
       auto *content = find_label(panel, action.second);
       if (content == nullptr || !lv_obj_is_visible(content)) {
         std::fprintf(stderr, "Missing page content: %s\n", action.second);
@@ -2295,24 +2360,24 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
     const int x = (header->coords.x1 + header->coords.x2) / 2;
     const int y = (header->coords.y1 + header->coords.y2) / 2;
     pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-    assert(pointer->proc.types.pointer.act_obj == header);
+    assert(pointer->pointer.act_obj == header);
     pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
-    lv_indev_delete(pointer);
+    delete_pointer(pointer);
     lv_timer_handler();
-    lv_obj_update_layout(lv_scr_act());
-    assert(lv_obj_get_child(lv_scr_act(), -1) == tabs || !lv_obj_is_visible(lv_obj_get_child(lv_scr_act(), -1)));
+    lv_obj_update_layout(lv_screen_active());
+    assert(lv_obj_get_child(lv_screen_active(), -1) == tabs || !lv_obj_is_visible(lv_obj_get_child(lv_screen_active(), -1)));
     assert(requests.empty());
   }
 
   // A sidebar tab leaves whatever page is open.
   select_page(tabs, control_index);
-  lv_event_send(button_of(control, "Fans"), LV_EVENT_CLICKED, nullptr);
-  auto *fan_page = lv_obj_get_child(lv_scr_act(), -1);
+  lv_obj_send_event(button_of(control, "Fans"), LV_EVENT_CLICKED, nullptr);
+  auto *fan_page = lv_obj_get_child(lv_screen_active(), -1);
   select_page(tabs, 0);
   assert(main.home_active() && lv_obj_get_index(fan_page) < lv_obj_get_index(tabs));
 
   // Half speed is one tap, for the fan it is under.
-  lv_event_send(button_of(fan_page, "50%"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(button_of(fan_page, "50%"), LV_EVENT_CLICKED, nullptr);
   assert(take("printer.gcode.script").params["script"].get<std::string>().rfind("M106 S127", 0) == 0);
 
   // A fan that measures its speed has it in the list and in the dial, the others nothing.
@@ -2320,7 +2385,7 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
     json state = {{"fan", {{"speed", 0.5}, {"rpm", rpm}}}, {"fan_generic aux", {{"speed", 0.5}}}};
     State::get_instance()->set_data("printer_state", state, "");
     select_page(tabs, control_index);
-    lv_event_send(button_of(control, "Fans"), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(button_of(control, "Fans"), LV_EVENT_CLICKED, nullptr);
   };
   assert(!find_label(fan_page, "5700 rpm"));
   measure(5698.3);
@@ -2330,42 +2395,42 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   select_page(tabs, 0);
 
   // One that follows a heater shows its speed and cannot be picked, or set.
-  assert(lv_obj_has_flag(button_of(fan_page, "Part cooling"), LV_OBJ_FLAG_CLICKABLE));
-  assert(!lv_obj_has_flag(lv_obj_get_parent(find_label(fan_page, "Hotend")), LV_OBJ_FLAG_CLICKABLE));
-  lv_event_send(button_of(fan_page, "All On"), LV_EVENT_CLICKED, nullptr);
+  assert(lv_obj_is_clickable(button_of(fan_page, "Part cooling")));
+  assert(!lv_obj_is_clickable(lv_obj_get_parent(find_label(fan_page, "Hotend"))));
+  lv_obj_send_event(button_of(fan_page, "All On"), LV_EVENT_CLICKED, nullptr);
   assert(requests.size() == 2);
   assert(take("printer.gcode.script").params["script"].get<std::string>().rfind("M106 S255", 0) == 0);
   assert(take("printer.gcode.script").params["script"] == "SET_FAN_SPEED FAN=aux SPEED=1");
 
   // Preheat heats what is chosen, and Move opens the pad on its home page.
   select_page(tabs, control_index);
-  lv_event_send(button_of(control, "Preheat"), LV_EVENT_CLICKED, nullptr);
-  auto *preheat = lv_obj_get_child(lv_scr_act(), -1);
-  lv_event_send(button_of(preheat, "PETG"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(button_of(control, "Preheat"), LV_EVENT_CLICKED, nullptr);
+  auto *preheat = lv_obj_get_child(lv_screen_active(), -1);
+  lv_obj_send_event(button_of(preheat, "PETG"), LV_EVENT_CLICKED, nullptr);
   assert(take("printer.gcode.script").params["script"].get<std::string>().rfind(
              "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=75", 0) == 0);
   select_page(tabs, control_index);
-  lv_event_send(button_of(control, "Move"), LV_EVENT_CLICKED, nullptr);
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_send_event(button_of(control, "Move"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_update_layout(lv_screen_active());
   assert(main.home_active() && lv_obj_is_visible(button_of(home, "Home All")));
   assert(requests.empty());
 
   // The nav E-stop is reachable while a home action covers the page.
   select_page(tabs, control_index);
-  lv_event_send(button_of(control, "Fans"), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(button_of(control, "Fans"), LV_EVENT_CLICKED, nullptr);
   auto *pointer = create_pointer();
   const int x = (stop->coords.x1 + stop->coords.x2) / 2;
   const int y = (stop->coords.y1 + stop->coords.y2) / 2;
   pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
-  assert(pointer->proc.types.pointer.act_obj == stop);
+  assert(pointer->pointer.act_obj == stop);
   pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
-  lv_indev_delete(pointer);
+  delete_pointer(pointer);
   assert(requests.empty()); // A normal tap requires confirmation.
-  auto *dialog = lv_obj_get_parent(find_label(lv_scr_act(), "Emergency Stop"));
+  auto *dialog = lv_obj_get_parent(find_label(lv_screen_active(), "Emergency Stop"));
   choose(dialog, 0);
   assert(requests.empty());
-  lv_event_send(stop, LV_EVENT_CLICKED, nullptr);
-  dialog = lv_obj_get_parent(find_label(lv_scr_act(), "Emergency Stop"));
+  lv_obj_send_event(stop, LV_EVENT_CLICKED, nullptr);
+  dialog = lv_obj_get_parent(find_label(lv_screen_active(), "Emergency Stop"));
   choose(dialog, 1);
   take("printer.emergency_stop");
   assert(requests.empty());
@@ -2376,11 +2441,11 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
     config << "[ui]\nprompt_emergency_stop: false\n";
   }
   assert(Config::get_instance()->load_override(config_path));
-  lv_event_send(stop, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(stop, LV_EVENT_CLICKED, nullptr);
   assert(requests.empty()); // With confirmation off, only a long press fires.
-  lv_event_send(stop, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_send_event(stop, LV_EVENT_LONG_PRESSED, nullptr);
   take("printer.emergency_stop");
-  lv_event_send(stop, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(stop, LV_EVENT_CLICKED, nullptr);
   assert(requests.empty());
   assert(Config::get_instance()->load("happyscreen.cfg"));
   std::remove(config_path.c_str());
@@ -2394,25 +2459,25 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
 // The sidebar in another order, Stop among it: every button opens the page of
 // its icon and Stop has a place of its own.
 static void test_sidebar_order(MainPanel &main, lv_obj_t *tabs) {
-  auto *pages = lv_tabview_get_content(tabs);
-  auto *buttons = lv_tabview_get_tab_btns(tabs);
-  auto *matrix = reinterpret_cast<lv_btnmatrix_t *>(buttons);
+  auto *pages = Tabs::pages(tabs);
+  auto *buttons = Tabs::buttons(tabs);
+  auto *matrix = reinterpret_cast<lv_buttonmatrix_t *>(buttons);
   auto *stop = lv_obj_get_parent(find_label(tabs, "Stop"));
   auto *home = lv_obj_get_child(pages, 0);
-  auto *control = lv_obj_get_child(pages, lv_obj_get_child_cnt(pages) - 2);
+  auto *control = lv_obj_get_child(pages, lv_obj_get_child_count(pages) - 2);
   Config::get_instance()->set_override_path("/tmp/grumpy-sidebar-" + std::to_string(getpid()) + ".cfg");
-  auto *print_page = lv_obj_get_child(pages, lv_obj_get_child_cnt(pages) - 3);
+  auto *print_page = lv_obj_get_child(pages, lv_obj_get_child_count(pages) - 3);
   const auto order = [&](const char *text) {
     Config::get_instance()->set_ui("sidebar", std::string(text));
     main.order_tabs();
-    lv_obj_update_layout(lv_scr_act());
+    lv_obj_update_layout(lv_screen_active());
   };
   const auto check = [&](int stop_row) {
     const auto &places = matrix->button_areas;
     const int rows = stop_row + 1 > matrix->btn_cnt ? stop_row + 1 : matrix->btn_cnt;
     assert(std::abs(stop->coords.y1 * rows / screen_height - stop_row) <= 0);
     for (uint16_t i = 0; i < matrix->btn_cnt; ++i) {
-      const bool hidden = lv_btnmatrix_has_btn_ctrl(buttons, i, LV_BTNMATRIX_CTRL_HIDDEN);
+      const bool hidden = lv_buttonmatrix_has_button_ctrl(buttons, i, LV_BUTTONMATRIX_CTRL_HIDDEN);
       const bool apart = buttons->coords.y1 + places[i].y2 < stop->coords.y1 ||
                          buttons->coords.y1 + places[i].y1 > stop->coords.y2;
       assert(hidden == (i == stop_row) && apart == !hidden);
@@ -2424,32 +2489,32 @@ static void test_sidebar_order(MainPanel &main, lv_obj_t *tabs) {
   select_page(tabs, 0);
   assert(!main.home_active() && lv_obj_is_visible(button_of(control, "Fans")));
   main.show_home_page();
-  assert(main.home_active() && lv_tabview_get_tab_act(tabs) == 2);
+  assert(main.home_active() && Tabs::selected(tabs) == 2);
   // one left out of the setting is still there
   order("stop home print control");
-  assert(lv_obj_get_child_cnt(pages) == 5 && lv_obj_get_index(home) == 1 && lv_obj_get_index(print_page) == 2);
+  assert(lv_obj_get_child_count(pages) == 5 && lv_obj_get_index(home) == 1 && lv_obj_get_index(print_page) == 2);
   check(0);
   order("home print control settings stop");
   assert(lv_obj_get_index(home) == 0 && lv_obj_get_index(control) == 2);
   check(4);
   std::remove(("/tmp/grumpy-sidebar-" + std::to_string(getpid()) + ".cfg").c_str());
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_update_layout(lv_screen_active());
 }
 
 static void test_navigation(KWebSocketClient &ws, std::mutex &lock) {
   auto &main = create_navigation(ws, lock);
-  assert(!find_spinner(lv_scr_act())); // Idle Wi-Fi and file panels need no spinner animations.
+  assert(!find_spinner(lv_screen_active())); // Idle Wi-Fi and file panels need no spinner animations.
   auto *tabs = navigation();
   test_home_actions(main, tabs);
-  auto *buttons = lv_tabview_get_tab_btns(tabs);
-  auto *pages = lv_tabview_get_content(tabs);
-  const auto print_index = lv_obj_get_child_cnt(pages) - 3;
+  auto *buttons = Tabs::buttons(tabs);
+  auto *pages = Tabs::pages(tabs);
+  const auto print_index = lv_obj_get_child_count(pages) - 3;
   auto *page = lv_obj_get_child(pages, print_index);
   panel_root = lv_obj_get_child(page, 0);
-  assert(lv_obj_has_flag(panel_root, LV_OBJ_FLAG_HIDDEN));
+  assert(lv_obj_is_hidden(panel_root));
   assert(!find_label(tabs, "Print")); // printing is a nav icon, not a Home action
   select_page(tabs, print_index);
-  assert(!lv_obj_has_flag(panel_root, LV_OBJ_FLAG_HIDDEN));
+  assert(!lv_obj_is_hidden(panel_root));
   assert(lv_obj_is_visible(buttons));
   assert(requests.size() == 1 && requests.front().method == "server.files.list");
   select_page(tabs, print_index);
@@ -2469,19 +2534,19 @@ static void test_navigation(KWebSocketClient &ws, std::mutex &lock) {
   const int swipe_x = (row_end->coords.x1 + row_end->coords.x2) / 2;
   const int swipe_y = (row_end->coords.y1 + row_end->coords.y2) / 2;
   auto *pointer = create_pointer();
-  lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLL_MOMENTUM);
+  lv_obj_set_scroll_momentum(grid, false);
   pointer_event(pointer, swipe_x, swipe_y, LV_INDEV_STATE_PRESSED);
-  assert(pointer->proc.types.pointer.act_obj == row_end);
+  assert(pointer->pointer.act_obj == row_end);
   pointer_event(pointer, swipe_x, swipe_y - Theme::scale_r(50), LV_INDEV_STATE_PRESSED);
   pointer_event(pointer, swipe_x, swipe_y - Theme::scale_r(50), LV_INDEV_STATE_RELEASED);
   assert(lv_obj_get_scroll_y(grid) > 0);
   assert(!find_action(lv_layer_top(), "Print"));
-  lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLL_MOMENTUM);
-  lv_indev_delete(pointer);
+  lv_obj_set_scroll_momentum(grid, true);
+  delete_pointer(pointer);
   auto stale = take("server.files.metadata");
   select_page(tabs, 0);
-  assert(lv_obj_has_flag(panel_root, LV_OBJ_FLAG_HIDDEN));
-  assert(lv_obj_get_child_cnt(grid) == 0); // leaving the tab releases its cards
+  assert(lv_obj_is_hidden(panel_root));
+  assert(lv_obj_get_child_count(grid) == 0); // leaving the tab releases its cards
   auto details = metadata();
   stale.callback(details);
   assert(requests.empty());
@@ -2495,14 +2560,14 @@ static void test_navigation(KWebSocketClient &ws, std::mutex &lock) {
   click("Print");
   assert(take("printer.print.start").params["filename"] == "part_0.gcode");
   assert(main.home_active()); // starting a print leaves the file browser
-  auto *status_panel = lv_obj_get_child(lv_scr_act(), -1);
-  lv_obj_update_layout(lv_scr_act());
+  auto *status_panel = lv_obj_get_child(lv_screen_active(), -1);
+  lv_obj_update_layout(lv_screen_active());
   assert(find_label(status_panel, "Fine Tune"));
   assert(!find_label(status_panel, "Stop"));
   assert(status_panel->coords.x1 == lv_obj_get_width(buttons));
   select_page(tabs, 0);
   assert(lv_obj_get_index(status_panel) < lv_obj_get_index(tabs));
-  assert(lv_obj_has_flag(panel_root, LV_OBJ_FLAG_HIDDEN));
+  assert(lv_obj_is_hidden(panel_root));
   main.set_klipper_ready(false); // close the print-status overlay
   main.set_klipper_ready(true);
   select_page(tabs, print_index);
@@ -2512,21 +2577,21 @@ static void test_navigation(KWebSocketClient &ws, std::mutex &lock) {
   main.consume(update);
   assert(main.home_active());
   select_page(tabs, print_index);  // the running print now, not the files
-  status_panel = lv_obj_get_child(lv_scr_act(), -1);
+  status_panel = lv_obj_get_child(lv_screen_active(), -1);
   assert(find_label(status_panel, "Fine Tune"));
-  assert(lv_obj_has_flag(panel_root, LV_OBJ_FLAG_HIDDEN));
+  assert(lv_obj_is_hidden(panel_root));
   auto listing = file_list();
   stale.callback(listing);
-  assert(lv_obj_get_child_cnt(grid) == 0 && requests.empty());
+  assert(lv_obj_get_child_count(grid) == 0 && requests.empty());
   printer_state("standby");
   main.set_klipper_ready(false);
   test_sidebar_order(main, tabs);
-  lv_obj_move_background(tabs);
+  lv_obj_move_to_index(tabs, 0);
   panel_root = nullptr;
 }
 
 static lv_obj_t *find_table(lv_obj_t *parent) {
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); i++) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
     lv_obj_t *child = lv_obj_get_child(parent, i);
     lv_obj_t *found = lv_obj_check_type(child, &lv_table_class) ? child : find_table(child);
     if (found != nullptr) {
@@ -2538,7 +2603,7 @@ static lv_obj_t *find_table(lv_obj_t *parent) {
 
 // a temperature shrinks beside its target, and never breaks its degree sign off
 static void test_temperature_on_one_line() {
-  auto *root = lv_obj_create(lv_scr_act());
+  auto *root = lv_obj_create(lv_screen_active());
   lv_obj_set_size(root, 800, 480);
   KWebSocketClient ws(nullptr);
   {
@@ -2558,17 +2623,17 @@ static void test_temperature_on_one_line() {
         auto *label = lv_obj_get_child(lv_obj_get_child(sensor.get_sensor(), -1), 0);
         assert(lv_label_get_text(label) == std::to_string(value) + "°");
         lv_point_t size;
-        lv_txt_get_size(&size, lv_label_get_text(label), lv_obj_get_style_text_font(label, 0), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_text_get_size(&size, lv_label_get_text(label), lv_obj_get_style_text_font(label, LV_PART_MAIN), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         assert(size.x <= lv_obj_get_width(label));
       }
     }
   }
-  lv_obj_del(root);
+  lv_obj_delete(root);
 }
 
 // The number pad's own presets, and a heater that is off but still hot.
 static void test_heater_pad() {
-  auto *root = lv_obj_create(lv_scr_act());
+  auto *root = lv_obj_create(lv_screen_active());
   lv_obj_set_size(root, 400, 400);
   KWebSocketClient ws(nullptr);
   {
@@ -2579,28 +2644,28 @@ static void test_heater_pad() {
     sensor.card();
     sensor.update_target(0);
     sensor.update_value(50);
-    const auto cooling = [root] { return !lv_obj_has_flag(find_label(root, "Cooling"), LV_OBJ_FLAG_HIDDEN); };
+    const auto cooling = [root] { return !lv_obj_is_hidden(find_label(root, "Cooling")); };
     assert(cooling());
     sensor.update_value(47);
     assert(cooling());  // no flicker at the limit
     sensor.update_value(46);
     assert(!cooling());
 
-    lv_event_send(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
     assert(!find_label(pad, "Off"));  // it is
-    lv_event_send(lv_obj_get_parent(find_label(pad, "PETG 75°")), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_parent(find_label(pad, "PETG 75°")), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=75");
-    assert(lv_obj_has_flag(pad, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_is_hidden(pad));
     lv_timer_handler();  // gone, as it is not in use
     assert(!find_label(pad, "PETG 75°"));
     sensor.update_target(75);
-    lv_event_send(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
-    lv_event_send(lv_obj_get_parent(find_label(pad, "Off")), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_parent(find_label(pad, "Off")), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0");
     lv_timer_handler();
 
     printer_state("printing");
-    lv_event_send(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(sensor.get_sensor(), LV_EVENT_CLICKED, nullptr);
     assert(!find_label(pad, "Off") && !find_label(pad, "PETG 75°"));
     numpad.background();
     State::get_instance()->reset();
@@ -2613,15 +2678,15 @@ static void test_heater_pad() {
     fan.card();
     fan.update_target(35);
     assert(!lv_obj_has_state(fan.get_sensor(), LV_STATE_USER_1));
-    assert(!lv_obj_has_flag(find_label(fan.get_sensor(), "/ 35°"), LV_OBJ_FLAG_HIDDEN));
+    assert(!lv_obj_is_hidden(find_label(fan.get_sensor(), "/ 35°")));
   }
-  lv_obj_del(root);
+  lv_obj_delete(root);
 }
 
 static void test_dryers() {
   std::vector<std::string> sent;
   DryerPanel panel([&sent](const std::string &gcode) { sent.push_back(gcode); });
-  lv_obj_t *tab = lv_obj_create(lv_scr_act());
+  lv_obj_t *tab = lv_obj_create(lv_screen_active());
   lv_obj_set_size(tab, 700, 480);
   const auto report = [](json status) {
     State::get_instance()->reset();
@@ -2632,7 +2697,7 @@ static void test_dryers() {
   report({{"AFC", json::object()}});
   panel.detect();
   panel.attach(tab, true);
-  assert(!panel.available() && lv_obj_get_child_cnt(tab) == 0);
+  assert(!panel.available() && lv_obj_get_child_count(tab) == 0);
 
   const auto chamber = [](bool drying, int minutes) {
     return json{{"drying", drying}, {"temperature", 42}, {"humidity", 30}, {"remaining_minutes", minutes}};
@@ -2648,7 +2713,7 @@ static void test_dryers() {
           {"configfile", {{"settings", {{"afc_ace2 two", {{"max_dryer_temperature", 65.0}}}}}}}});
   panel.detect();
   panel.attach(tab, true);
-  assert(panel.units(false).size() == 2 && panel.units(true).empty() && lv_obj_get_child_cnt(tab) == 1);
+  assert(panel.units(false).size() == 2 && panel.units(true).empty() && lv_obj_get_child_count(tab) == 1);
   const auto &one = panel.units(false)[0];
   assert(one.minutes_left == 234 && one.temperature == 41 && one.humidity == -1 && one.hottest == 55);  // was seconds
   assert(one.percent == 2 && panel.units(false)[1].percent == 0);
@@ -2667,9 +2732,9 @@ static void test_dryers() {
     return json{{"unit", "two"}, {"material", material}, {"prep", filled}};
   };
   const auto press = [](const char *text) {
-    auto *label = find_label(lv_scr_act(), text);
+    auto *label = find_label(lv_screen_active(), text);
     assert(label);
-    lv_event_send(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
     lv_timer_handler();
   };
   report({{"AFC_ACE2 two", ace(0, 0)}, {"AFC_lane lane1", lane("PETG", true)}, {"AFC_lane lane2", lane("PLA Silk", true)},
@@ -2679,9 +2744,9 @@ static void test_dryers() {
   panel.show(false);
   sent.clear();
   panel.ask(panel.units(false)[0], 55, 8, false);  // as hot as PLA goes
-  assert(sent.size() == 1 && !find_label(lv_scr_act(), "Dry at 55°"));
+  assert(sent.size() == 1 && !find_label(lv_screen_active(), "Dry at 55°"));
   panel.ask(panel.units(false)[0], 70, 12, false);
-  assert(sent.size() == 1 && find_label(lv_scr_act(), "70° is too hot for PLA Silk"));
+  assert(sent.size() == 1 && find_label(lv_screen_active(), "70° is too hot for PLA Silk"));
   press("Cancel");
   assert(sent.size() == 1);
   panel.ask(panel.units(false)[0], 70, 12, false);
@@ -2706,7 +2771,7 @@ static void test_dryers() {
     panel.attach(tab, true);
     panel.show(false);
     press("Dry");
-    assert(find_label(lv_scr_act(), pla ? "Loaded: PETG, PLA" : "Loaded: PETG"));
+    assert(find_label(lv_screen_active(), pla ? "Loaded: PETG, PLA" : "Loaded: PETG"));
     press("Start drying");
     assert(sent.back() == (pla ? "AFC_ACE_DRY UNIT=two TEMP=55 DURATION=480" : "AFC_ACE_DRY UNIT=two TEMP=70 DURATION=480"));
   }
@@ -2730,7 +2795,7 @@ static void test_dryers() {
   panel.attach(tab, true);
 
   panel.show(true);
-  assert(lv_obj_get_child_cnt(tab) == 2);
+  assert(lv_obj_get_child_count(tab) == 2);
   panel.start(panel.units(true)[1], 70, 8, false);
   assert(sent.back() == "C5_DRYER_START CHAMBER=B TEMP=70 HOURS=8");
   panel.start(panel.units(true)[1], 70, 8, true);
@@ -2746,7 +2811,7 @@ static void test_dryers() {
   panel.show(true);
   sent.clear();
   panel.ask(panel.units(true)[1], 80, 12, true);
-  assert(sent.empty() && find_label(lv_scr_act(), "80° is too hot for PLA"));
+  assert(sent.empty() && find_label(lv_screen_active(), "80° is too hot for PLA"));
   press("Dry at 55°");
   assert(sent.back() == "C5_DRYER_START CHAMBER=B TEMP=55 HOURS=12\nC5_DRYER_DEHUMIDIFY CHAMBER=B ENABLE=1");
   panel.ask(panel.units(true)[1], 55, 8, true);
@@ -2777,8 +2842,8 @@ static void test_dryers() {
   report({{"AFC", json::object()}});
   panel.detect();
   panel.attach(tab, true);
-  assert(lv_obj_get_child_cnt(tab) == 0);
-  lv_obj_del(tab);
+  assert(lv_obj_get_child_count(tab) == 0);
+  lv_obj_delete(tab);
   State::get_instance()->reset();
 }
 
@@ -2805,7 +2870,7 @@ static void test_macro_buttons() {
   assert(names(macro_candidates()) == "Mine;Mode;Clean Nozzle;Unload All;");
 
   std::string sent;
-  MacroPanel panel(lv_scr_act(), [&sent](const std::string &gcode) { sent = gcode; });
+  MacroPanel panel(lv_screen_active(), [&sent](const std::string &gcode) { sent = gcode; });
   MacroEditor editor;
   editor.open([&panel] { panel.reload(); });
   editor.toggle(3);
@@ -2825,12 +2890,12 @@ static void test_macro_buttons() {
   State::get_instance()->reset();
 }
 
-static std::string text_of(lv_obj_t *box) { return lv_label_get_text(lv_msgbox_get_text(box)); }
+static std::string text_of(lv_obj_t *box) { return lv_label_get_text(simple_dialog_text(box)); }
 static lv_obj_t *top_box() { return lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0); }
 static void answer_box(uint16_t button) {
   lv_obj_t *box = top_box();
-  lv_btnmatrix_set_selected_btn(lv_msgbox_get_btns(box), button);
-  lv_event_send(lv_msgbox_get_btns(box), LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_buttonmatrix_set_selected_button(simple_dialog_buttons(box), button);
+  lv_obj_send_event(simple_dialog_buttons(box), LV_EVENT_VALUE_CHANGED, nullptr);
   lv_timer_handler();
 }
 
@@ -2857,12 +2922,12 @@ static void test_calibrations() {
     return text;
   };
   const auto press = [root](uint32_t row) {
-    lv_event_send(lv_obj_get_child(lv_obj_get_child(root, row), -1), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(root, row), -1), LV_EVENT_CLICKED, nullptr);
   };
   assert(CalibrationPage::any() && gcodes(CalibrationPage::shown()) == "LEVEL_SAVE_MENU;C5_SCREWS_TILT;SHAPER_MENU;");
   assert(gcodes(CalibrationPage::candidates()) == "LEVEL_SAVE_MENU;C5_SCREWS_TILT;SHAPER_MENU;MY_OWN;");
   page.open();
-  assert(lv_obj_get_child_cnt(root) == 4);  // and the way to choose others
+  assert(lv_obj_get_child_count(root) == 4);  // and the way to choose others
   // one with a question of its own starts at once, another asks here
   press(0);
   assert(take("printer.gcode.script").params["script"] == "LEVEL_SAVE_MENU");
@@ -2888,7 +2953,7 @@ static void test_calibrations() {
   assert(take("printer.gcode.script").params["script"] == "MY_OWN");
   assert(save_macro_list("calibrations", {}) && CalibrationPage::shown().empty() && CalibrationPage::any());
   page.open();
-  assert(lv_obj_get_child_cnt(root) == 1);
+  assert(lv_obj_get_child_count(root) == 1);
   // OpenCreator's stand in for Klipper's own
   json &settings = state["result"]["status"]["configfile"]["settings"];
   const auto klipper = [&state] {
@@ -2905,7 +2970,7 @@ static void test_calibrations() {
   klipper();
   assert(CalibrationPage::any() && CalibrationPage::shown().empty());
   page.open();
-  assert(lv_obj_get_child_cnt(root) == 1);
+  assert(lv_obj_get_child_count(root) == 1);
   settings = json::object();
   klipper();
   assert(!CalibrationPage::any());
@@ -2932,9 +2997,9 @@ static void test_calibrations() {
   // it is done: save it or not, but never while something prints
   json ok = {{"result", "ok"}};
   json error = {{"error", {{"message", "probe"}}}};
-  const uint32_t boxes = lv_obj_get_child_cnt(lv_layer_top());
+  const uint32_t boxes = lv_obj_get_child_count(lv_layer_top());
   mesh.callback(error);
-  assert(lv_obj_get_child_cnt(lv_layer_top()) == boxes);
+  assert(lv_obj_get_child_count(lv_layer_top()) == boxes);
   mesh.callback(ok);
   assert(text_of(top_box()).find("Save the result?") != std::string::npos);
   answer_box(0);
@@ -2947,7 +3012,7 @@ static void test_calibrations() {
   answer_box(1);
   assert(requests.empty());
   mesh.callback(ok);
-  assert(lv_obj_get_child_cnt(lv_layer_top()) == boxes);
+  assert(lv_obj_get_child_count(lv_layer_top()) == boxes);
   klipper();
   assert(begin(2).params["script"] == "PID_CALIBRATE HEATER=heater_bed TARGET=60");  // needs no homing
   // the bed is made level before it is measured
@@ -2961,8 +3026,8 @@ static void test_calibrations() {
     assert(begin(1).params["script"] == command + "\nG28 Z\nBED_MESH_CALIBRATE");
   }
   page.close();
-  assert(lv_obj_get_child_cnt(root) == 0);
-  lv_obj_del(root);
+  assert(lv_obj_get_child_count(root) == 0);
+  lv_obj_delete(root);
   unlink(path.c_str());
   assert(conf->load(before));
   State::get_instance()->reset();
@@ -2974,11 +3039,11 @@ static void test_first_config() {
   auto *conf = Config::get_instance();
   const std::string before = conf->get_path();
   auto *wizard = new SetupWizard;
-  const uint32_t pages = lv_obj_get_child_cnt(lv_scr_act());
+  const uint32_t pages = lv_obj_get_child_count(lv_screen_active());
   // a config without colours has the default ones, and so does a colour that is none
   std::ofstream(path) << "[theme]\nprimary_colour: banana\nbg_colour: 0x123456\n";
   assert(conf->load(path));
-  assert(Theme::cfg_hex("primary_colour") == "0x3B93C4" && Theme::cfg_col("primary_colour").full == lv_color_hex(0x3B93C4).full);
+  assert(Theme::cfg_hex("primary_colour") == "0x3B93C4" && lv_color_eq(Theme::cfg_col("primary_colour"), lv_color_hex(0x3B93C4)));
   assert(Theme::cfg_hex("bg_colour") == "0x123456");
   std::ofstream(path) << "[moonraker]\nhost: 127.0.0.1\n";
   assert(conf->load(path));
@@ -3029,7 +3094,7 @@ static void test_first_config() {
 
   // step by step: nothing past the printer until it has said what it has
   wizard->open();
-  auto *page = lv_obj_get_child(lv_scr_act(), -1);
+  auto *page = lv_obj_get_child(lv_screen_active(), -1);
   assert(wizard->is_open() && find_label(page, "Choose your language"));
   wizard->back();
   wizard->next();
@@ -3045,8 +3110,8 @@ static void test_first_config() {
   wizard->next();
   assert(find_label(page, "Side Fan") && find_label(page, "Chamber Light") && !find_label(page, "Extruder 1"));
   auto *control = lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(find_label(page, "Side Fan"))), -1);
-  lv_obj_clear_state(control, LV_STATE_CHECKED);
-  lv_event_send(control, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_remove_state(control, LV_STATE_CHECKED);
+  lv_obj_send_event(control, LV_EVENT_VALUE_CHANGED, nullptr);
   wizard->found(objects);  // Klipper restarted: what was turned off stays off
   wizard->next();
   assert(find_label(page, "All set") && find_label(page, "Extruder, Extruder 1, Bed, Part Cooling, Part Cooling, Chamber Light, Case Light, Strip, Led2"));
@@ -3067,7 +3132,7 @@ static void test_first_config() {
   wizard->status("The printer is starting", false);
   wizard->skip();  // no printer: put off, not done
   lv_timer_handler();
-  assert(!wizard->is_open() && FirstConfig::pending() && lv_obj_get_child_cnt(lv_scr_act()) == pages);
+  assert(!wizard->is_open() && FirstConfig::pending() && lv_obj_get_child_count(lv_screen_active()) == pages);
   wizard->found({"extruder"});
   assert(wizard->is_open());
   delete wizard;
@@ -3135,17 +3200,17 @@ static void test_history() {
   HistoryPage history(ws, lock);
   std::string again;
   history.print = [&again](const std::string &file) { again = file; };
-  const uint32_t pages = lv_obj_get_child_cnt(lv_scr_act());
+  const uint32_t pages = lv_obj_get_child_count(lv_screen_active());
   history.open();
   auto stale = take("server.history.list");
   history.close();
-  assert(lv_obj_get_child_cnt(lv_scr_act()) == pages);
+  assert(lv_obj_get_child_count(lv_screen_active()) == pages);
   json none = {{"result", {{"jobs", json::array()}}}};
   stale.callback(none);  // for a page that is gone
   history.open();
   stale.callback(none);  // or for the one before
-  lv_obj_t *list = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_scr_act(), -1), 1), 1);
-  assert(lv_obj_check_type(list, &lv_table_class) && lv_obj_has_flag(list, LV_OBJ_FLAG_HIDDEN));
+  lv_obj_t *list = lv_obj_get_child(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 1), 1);
+  assert(lv_obj_check_type(list, &lv_table_class) && lv_obj_is_hidden(list));
   // a full answer means there can be more; the print that runs is not history
   json jobs = json::array();
   for (int i = 0; i < 30; i++) {
@@ -3155,17 +3220,17 @@ static void test_history() {
   assert(first.params["start"] == 0 && first.params["limit"] == 30);
   json answer = {{"result", {{"jobs", jobs}}}};
   first.callback(answer);
-  assert(requests.empty() && lv_table_get_row_cnt(list) == 29);
+  assert(requests.empty() && lv_table_get_row_count(list) == 29);
   // few of them failed, so more are asked for at once
   history.show(HistoryPage::UNFINISHED);
-  assert(lv_table_get_row_cnt(list) == 3);
+  assert(lv_table_get_row_count(list) == 3);
   auto second = take("server.history.list");
   assert(second.params["start"] == 30);
   answer = {{"result", {{"jobs", json::array({job(31, "error"), job(32, "completed")})}}}};
   second.callback(answer);
-  assert(requests.empty() && lv_table_get_row_cnt(list) == 4);
+  assert(requests.empty() && lv_table_get_row_count(list) == 4);
   history.show(HistoryPage::FINISHED);
-  assert(requests.empty() && lv_table_get_row_cnt(list) == 27);
+  assert(requests.empty() && lv_table_get_row_count(list) == 27);
   // printed again only while the file is there, and not during a print
   printer_state("standby");
   history.select(0);  // part_2
@@ -3173,7 +3238,7 @@ static void test_history() {
   assert(again == "dir/part_2.gcode");
   history.select(1);  // part_3 is gone
   assert(text_of(top_box()).find("no longer on the printer") != std::string::npos);
-  assert(std::strlen(lv_btnmatrix_get_btn_text(lv_msgbox_get_btns(top_box()), 1) ? "x" : "") == 0);
+  assert(std::strlen(lv_buttonmatrix_get_button_text(simple_dialog_buttons(top_box()), 1) ? "x" : "") == 0);
   answer_box(0);
   history.select(999);
   history.close();
@@ -3225,7 +3290,7 @@ static void test_updates_page() {
   updates.small_memory = true;
   // costs nothing until it is opened, nor when Moonraker connects
   updates.reconnected();
-  assert(requests.empty() && lv_obj_get_child_cnt(root) == 0);
+  assert(requests.empty() && lv_obj_get_child_count(root) == 0);
   updates.open();
   updates.open();
   assert(requests.size() == 1);
@@ -3239,14 +3304,14 @@ static void test_updates_page() {
     {"klipper", git(5000)}, {"moonraker", git(0)}, {"opencreator", git(3)}, {"oc-plugin-x", changed},
     {"fluidd", {{"configured_type", "web"}, {"version", "v1"}, {"remote_version", "?"}}}}}}}};
   reply("machine.update.status", status);
-  assert(lv_obj_get_child_cnt(root) == 6);
+  assert(lv_obj_get_child_count(root) == 6);
   // OpenCreator and Klipper have a button; the plugin was changed, and "?" is not
   // a newer version
   for (uint32_t i = 1; i < 6; i++) {
-    assert(lv_obj_get_child_cnt(lv_obj_get_child(root, i)) == (i <= 2 ? 2 : 1));
+    assert(lv_obj_get_child_count(lv_obj_get_child(root, i)) == (i <= 2 ? 2 : 1));
   }
   // a check is one at a time, all of them on any printer
-  lv_event_send(lv_obj_get_child(lv_obj_get_child(root, 0), 1), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(root, 0), 1), LV_EVENT_CLICKED, nullptr);
   int checked = 0;
   while (requests.front().method == "machine.update.refresh") {
     assert(requests.size() == 1);
@@ -3258,14 +3323,14 @@ static void test_updates_page() {
   // Klipper's update can be tapped with little memory too, after a warning
   for (const bool small : {true, false}) {
     updates.small_memory = small;
-    const uint32_t before = lv_obj_get_child_cnt(lv_layer_top());
-    lv_event_send(lv_obj_get_child(lv_obj_get_child(root, 2), 1), LV_EVENT_CLICKED, nullptr);
-    assert(lv_obj_get_child_cnt(lv_layer_top()) == before + 1);
+    const uint32_t before = lv_obj_get_child_count(lv_layer_top());
+    lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(root, 2), 1), LV_EVENT_CLICKED, nullptr);
+    assert(lv_obj_get_child_count(lv_layer_top()) == before + 1);
     lv_obj_t *box = lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0);
-    const bool warned = std::strstr(lv_label_get_text(lv_msgbox_get_text(box)), "little memory") != nullptr;
+    const bool warned = std::strstr(lv_label_get_text(simple_dialog_text(box)), "little memory") != nullptr;
     assert(warned == small);
-    lv_btnmatrix_set_selected_btn(lv_msgbox_get_btns(box), 1);
-    lv_event_send(lv_msgbox_get_btns(box), LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_buttonmatrix_set_selected_button(simple_dialog_buttons(box), 1);
+    lv_obj_send_event(simple_dialog_buttons(box), LV_EVENT_VALUE_CHANGED, nullptr);
     const Request update = take("machine.update.client");
     assert(update.params["name"] == "klipper");
     json done = {{"result", "ok"}};
@@ -3274,16 +3339,16 @@ static void test_updates_page() {
     lv_timer_handler();
   }
   // an answer after it was left is dropped, and nothing stays
-  lv_event_send(lv_obj_get_child(lv_obj_get_child(root, 0), 1), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(root, 0), 1), LV_EVENT_CLICKED, nullptr);
   updates.close();
-  assert(lv_obj_get_child_cnt(root) == 0);
+  assert(lv_obj_get_child_count(root) == 0);
   reply("machine.update.refresh", {{"result", json::object()}});
   assert(requests.empty());
   updates.open();
   updates.close();
   reply("machine.update.status", status);
-  assert(requests.empty() && lv_obj_get_child_cnt(root) == 0);
-  lv_obj_del(root);
+  assert(requests.empty() && lv_obj_get_child_count(root) == 0);
+  lv_obj_delete(root);
 }
 
 // opened as a page, where nothing ever changes the list's size
@@ -3292,13 +3357,13 @@ static void test_spoolman_page() {
   KWebSocketClient ws(nullptr);
   SpoolmanPanel panel(ws, lock);
   panel.foreground();
-  lv_obj_t *page = lv_obj_get_child(lv_scr_act(), -1);
+  lv_obj_t *page = lv_obj_get_child(lv_screen_active(), -1);
   lv_obj_t *table = find_table(page);
   assert(table != nullptr);
-  lv_obj_clear_flag(table, LV_OBJ_FLAG_HIDDEN);  // it has no spools here
+  lv_obj_set_hidden(table, false);  // it has no spools here
   lv_obj_update_layout(page);
-  assert(lv_obj_get_content_width(table) > lv_disp_get_hor_res(nullptr) / 2);
-  assert(lv_table_get_col_width(table, 0) == lv_obj_get_content_width(table));
+  assert(lv_obj_get_content_width(table) > lv_display_get_horizontal_resolution(nullptr) / 2);
+  assert(lv_table_get_column_width(table, 0) == lv_obj_get_content_width(table));
   requests.clear();  // what it asked Spoolman
 }
 
@@ -3310,7 +3375,7 @@ static void test_japanese_font() {
   int checked = 0;
   uint32_t at = 0;
   while (at < text.size()) {
-    const uint32_t letter = _lv_txt_encoded_next(text.c_str(), &at);
+    const uint32_t letter = lv_text_encoded_next(text.c_str(), &at);
     if (letter < 0x80 || (letter >= 0xE000 && letter < 0xF900)) {
       continue;
     }
@@ -3334,24 +3399,14 @@ int main(int argc, char **argv) {
   screen_height = screen_width == 480 ? 272 : 480;
   screenshot.resize(screen_width * screen_height * 4);
   lv_init();
-  std::vector<lv_color_t> pixels(screen_width * 80);
-  lv_disp_draw_buf_t buffer;
-  lv_disp_draw_buf_init(&buffer, pixels.data(), nullptr, pixels.size());
-  lv_disp_drv_t driver;
-  lv_disp_drv_init(&driver);
-  driver.hor_res = screen_width;
-  driver.ver_res = screen_height;
-  driver.dpi = LV_DPI_DEF * screen_width / 480;
-  driver.draw_buf = &buffer;
-  driver.flush_cb = flush;
-  auto *display = lv_disp_drv_register(&driver);
+  auto *display = create_test_display(screen_width, screen_height, flush);
   auto *theme = lv_theme_default_init(display, Theme::cfg_col("primary_colour"),
       Theme::cfg_col("secondary_colour"), true, Theme::scale_font(12));
-  lv_disp_set_theme(display, theme);
+  lv_display_set_theme(display, theme);
   static lv_theme_t custom_theme = *theme;
   lv_theme_set_parent(&custom_theme, theme);
   lv_theme_set_apply_cb(&custom_theme, GuppyScreen::new_theme_apply_cb);
-  lv_disp_set_theme(display, &custom_theme);
+  lv_display_set_theme(display, &custom_theme);
 
   test_drawn_rows();
   test_pages();
@@ -3390,8 +3445,8 @@ int main(int argc, char **argv) {
   if (const char *fixture = std::getenv("PRINT_PANEL_FIXTURE")) {
     create_navigation(ws, lock);
     auto *tabs = navigation();
-    auto *pages = lv_tabview_get_content(tabs);
-    const auto print_index = lv_obj_get_child_cnt(pages) - 3;
+    auto *pages = Tabs::pages(tabs);
+    const auto print_index = lv_obj_get_child_count(pages) - 3;
     select_page(tabs, print_index);
     panel_root = lv_obj_get_child(lv_obj_get_child(pages, print_index), 0);
     json data;
@@ -3430,27 +3485,27 @@ int main(int argc, char **argv) {
       assert(lodepng_encode32(&png, &size, screenshot.data(), screen_width, screen_height) == 0);
       std::ofstream output(out, std::ios::binary);
       output.write(reinterpret_cast<const char *>(png), size);
-      lv_mem_free(png);
+      lv_free(png);
     }
     std::puts("print panel screenshot saved");
     return 0;
   }
 
   test_navigation(ws, lock);
-  auto &status = *new PrintStatusPanel(ws, lock, lv_scr_act());
+  auto &status = *new PrintStatusPanel(ws, lock, lv_screen_active());
   {
-    auto *parent = lv_obj_create(lv_scr_act());
+    auto *parent = lv_obj_create(lv_screen_active());
     PrintPanel embedded(ws, lock, status, nullptr, parent);
     embedded.foreground();
     auto stale = take("server.files.list");
-    lv_obj_del(parent); // tabview teardown owns the embedded gallery's widgets
+    lv_obj_delete(parent); // tabview teardown owns the embedded gallery's widgets
     assert(embedded.get_container() == nullptr);
     auto listing = file_list();
     stale.callback(listing);
     assert(requests.empty());
   }
   PrintPanel panel(ws, lock, status, nullptr);
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_update_layout(lv_screen_active());
   panel_root = panel.get_container();
   requests.clear();
   test_refresh_spinner(panel);
@@ -3478,7 +3533,7 @@ int main(int argc, char **argv) {
   assert(lv_obj_get_y(row_end) == lv_obj_get_y(first));
   assert(lv_obj_get_y(next_row) > lv_obj_get_y(first));
   // Nested files are cards in the same gallery; folders never take a slot.
-  assert(lv_obj_get_child_cnt(grid) == 19);
+  assert(lv_obj_get_child_count(grid) == 19);
   assert(!find_label(grid, "parts"));
   assert(find_label(grid, "a \"b\""));
   lv_area_t grid_bounds;
@@ -3518,7 +3573,7 @@ int main(int argc, char **argv) {
   assert(find_label(grid, "2m3s"));
   assert(find_label(grid, "4.5 g"));
   lv_obj_scroll_to_y(grid, LV_COORD_MAX, LV_ANIM_OFF);
-  lv_event_send(grid, LV_EVENT_SCROLL_END, nullptr);
+  lv_obj_send_event(grid, LV_EVENT_SCROLL_END, nullptr);
   assert(!requests.empty());
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
@@ -3531,7 +3586,7 @@ int main(int argc, char **argv) {
   assert(lv_obj_get_scroll_y(grid) == saved_scroll);
 
   lv_obj_scroll_to_y(grid, saved_scroll / 2, LV_ANIM_OFF);
-  lv_event_send(grid, LV_EVENT_SCROLL_END, nullptr);
+  lv_obj_send_event(grid, LV_EVENT_SCROLL_END, nullptr);
 
   // A USB insertion adds a separate source while an old preview is pending.
   auto stale = take("server.files.metadata");
@@ -3540,7 +3595,7 @@ int main(int argc, char **argv) {
   auto with_usb = file_list();
   with_usb["result"].push_back({{"path", "usb/models/a \"b\".gcode"}, {"modified", 2000}});
   reply_files(with_usb);
-  assert(lv_obj_get_child_cnt(grid) == 19);
+  assert(lv_obj_get_child_count(grid) == 19);
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
   }
@@ -3552,7 +3607,7 @@ int main(int argc, char **argv) {
   assert(requests.front().params["filename"] == "usb/models/a \"b\".gcode");
   reply("server.files.metadata", metadata(42));
   assert(!find_label(grid, "STALE"));
-  assert(lv_obj_get_child_cnt(grid) == 1);
+  assert(lv_obj_get_child_count(grid) == 1);
   assert(!find_label(grid, "USB"));
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
@@ -3584,7 +3639,7 @@ int main(int argc, char **argv) {
     assert(!find_action(lv_layer_top(), "Print"));
     assert(!find_label(lv_layer_top(), "Delete file", true));
     panel.foreground();
-    assert(lv_obj_has_flag(panel_root, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_is_hidden(panel_root));
     assert(requests.empty());
   }
   printer_state("standby");
@@ -3607,8 +3662,8 @@ int main(int argc, char **argv) {
   assert(requests.front().params["path"] == "gcodes/usb/models/a \"b\".gcode");
   reply("server.files.delete_file", {{"result", {{"action", "delete_file"}}}});
   reply_files({{"result", json::array()}}, true);
-  assert(lv_obj_get_child_cnt(lv_tabview_get_content(file_tabs())) == 2);
-  assert(find_label(lv_scr_act(), "No G-code files"));
+  assert(lv_obj_get_child_count(Tabs::pages(file_tabs())) == 2);
+  assert(find_label(lv_screen_active(), "No G-code files"));
   assert(!find_action(lv_layer_top(), "Print"));
 
   // Unplugging USB while its selected file is loading returns to the gallery.
@@ -3624,7 +3679,7 @@ int main(int argc, char **argv) {
   while (!requests.empty()) {
     reply("server.files.metadata", metadata());
   }
-  assert(lv_obj_get_child_cnt(grid) == 2);
+  assert(lv_obj_get_child_count(grid) == 2);
   assert(!find_label(lv_layer_top(), "usb/models/a \"b\".gcode", true));
   assert(!find_action(lv_layer_top(), "Print"));
   panel.background();

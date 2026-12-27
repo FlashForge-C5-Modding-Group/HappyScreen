@@ -170,7 +170,7 @@ class MmuPanel : public NotifyConsumer {
   bool built_vendors = false;
   size_t built_page_count; // card count the current grid was built for
 
-  // Full-Screen Native Spool Edit Panel (attached to lv_scr_act())
+  // Full-Screen Native Spool Edit Panel (attached to lv_screen_active())
   lv_obj_t *edit_panel_cont;
   lv_obj_t *edit_ring;         // what is left, round the spool
   lv_obj_t *edit_spool;

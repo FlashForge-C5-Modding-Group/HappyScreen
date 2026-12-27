@@ -189,7 +189,7 @@ bool CalibrationPage::any() {
 }
 
 void CalibrationPage::open() {
-  const lv_coord_t scrolled = lv_obj_get_scroll_y(page);
+  const int32_t scrolled = lv_obj_get_scroll_y(page);
   close();
   rows = shown();
   const auto add_row = [this](const char *title, const char *detail, const char *action, lv_event_cb_t cb) {
@@ -202,7 +202,7 @@ void CalibrationPage::open() {
     const Known *k = known(m.gcode);
     add_row(m.name.c_str(), k != nullptr ? k->detail : m.gcode.c_str(), "Start", [](lv_event_t *e) {
       auto *self = static_cast<CalibrationPage *>(lv_event_get_user_data(e));
-      const uint32_t row = lv_obj_get_index(lv_obj_get_parent(lv_event_get_current_target(e)));
+      const uint32_t row = lv_obj_get_index(lv_obj_get_parent(lv_event_get_current_target_obj(e)));
       if (row < self->rows.size()) {
         self->start(self->rows[row].gcode);
       }

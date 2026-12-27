@@ -89,7 +89,7 @@ void PrintersPage::close() {
   close_editor();
   if (page != nullptr) {
     header.reset();
-    lv_obj_del(page);
+    lv_obj_delete(page);
     page = nullptr;
   }
 }
@@ -102,7 +102,7 @@ void PrintersPage::build() {
     const Config::Printer printer = conf->printer(number);
     auto *card = lv_obj_create(body);
     lv_obj_add_style(card, &styles().row_card, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
     lv_obj_set_size(card, LV_PCT(100), scale_r(64));
     lv_obj_set_style_pad_hor(card, 2 * gap(), 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
@@ -129,10 +129,10 @@ void PrintersPage::build() {
     };
     button("Edit", [](lv_event_t *e) {
       static_cast<PrintersPage *>(lv_event_get_user_data(e))->edit(
-          static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)))));
+          static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)))));
     });
     auto *choose = button(number == in_use ? "In use" : "Use", [](lv_event_t *e) {
-      use(static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)))));
+      use(static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)))));
     });
     set_action_btn(choose, number != in_use && !printer.host.empty(), theme_primary());
   }
@@ -154,12 +154,12 @@ void PrintersPage::edit(int number) {
   close_editor();
   editing = number;
   auto *box = create_popout(&editor, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       static_cast<PrintersPage *>(lv_event_get_user_data(e))->close_editor();
     }
   }, this);
   lv_obj_set_height(box, std::min(popout_max_h(), scale_r(262)));
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(box, false);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
   auto *title = lv_label_create(box);
   lv_label_set_text(title, number == 1 ? "Printer 1" : "Printer 2");
@@ -179,7 +179,9 @@ void PrintersPage::edit(int number) {
   lv_obj_set_flex_grow(keys, 1);
   static const char *map[] = {"1", "2", "3", LV_SYMBOL_BACKSPACE, "\n", "4", "5", "6", ":", "\n",
                               "7", "8", "9", "abc", "\n", LV_SYMBOL_CLOSE, "0", ".", LV_SYMBOL_OK, NULL};
-  static const lv_btnmatrix_ctrl_t ctrl[] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  static constexpr auto KEY = LV_BUTTONMATRIX_CTRL_WIDTH_1;
+  static const lv_buttonmatrix_ctrl_t ctrl[] = {
+    KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY};
   lv_keyboard_set_map(keys, LV_KEYBOARD_MODE_USER_1, map, ctrl);
   lv_keyboard_set_mode(keys, LV_KEYBOARD_MODE_USER_1);
   lv_keyboard_set_textarea(keys, input);
@@ -195,7 +197,7 @@ void PrintersPage::edit(int number) {
 
 void PrintersPage::close_editor() {
   if (editor != nullptr) {
-    lv_obj_del_async(editor);
+    lv_obj_delete_async(editor);
     editor = nullptr;
     input = nullptr;
     hint = nullptr;

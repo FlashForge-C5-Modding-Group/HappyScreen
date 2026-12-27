@@ -6,11 +6,11 @@ using namespace Theme;
 
 ImageLabel::ImageLabel(lv_obj_t *parent, const void *img, const char *value)
   : cont(lv_obj_create(parent))
-  , image(lv_img_create(cont))
+  , image(lv_image_create(cont))
   , label(lv_label_create(cont))
 {
   // a chip: icon, a gap, then the value taking the rest of the card
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(cont, false);
   // the card's hairline included: these readouts have always been framed
   lv_obj_add_style(cont, &styles().card, 0);
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_ROW);
@@ -18,7 +18,7 @@ ImageLabel::ImageLabel(lv_obj_t *parent, const void *img, const char *value)
   lv_obj_set_style_pad_column(cont, gap(), 0);
 
   // the icon is sized to the card's content height once the card knows it
-  lv_img_set_src(image, img);
+  lv_image_set_src(image, img);
   style_icon(image);
   lv_obj_add_event_cb(cont, fit_first_icon, LV_EVENT_SIZE_CHANGED, NULL);
 
@@ -29,7 +29,7 @@ ImageLabel::ImageLabel(lv_obj_t *parent, const void *img, const char *value)
 
 ImageLabel::~ImageLabel() {
   if (cont != NULL) {
-    lv_obj_del(cont);
+    lv_obj_delete(cont);
     cont = NULL;
   }
 }
@@ -39,7 +39,7 @@ lv_obj_t *ImageLabel::get_container() {
 }
 
 void ImageLabel::set_hot(bool hot) {
-  lv_obj_set_style_img_recolor(image, hot ? heat_colour() : col(ICON), 0);
+  lv_obj_set_style_image_recolor(image, hot ? heat_colour() : col(ICON), 0);
 }
 
 void ImageLabel::use_inline(int px) {

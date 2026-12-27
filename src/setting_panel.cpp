@@ -78,7 +78,7 @@ static void run_deferred_command_cb(lv_timer_t * t) {
 
     if (ret != 0) {
         simple_dialog_close(ctx->mbox);
-        create_simple_dialog(lv_scr_act(),
+        create_simple_dialog(lv_screen_active(),
                              ctx->failure_title,
                              ctx->failure_message,
                              true,
@@ -86,7 +86,7 @@ static void run_deferred_command_cb(lv_timer_t * t) {
     }
 
     delete ctx;
-    lv_timer_del(t);
+    lv_timer_delete(t);
 }
 
 // Commands such as update and factory reset block for a long
@@ -107,9 +107,9 @@ static void run_command_deferred(lv_obj_t * mbox,
 
 static void layout_tiles(lv_obj_t *cont, const std::vector<ButtonContainer *> &tiles) {
   static const size_t cols = 2;
-  static lv_coord_t grid_col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t grid_col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   // four rows share the page, so fewer are not stretched
-  static lv_coord_t grid_row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
+  static int32_t grid_row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
                                       LV_GRID_TEMPLATE_LAST};
   lv_obj_set_grid_dsc_array(cont, grid_col_dsc, grid_row_dsc);
 
@@ -128,25 +128,25 @@ static void layout_tiles(lv_obj_t *cont, const std::vector<ButtonContainer *> &t
 // So a finger is sooner on one by accident: swiping over it is no tap, and
 // neither is the tap that closes a list.
 void take_line(lv_obj_t *control) {
-  lv_obj_set_ext_click_area(control, lv_disp_get_hor_res(NULL));
-  lv_obj_clear_flag(control, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_ext_click_area(control, lv_display_get_horizontal_resolution(NULL));
+  lv_obj_set_gesture_bubble(control, false);
   lv_obj_add_event_cb(control, [](lv_event_t *e) {
-    lv_indev_wait_release(lv_indev_get_act());
-    lv_obj_clear_state(lv_event_get_target(e), LV_STATE_PRESSED);
+    lv_indev_wait_release(lv_indev_active());
+    lv_obj_remove_state(lv_event_get_target_obj(e), LV_STATE_PRESSED);
   }, LV_EVENT_GESTURE, nullptr);
   if (!lv_obj_check_type(control, &lv_dropdown_class)) {
     return;
   }
   static lv_obj_t *cover = nullptr;  // only one list is open at a time
   lv_obj_add_event_cb(control, [](lv_event_t *e) {
-    cover = Theme::create_row(lv_scr_act());
+    cover = Theme::create_row(lv_screen_active());
     lv_obj_set_size(cover, LV_PCT(100), LV_PCT(100));
-    lv_obj_move_foreground(lv_dropdown_get_list(lv_event_get_target(e)));
+    lv_obj_move_to_index(lv_dropdown_get_list(lv_event_get_target_obj(e)), -1);
   }, LV_EVENT_READY, nullptr);
   lv_obj_add_event_cb(control, [](lv_event_t *) {
     if (cover != nullptr) {  // sent for a closed list too
-      lv_indev_wait_release(lv_indev_get_act());  // or the finger is on what is under it next
-      lv_obj_del_async(cover);
+      lv_indev_wait_release(lv_indev_active());  // or the finger is on what is under it next
+      lv_obj_delete_async(cover);
       cover = nullptr;
     }
   }, LV_EVENT_CANCEL, nullptr);
@@ -155,14 +155,14 @@ void take_line(lv_obj_t *control) {
 lv_obj_t *create_setting_row(lv_obj_t *page, const char *name, const char *detail) {
   lv_obj_t *row = lv_obj_create(page);
   lv_obj_add_style(row, &Theme::styles().row_card, 0);
-  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(row, false);
   lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_style_min_height(row, Theme::touch_h(), 0);
   lv_obj_set_style_pad_hor(row, 2 * Theme::gap(), 0);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_t *text = Theme::create_row(row);
-  lv_obj_clear_flag(text, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(text, false);
   lv_obj_set_size(text, 0, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(text, 1);
   lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
@@ -178,9 +178,9 @@ lv_obj_t *create_setting_row(lv_obj_t *page, const char *name, const char *detai
   }
   // a line as high as the card at least, for a short setting to be in its middle
   lv_obj_t *middle = Theme::create_row(row);
-  lv_obj_clear_flag(middle, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_size(middle, 0, Theme::touch_h() - lv_obj_get_style_pad_top(row, 0) - lv_obj_get_style_pad_bottom(row, 0)
-                             - 2 * lv_obj_get_style_border_width(row, 0));
+  lv_obj_set_clickable(middle, false);
+  lv_obj_set_size(middle, 0, Theme::touch_h() - lv_obj_get_style_pad_top(row, LV_PART_MAIN) - lv_obj_get_style_pad_bottom(row, LV_PART_MAIN)
+                             - 2 * lv_obj_get_style_border_width(row, LV_PART_MAIN));
   return row;
 }
 
@@ -291,7 +291,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   // the same with the controls on a line of their own, for several of them
   const auto add_choices = [&add_setting](lv_obj_t *page, const char *name, const char *detail = nullptr) {
     lv_obj_t *card = add_setting(page, name, detail);
-    lv_obj_del(lv_obj_get_child(card, 1));  // in a column it would be a gap
+    lv_obj_delete(lv_obj_get_child(card, 1));  // in a column it would be a gap
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(card, Theme::gap(), 0);
     lv_obj_set_flex_grow(lv_obj_get_child(card, 0), 0);
@@ -358,7 +358,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     {"dark", "Dark mode"}, {"light", "Light mode"}};
   for (const auto &m : MODES) {
     lv_obj_t *button = Theme::create_text_btn(mode_row, m.second, [](lv_event_t *e) {
-      if (save_theme("mode", MODES[lv_obj_get_index(lv_event_get_target(e))].first)) {
+      if (save_theme("mode", MODES[lv_obj_get_index(lv_event_get_target_obj(e))].first)) {
         static_cast<SettingPanel *>(lv_event_get_user_data(e))->restart_here();
       }
     }, this);
@@ -374,7 +374,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   const std::string accent = Theme::cfg_hex("primary_colour");
   // the chosen one is ticked and has a line round it
   const auto add_swatch = [this, colour_row](const char *symbol, bool chosen, lv_event_cb_t cb) {
-    lv_obj_t *swatch = lv_btn_create(colour_row);
+    lv_obj_t *swatch = lv_button_create(colour_row);
     lv_obj_set_size(swatch, 0, Theme::scale_r(34));
     lv_obj_set_flex_grow(swatch, 1);
     lv_obj_set_style_border_color(swatch, Theme::col(Theme::TEXT), 0);
@@ -394,13 +394,13 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   for (const char *hex : Accent::PRESETS) {
     preset = preset || accent == hex;
     paint_swatch(add_swatch("", accent == hex, [](lv_event_t *e) {
-      lv_obj_t *swatch = lv_event_get_target(e);
+      lv_obj_t *swatch = lv_event_get_target_obj(e);
       if (!save_theme("primary_colour", Accent::PRESETS[lv_obj_get_index(swatch)])) {
         return;
       }
       // the tick is there before the screen starts again
       lv_obj_t *row = lv_obj_get_parent(swatch);
-      for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++) {
+      for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_t *other = lv_obj_get_child(row, i);
         lv_obj_set_style_border_width(other, other == swatch ? Theme::scale_r(2) : 0, 0);
         (lv_label_set_text)(lv_obj_get_child(other, 0), other == swatch ? LV_SYMBOL_OK : "");
@@ -491,7 +491,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   lv_label_set_text(emergency_stop_warning,
                     "Long press of E-stop will be required to activate!");
   lv_obj_set_width(emergency_stop_warning, LV_PCT(100));
-  lv_label_set_long_mode(emergency_stop_warning, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(emergency_stop_warning, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_text_color(emergency_stop_warning, Theme::col(Theme::DANGER), 0);
   refresh_emergency_stop_warning();
 
@@ -505,7 +505,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   }
   lv_dropdown_set_options(background_selector, backgrounds.c_str());
   lv_obj_add_event_cb(background_selector, [](lv_event_t *e) {
-    const char *name = Background::STYLES[lv_dropdown_get_selected(lv_event_get_target(e))].name;
+    const char *name = Background::STYLES[lv_dropdown_get_selected(lv_event_get_target_obj(e))].name;
     Background::set_style(name);
     Config::get_instance()->set_ui("background", name);
     static_cast<SettingPanel *>(lv_event_get_user_data(e))->show_background_options();
@@ -513,11 +513,11 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   background_warning = lv_label_create(lv_obj_get_child(background_row, 0));
   lv_label_set_text(background_warning, "Warning: This may increase CPU usage.");
   lv_obj_set_width(background_warning, LV_PCT(100));
-  lv_label_set_long_mode(background_warning, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(background_warning, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_text_color(background_warning, Theme::col(Theme::WARNING), 0);
   lv_obj_t *background_pause = add_switch(display_cont, "Pause animation while printing", "background_pause");
   lv_obj_add_event_cb(background_pause, [](lv_event_t *e) {
-    Background::set_pause_in_print(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    Background::set_pause_in_print(lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
   }, LV_EVENT_VALUE_CHANGED, nullptr);
   show_background_options();
 
@@ -529,19 +529,19 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     lv_obj_t *label = lv_obj_get_child(row, 0);
     lv_obj_set_flex_grow(label, 0);
     lv_obj_set_width(label, LV_PCT(100));
-    lv_obj_t *selector = lv_btnmatrix_create(row);
+    lv_obj_t *selector = lv_buttonmatrix_create(row);
     lv_obj_set_size(selector, LV_PCT(100), Theme::touch_h());
     lv_obj_add_style(selector, &Theme::styles().key_tray, 0);
-    lv_btnmatrix_set_map(selector, times);
-    lv_btnmatrix_set_btn_ctrl_all(selector, LV_BTNMATRIX_CTRL_CHECKABLE);
-    lv_btnmatrix_set_one_checked(selector, true);
+    lv_buttonmatrix_set_map(selector, times);
+    lv_buttonmatrix_set_button_ctrl_all(selector, LV_BUTTONMATRIX_CTRL_CHECKABLE);
+    lv_buttonmatrix_set_one_checked(selector, true);
     return selector;
   };
   sleep_timeout_selector = add_times("Screen timeout", DISPLAY_SLEEP_MAP);
   lv_obj_t *sleep_row = lv_obj_get_parent(sleep_timeout_selector);
   const int sleep_idx = display_sleep_index(conf->get<int32_t>("/ui/display_sleep_sec"));
   if (sleep_idx >= 0) {
-    lv_btnmatrix_set_btn_ctrl(sleep_timeout_selector, sleep_idx, LV_BTNMATRIX_CTRL_CHECKED);
+    lv_buttonmatrix_set_button_ctrl(sleep_timeout_selector, sleep_idx, LV_BUTTONMATRIX_CTRL_CHECKED);
   }
   lv_obj_add_event_cb(sleep_timeout_selector, &SettingPanel::_setting_changed_cb,
                       LV_EVENT_VALUE_CHANGED, this);
@@ -551,7 +551,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
                     "Warning: Leaving the screen on continuously may cause "
                     "long-term screen damage. Choose a timeout to help protect it.");
   lv_obj_set_width(sleep_timeout_warning, LV_PCT(100));
-  lv_label_set_long_mode(sleep_timeout_warning, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(sleep_timeout_warning, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_text_color(sleep_timeout_warning, Theme::col(Theme::WARNING), 0);
 
   // when it comes on, and once it does, what it is like
@@ -572,7 +572,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     }
     lv_obj_set_user_data(list, const_cast<char *>(key));
     lv_obj_add_event_cb(list, [](lv_event_t *e) {
-      lv_obj_t *changed = lv_event_get_target(e);
+      lv_obj_t *changed = lv_event_get_target_obj(e);
       Config::get_instance()->set_ui(static_cast<const char *>(lv_obj_get_user_data(changed)),
                                      std::to_string(IDLE_TIMES[lv_dropdown_get_selected(changed)].seconds));
       static_cast<SettingPanel *>(lv_event_get_user_data(e))->refresh_sleep_timeout_warning();
@@ -594,7 +594,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   }
   lv_obj_add_event_cb(saver_styles, [](lv_event_t *e) {
     Config::get_instance()->set_ui("screensaver_style",
-                                   Background::STYLES[lv_dropdown_get_selected(lv_event_get_target(e))].name);
+                                   Background::STYLES[lv_dropdown_get_selected(lv_event_get_target_obj(e))].name);
   }, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_t *saver_stays = add_switch(display_cont, "Keep the screensaver on", "screensaver_stays", false,
                                      "The screen no longer turns off by itself");
@@ -603,8 +603,8 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   add_button(test_row, "Test", [](lv_event_t *) { Screensaver::testing = true; });
   screensaver_rows = {style_row, test_row, lv_obj_get_parent(saver_stays), lv_obj_get_parent(saver_print)};
 #ifdef __ANDROID__  // the phone turns its screen off
-  lv_obj_add_flag(sleep_row, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(lv_obj_get_child(display_cont, lv_obj_get_index(style_row) - 1), LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(sleep_row, true);
+  lv_obj_set_hidden(lv_obj_get_child(display_cont, lv_obj_get_index(style_row) - 1), true);
 #endif
   refresh_sleep_timeout_warning();
 
@@ -666,7 +666,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
 
 SettingPanel::~SettingPanel() {
   if (owns_cont && cont != NULL) {
-    lv_obj_del(cont);
+    lv_obj_delete(cont);
     cont = NULL;
   }
 }
@@ -676,10 +676,10 @@ lv_obj_t *SettingPanel::get_container() {
 }
 
 lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
-  auto *button = lv_btn_create(menu);
+  auto *button = lv_button_create(menu);
   if (tall()) {
     // four across, the icon over the name
-    lv_obj_set_size(button, (lv_disp_get_hor_res(NULL) - 2 * gap() - 3 * scale_r(3)) / 4, scale_r(42));
+    lv_obj_set_size(button, (lv_display_get_horizontal_resolution(NULL) - 2 * gap() - 3 * scale_r(3)) / 4, scale_r(42));
   } else {
     lv_obj_set_width(button, LV_PCT(100));
     lv_obj_set_style_max_height(button, scale_r(40), 0);
@@ -695,9 +695,9 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
   lv_obj_set_style_pad_ver(button, 0, 0);
   lv_obj_set_flex_flow(button, tall() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(button, tall() ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  auto *image = lv_img_create(button);
-  lv_img_set_src(image, icon);
-  if (lv_img_src_get_type(icon) == LV_IMG_SRC_VARIABLE) {
+  auto *image = lv_image_create(button);
+  lv_image_set_src(image, icon);
+  if (lv_image_src_get_type(icon) == LV_IMAGE_SRC_VARIABLE) {
     style_icon(image);
     fit_img(image, scale_r(tall() ? 18 : 20), scale_r(tall() ? 18 : 20));
   } else if (!tall()) {
@@ -714,12 +714,12 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
   } else {
     lv_obj_set_flex_grow(label, 1);
   }
-  lv_obj_set_height(label, lv_font_get_line_height(lv_obj_get_style_text_font(label, 0)));
+  lv_obj_set_height(label, lv_font_get_line_height(lv_obj_get_style_text_font(label, LV_PART_MAIN)));
   Theme::fit_text(label);
   lv_obj_add_event_cb(button, [](lv_event_t *e) {
     auto *self = static_cast<SettingPanel *>(lv_event_get_user_data(e));
     for (size_t i = 0; i < self->sections.size(); i++) {
-      if (self->sections[i].button == lv_event_get_current_target(e)) {
+      if (self->sections[i].button == lv_event_get_current_target_obj(e)) {
         self->select(i);
         self->refresh_section();
       }
@@ -727,7 +727,7 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
   }, LV_EVENT_CLICKED, this);
 
   auto *page = create_screen(pages);
-  lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(page, true);
   sections.push_back({button, page});
   return page;
 }
@@ -739,9 +739,9 @@ void SettingPanel::show_switches() {
       continue;
     }
     if (section == switches_cont ? !SwitchesPage::names().empty() : CalibrationPage::any()) {
-      lv_obj_clear_flag(sections[i].button, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(sections[i].button, false);
     } else {
-      lv_obj_add_flag(sections[i].button, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(sections[i].button, true);
     }
     if (selected == i && lv_obj_is_visible(section)) {
       refresh_section();  // Klipper may have come back with others
@@ -758,10 +758,10 @@ void SettingPanel::select(size_t section) {
   for (size_t i = 0; i < sections.size(); i++) {
     if (i == section) {
       lv_obj_add_state(sections[i].button, LV_STATE_CHECKED);
-      lv_obj_clear_flag(sections[i].page, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(sections[i].page, false);
     } else {
-      lv_obj_clear_state(sections[i].button, LV_STATE_CHECKED);
-      lv_obj_add_flag(sections[i].page, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_remove_state(sections[i].button, LV_STATE_CHECKED);
+      lv_obj_set_hidden(sections[i].page, true);
     }
   }
 }
@@ -827,9 +827,9 @@ void SettingPanel::show_background_options() {
   lv_obj_t *card = lv_obj_get_parent(background_selector);
   for (lv_obj_t *obj : {background_warning, lv_obj_get_child(lv_obj_get_parent(card), lv_obj_get_index(card) + 1)}) {
     if (Background::enabled()) {
-      lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, false);
     } else {
-      lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, true);
     }
   }
 }
@@ -859,7 +859,7 @@ void SettingPanel::create_about() {
 
   auto *hero = lv_obj_create(about_cont);
   lv_obj_add_style(hero, &styles().row_card, 0);
-  lv_obj_clear_flag(hero, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(hero, false);
   lv_obj_set_size(hero, LV_PCT(100), scale_r(68));
   lv_obj_set_style_pad_hor(hero, 2 * gap(), 0);
   paint(hero, theme_primary());
@@ -890,7 +890,7 @@ void SettingPanel::create_about() {
   const auto total = [totals](const char *text) {
     auto *card = lv_obj_create(totals);
     lv_obj_add_style(card, &styles().tile, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
     lv_obj_set_size(card, 0, LV_PCT(100));
     lv_obj_set_flex_grow(card, 1);
     lv_obj_set_style_pad_all(card, gap(), 0);
@@ -918,13 +918,13 @@ void SettingPanel::create_about() {
   }, LV_EVENT_LONG_PRESSED, nullptr);
   lv_obj_add_event_cb(lv_obj_get_parent(about_filament), [](lv_event_t *e) {
     LV_UNUSED(e);
-    lv_indev_wait_release(lv_indev_get_act());  // or this finger would wipe it
+    lv_indev_wait_release(lv_indev_active());  // or this finger would wipe it
     EasterEggs::party(Party::spaghetti);
   }, LV_EVENT_LONG_PRESSED, nullptr);
 
   auto *list = lv_obj_create(about_cont);
   lv_obj_add_style(list, &styles().row_card, 0);
-  lv_obj_clear_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(list, false);
   lv_obj_set_width(list, LV_PCT(100));
   lv_obj_set_flex_grow(list, 1);
   lv_obj_set_style_pad_hor(list, 2 * gap(), 0);
@@ -1014,7 +1014,7 @@ bool SettingPanel::save_theme(const char *key, const std::string &value) {
     return false;
   }
   if (!conf->set_theme(key, value)) {
-    create_simple_dialog(lv_scr_act(), "Unable to Save Setting", "The config file could not be updated.", true, true);
+    create_simple_dialog(lv_screen_active(), "Unable to Save Setting", "The config file could not be updated.", true, true);
     return false;
   }
   return true;
@@ -1055,7 +1055,7 @@ void SettingPanel::ask_reset_home() {
     }
   };
   options.user_data = this;
-  create_configurable_dialog(lv_scr_act(), "Restore the original home screen",
+  create_configurable_dialog(lv_screen_active(), "Restore the original home screen",
                              "Your own pages and widgets will be replaced.", options);
 }
 
@@ -1074,7 +1074,7 @@ void SettingPanel::_setting_changed_cb(lv_event_t *event) {
 
 void SettingPanel::setting_changed(lv_event_t *event) {
   Config *conf = Config::get_instance();
-  lv_obj_t *target = lv_event_get_target(event);
+  lv_obj_t *target = lv_event_get_target_obj(event);
   bool saved = false;
 
   if (target == emergency_prompt_switch) {
@@ -1085,19 +1085,19 @@ void SettingPanel::setting_changed(lv_event_t *event) {
         lv_obj_add_state(emergency_prompt_switch, LV_STATE_CHECKED);
       }
       else {
-        lv_obj_clear_state(emergency_prompt_switch, LV_STATE_CHECKED);
+        lv_obj_remove_state(emergency_prompt_switch, LV_STATE_CHECKED);
       }
     }
   } else if (target == sleep_timeout_selector) {
-    const uint32_t selected = lv_btnmatrix_get_selected_btn(sleep_timeout_selector);
+    const uint32_t selected = lv_buttonmatrix_get_selected_button(sleep_timeout_selector);
     if (selected < sizeof(DISPLAY_SLEEP_VALUES) / sizeof(DISPLAY_SLEEP_VALUES[0])) {
       saved = conf->set_display_sleep_sec(DISPLAY_SLEEP_VALUES[selected]);
     }
     if (!saved) {
-      lv_btnmatrix_clear_btn_ctrl_all(sleep_timeout_selector, LV_BTNMATRIX_CTRL_CHECKED);
+      lv_buttonmatrix_clear_button_ctrl_all(sleep_timeout_selector, LV_BUTTONMATRIX_CTRL_CHECKED);
       const int old_idx = display_sleep_index(conf->get<int32_t>("/ui/display_sleep_sec"));
       if (old_idx >= 0) {
-        lv_btnmatrix_set_btn_ctrl(sleep_timeout_selector, old_idx, LV_BTNMATRIX_CTRL_CHECKED);
+        lv_buttonmatrix_set_button_ctrl(sleep_timeout_selector, old_idx, LV_BUTTONMATRIX_CTRL_CHECKED);
       }
     }
   } else if (target == clock_selector) {
@@ -1123,7 +1123,7 @@ void SettingPanel::setting_changed(lv_event_t *event) {
   }
 
   if (!saved) {
-    create_simple_dialog(lv_scr_act(), "Unable to Save Setting",
+    create_simple_dialog(lv_screen_active(), "Unable to Save Setting",
                          "The config file could not be updated.", true, true);
   }
 
@@ -1137,9 +1137,9 @@ void SettingPanel::refresh_sleep_timeout_warning() {
   const Config *conf = Config::get_instance();
   const auto show = [](lv_obj_t *obj, bool visible) {
     if (visible) {
-      lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, false);
     } else {
-      lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, true);
     }
   };
   const int32_t sleep = conf->get<int32_t>("/ui/display_sleep_sec");
@@ -1198,21 +1198,21 @@ void SettingPanel::select_current_language() {
 
 void SettingPanel::refresh_emergency_stop_warning() {
   if (lv_obj_has_state(emergency_prompt_switch, LV_STATE_CHECKED)) {
-    lv_obj_add_flag(emergency_stop_warning, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(emergency_stop_warning, true);
   } else {
-    lv_obj_clear_flag(emergency_stop_warning, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(emergency_stop_warning, false);
   }
 }
 
 void SettingPanel::handle_callback(lv_event_t *event) {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
-      lv_obj_t *btn = lv_event_get_current_target(event);
+      lv_obj_t *btn = lv_event_get_current_target_obj(event);
     if (btn == restart_klipper_btn.get_container()) {
       // Moonraker restarts the klipper service it manages (moonraker.asvc),
       // whatever runs it on this host: systemd, or the init scripts behind
       // the K1's supervisorctl
       auto failed = []() {
-        create_simple_dialog(lv_scr_act(), "Restart Klipper Failed", "Failed to restart Klipper!", true, true);
+        create_simple_dialog(lv_screen_active(), "Restart Klipper Failed", "Failed to restart Klipper!", true, true);
       };
       const int sent = ws.send_jsonrpc("machine.services.restart", {{"service", "klipper"}},
                                        [this, failed](json &r) {
@@ -1236,7 +1236,7 @@ void SettingPanel::handle_callback(lv_event_t *event) {
       auto restart_command = conf->get<std::string>("/commands/gui_restart_cmd");
       auto ret = call_command(restart_command);
       if (ret != 0) {
-        create_simple_dialog(lv_scr_act(), "Restart GUI Failed", "Failed to restart GUI!", true, true);
+        create_simple_dialog(lv_screen_active(), "Restart GUI Failed", "Failed to restart GUI!", true, true);
       }
 #ifdef COSMOS
     } else if (btn == update_btn.get_container()) {
@@ -1247,9 +1247,9 @@ void SettingPanel::handle_callback(lv_event_t *event) {
       // Moonraker powers the host off (its [machine] shutdown_action): systemd,
       // or the K1's systemctl wrapper around /sbin/poweroff. The notice can be
       // closed: a screen that is not on the host outlives it.
-      create_simple_dialog(lv_scr_act(), "Shutdown Host Initiated", "Shutdown of host has been initiated", true, false);
+      create_simple_dialog(lv_screen_active(), "Shutdown Host Initiated", "Shutdown of host has been initiated", true, false);
       auto failed = []() {
-        create_simple_dialog(lv_scr_act(), "Shutdown Host Failed", "Failed to shutdown host!", true, true);
+        create_simple_dialog(lv_screen_active(), "Shutdown Host Failed", "Failed to shutdown host!", true, true);
       };
       const int sent = ws.send_jsonrpc("machine.shutdown", json::object(), [this, failed](json &r) {
         if (!r.contains("error")) {
@@ -1270,15 +1270,15 @@ void SettingPanel::handle_callback(lv_event_t *event) {
         lv_obj_add_state(support_zip_btn.get_button(), LV_STATE_PRESSED);
         lv_refr_now(NULL);
         auto ret = call_command(support_zip_cmd);
-        lv_obj_clear_state(support_zip_btn.get_button(), LV_STATE_PRESSED);
+        lv_obj_remove_state(support_zip_btn.get_button(), LV_STATE_PRESSED);
         if (ret == 0) {
-          create_simple_dialog(lv_scr_act(), "Support ZIP Success", "The support.zip can be found in the config directory!", true, false);
+          create_simple_dialog(lv_screen_active(), "Support ZIP Success", "The support.zip can be found in the config directory!", true, false);
         } else {
-          create_simple_dialog(lv_scr_act(), "Support ZIP Failed", "Failed to generate a support zip!", true, true);
+          create_simple_dialog(lv_screen_active(), "Support ZIP Failed", "Failed to generate a support zip!", true, true);
         }
       }
     } else if (btn == factory_reset_btn.get_container()) {
-      lv_obj_t *mbox  = create_simple_dialog(lv_scr_act(), FACTORY_RESET_BUTTON_TITLE " Initiated", FACTORY_RESET_BUTTON_SUCCESS, false, false);
+      lv_obj_t *mbox  = create_simple_dialog(lv_screen_active(), FACTORY_RESET_BUTTON_TITLE " Initiated", FACTORY_RESET_BUTTON_SUCCESS, false, false);
 
       Config *conf = Config::get_instance();
       auto cmd = conf->get<std::string>("/commands/factory_reset_cmd");

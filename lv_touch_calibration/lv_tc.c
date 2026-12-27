@@ -19,7 +19,7 @@
  *  STATIC PROTOTYPES
  **********************/
 
-static void lv_tc_indev_drv_read_cb(lv_indev_drv_t *indevDrv, lv_indev_data_t *data);
+static void lv_tc_indev_read_cb(lv_indev_t *indev, lv_indev_data_t *data);
 
 
 /**********************
@@ -28,6 +28,7 @@ static void lv_tc_indev_drv_read_cb(lv_indev_drv_t *indevDrv, lv_indev_data_t *d
 
 static lv_tc_coeff_t calibResult = {false, 0, 0, 0, 0, 0, 0};
 
+static lv_indev_read_cb_t deviceReadCb = NULL;
 static lv_obj_t *registeredTCScreen = NULL;
 static bool (*registeredInputCb)(lv_obj_t *screenObj, lv_indev_data_t *data) = NULL;
 static void (*registeredSaveCb)(lv_tc_coeff_t coeff) = NULL;
@@ -37,11 +38,9 @@ static void (*registeredSaveCb)(lv_tc_coeff_t coeff) = NULL;
  *   GLOBAL FUNCTIONS
  **********************/
 
-void lv_tc_indev_drv_init(lv_indev_drv_t *indevDrv, void (*readCb)(lv_indev_drv_t *indevDrv, lv_indev_data_t *data)) {
-    lv_indev_drv_init(indevDrv);
-    indevDrv->type = LV_INDEV_TYPE_POINTER;
-    indevDrv->read_cb = lv_tc_indev_drv_read_cb;
-    indevDrv->user_data = readCb;
+void lv_tc_indev_init(lv_indev_t *indev, lv_indev_read_cb_t readCb) {
+    deviceReadCb = readCb;
+    lv_indev_set_read_cb(indev, lv_tc_indev_read_cb);
 }
 
 void _lv_tc_register_input_cb(lv_obj_t *screenObj, bool (*inputCb)(lv_obj_t *screenObj, lv_indev_data_t *data)) {
@@ -175,14 +174,14 @@ lv_point_t lv_tc_transform_point(lv_point_t point) {
  *   STATIC FUNCTIONS
  **********************/
 
-static void lv_tc_indev_drv_read_cb(lv_indev_drv_t *indevDrv, lv_indev_data_t *data) {
-    if(!indevDrv->user_data) return;
+static void lv_tc_indev_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
+    if(!deviceReadCb) return;
 
     //Call the actual indev read callback
-    ((void (*)(lv_indev_drv_t*, lv_indev_data_t*))indevDrv->user_data)(indevDrv, data);
+    deviceReadCb(indev, data);
 
     //Pass the results to an ongoing calibration if there is one
-    if(registeredTCScreen && registeredInputCb && registeredTCScreen == lv_scr_act()) {
+    if(registeredTCScreen && registeredInputCb && registeredTCScreen == lv_screen_active()) {
         if(!registeredInputCb(registeredTCScreen, data)) {
             //Override state and point if the input has been handled by the registered calibration screen
             data->state = LV_INDEV_STATE_RELEASED;

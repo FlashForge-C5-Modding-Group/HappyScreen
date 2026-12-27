@@ -1,4 +1,6 @@
 #include "theme.h"
+#include "draw.h"
+#include "tabs.h"
 #include "android_app.h"
 #include "background.h"
 
@@ -120,8 +122,8 @@ lv_color_t col(Colour c) {
   return cache[c];
 }
 
-lv_color_t theme_primary() { return lv_theme_get_color_primary(lv_scr_act()); }
-lv_color_t theme_secondary() { return lv_theme_get_color_secondary(lv_scr_act()); }
+lv_color_t theme_primary() { return lv_theme_get_color_primary(lv_screen_active()); }
+lv_color_t theme_secondary() { return lv_theme_get_color_secondary(lv_screen_active()); }
 bool is_light() { return lv_color_brightness(col(BG)) > 128; }
 lv_color_t heat_colour() { return lv_color_hex(HEAT_RGB); }
 
@@ -170,15 +172,15 @@ const lv_font_t *figure_font() {
   return scale_font(24);
 }
 
-bool tall() { return lv_disp_get_physical_ver_res(NULL) > lv_disp_get_physical_hor_res(NULL); }
+bool tall() { return lv_display_get_physical_vertical_resolution(NULL) > lv_display_get_physical_horizontal_resolution(NULL); }
 
 // The design is 480x272. Upright it is that on its side, so that a panel has the
 // same sizes whichever way it hangs; there is one scale then, as nothing is laid
 // out to the design's own width and height.
-int scale_w(int px) { return tall() ? scale_r(px) : px * lv_disp_get_physical_hor_res(NULL) / 480; }
-int scale_h(int px) { return tall() ? scale_r(px) : px * lv_disp_get_physical_ver_res(NULL) / 272; }
+int scale_w(int px) { return tall() ? scale_r(px) : px * lv_display_get_physical_horizontal_resolution(NULL) / 480; }
+int scale_h(int px) { return tall() ? scale_r(px) : px * lv_display_get_physical_vertical_resolution(NULL) / 272; }
 int scale_r(int px) {
-  const int across = lv_disp_get_physical_hor_res(NULL), down = lv_disp_get_physical_ver_res(NULL);
+  const int across = lv_display_get_physical_horizontal_resolution(NULL), down = lv_display_get_physical_vertical_resolution(NULL);
   return std::min(px * std::max(across, down) / 480, px * std::min(across, down) / 272);
 }
 
@@ -250,7 +252,7 @@ void load_language_font(const std::string &dir, const std::string &code) {
       if (access(file.c_str(), R_OK) != 0) {
         return;
       }
-      loaded = lv_font_load(("A:" + file).c_str());  // for as long as this runs
+      loaded = lv_binfont_create(("A:" + file).c_str());  // for as long as this runs
       loaded_size = size;
     }
     if (loaded == nullptr) {
@@ -295,13 +297,13 @@ namespace {
 struct FitText {
   const lv_font_t *base = nullptr;     // what the label asked for
   const lv_font_t *applied = nullptr;  // what fit_text gave it instead
-  lv_coord_t room = 0;                 // the width that was for
+  int32_t room = 0;                 // the width that was for
   bool busy = false;
 };
 
-lv_coord_t text_width(const char *text, const lv_font_t *font, lv_coord_t letter_space, bool recolour) {
+int32_t text_width(const char *text, const lv_font_t *font, int32_t letter_space, bool recolour) {
   lv_point_t size;
-  lv_txt_get_size(&size, text, font, letter_space, 0, LV_COORD_MAX,
+  lv_text_get_size(&size, text, font, letter_space, 0, LV_COORD_MAX,
                   recolour ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE);
   return size.x;
 }
@@ -315,20 +317,20 @@ void fit_text_event(lv_event_t *e) {
     delete fit;
     return;
   }
-  auto *label = lv_event_get_target(e);
+  auto *label = lv_event_get_target_obj(e);
   if (code == LV_EVENT_REFRESH && lv_event_get_param(e) != nullptr) {
     fit->base = static_cast<const lv_font_t *>(lv_event_get_param(e));
     fit->applied = lv_obj_get_style_text_font(label, LV_PART_MAIN);
   }
   if (fit->busy || (code != LV_EVENT_REFRESH && code != LV_EVENT_SIZE_CHANGED && code != LV_EVENT_STYLE_CHANGED) ||
-      lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN)) {
+      lv_obj_is_hidden(label)) {
     return;
   }
   auto *parent = lv_obj_get_parent(label);
   // its own width or a share of its row, rather than that of the text
   const bool own_width = lv_obj_get_style_width(label, LV_PART_MAIN) != LV_SIZE_CONTENT ||
                          lv_obj_get_style_flex_grow(label, LV_PART_MAIN) != 0;
-  lv_coord_t room = LV_COORD_MAX;
+  int32_t room = LV_COORD_MAX;
   if (own_width) {
     room = lv_obj_get_content_width(label);
   } else if (parent->w_layout || lv_obj_get_style_width(parent, LV_PART_MAIN) != LV_SIZE_CONTENT) {  // or its grid's
@@ -343,12 +345,12 @@ void fit_text_event(lv_event_t *e) {
     fit->base = now;
   }
   fit->room = room;
-  const bool was_cut = lv_label_get_long_mode(label) == LV_LABEL_LONG_DOT;
+  const bool was_cut = lv_label_get_long_mode(label) == LV_LABEL_LONG_MODE_DOTS;
   if (was_cut) {
-    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);  // puts the text behind the dots back
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);  // puts the text behind the dots back
   }
   const char *text = lv_label_get_text(label);
-  const lv_coord_t space = lv_obj_get_style_text_letter_space(label, LV_PART_MAIN);
+  const int32_t space = lv_obj_get_style_text_letter_space(label, LV_PART_MAIN);
   const bool recolour = lv_label_get_recolor(label);
   const lv_font_t *font = fit_font(text, fit->base, room, space, recolour);
   const bool cut = text_width(text, font, space, recolour) > room;
@@ -358,8 +360,8 @@ void fit_text_event(lv_event_t *e) {
   }
   if (own_width) {
     // the line keeps its height, the smaller text in the middle of it
-    const lv_coord_t height = lv_font_get_line_height(fit->base);
-    const lv_coord_t pad = (height - lv_font_get_line_height(font)) / 2;
+    const int32_t height = lv_font_get_line_height(fit->base);
+    const int32_t pad = (height - lv_font_get_line_height(font)) / 2;
     if (lv_obj_get_style_height(label, LV_PART_MAIN) != height) {
       lv_obj_set_height(label, height);
     }
@@ -368,15 +370,15 @@ void fit_text_event(lv_event_t *e) {
     }
   }
   if (own_width && cut) {
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-  } else if (!was_cut && lv_label_get_long_mode(label) != LV_LABEL_LONG_CLIP) {
-    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+  } else if (!was_cut && lv_label_get_long_mode(label) != LV_LABEL_LONG_MODE_CLIP) {
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
   }
   fit->busy = false;
 }
 }  // namespace
 
-const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t width, lv_coord_t letter_space,
+const lv_font_t *fit_font(const char *text, const lv_font_t *font, int32_t width, int32_t letter_space,
                           bool recolour) {
   while (text_width(text, font, letter_space, recolour) > width) {
     const lv_font_t *next = smaller_font(font);
@@ -388,10 +390,13 @@ const lv_font_t *fit_font(const char *text, const lv_font_t *font, lv_coord_t wi
   return font;
 }
 
-void draw_text(lv_draw_ctx_t *ctx, const lv_area_t &area, const std::string &text, const lv_font_t *font,
+void draw_text(lv_layer_t *ctx, const lv_area_t &area, const std::string &text, const lv_font_t *font,
                       lv_color_t colour, lv_text_align_t align) {
-  lv_area_t clip;
-  if (text.empty() || !_lv_area_intersect(&clip, ctx->clip_area, &area)) {
+  if (text.empty()) {
+    return;
+  }
+  const Draw::Clip clip(ctx, area);
+  if (!clip.visible()) {
     return;
   }
   lv_draw_label_dsc_t dsc;
@@ -402,13 +407,12 @@ void draw_text(lv_draw_ctx_t *ctx, const lv_area_t &area, const std::string &tex
   dsc.flag = LV_TEXT_FLAG_EXPAND;  // cut at the edge rather than wrapped
   lv_area_t line = area;
   line.y1 += (lv_font_get_line_height(font) - lv_font_get_line_height(dsc.font)) / 2;
-  const lv_area_t *before = ctx->clip_area;
-  ctx->clip_area = &clip;
-  lv_draw_label(ctx, &dsc, &line, text.c_str(), NULL);
-  ctx->clip_area = before;
+  dsc.text = text.c_str();
+  dsc.text_local = 1;  // it is drawn later, from a copy
+  lv_draw_label(ctx, &dsc, &line);
 }
 
-void draw_marker(lv_draw_ctx_t *ctx, lv_coord_t x, lv_coord_t y, int size, const std::string &text,
+void draw_marker(lv_layer_t *ctx, int32_t x, int32_t y, int size, const std::string &text,
                  const lv_font_t *font, lv_color_t colour, bool hollow) {
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
@@ -416,24 +420,24 @@ void draw_marker(lv_draw_ctx_t *ctx, lv_coord_t x, lv_coord_t y, int size, const
   dsc.bg_color = hollow ? col(SURFACE) : colour;
   dsc.border_color = colour;
   dsc.border_width = scale_r(1);
-  const lv_area_t disc = {x, y, (lv_coord_t)(x + size - 1), (lv_coord_t)(y + size - 1)};
+  const lv_area_t disc = {x, y, (int32_t)(x + size - 1), (int32_t)(y + size - 1)};
   lv_draw_rect(ctx, &dsc, &disc);
-  const lv_coord_t top = y + (size - lv_font_get_line_height(font)) / 2;
+  const int32_t top = y + (size - lv_font_get_line_height(font)) / 2;
   draw_text(ctx, {x, top, disc.x2, disc.y2}, text, font, hollow ? colour : text_on(colour), LV_TEXT_ALIGN_CENTER);
 }
 
 void fill_table_width(lv_obj_t *table) {
-  lv_table_set_col_cnt(table, 1);
+  lv_table_set_column_count(table, 1);
   const auto fill = [](lv_event_t *e) {
-    lv_table_set_col_width(lv_event_get_target(e), 0, lv_obj_get_content_width(lv_event_get_target(e)));
+    lv_table_set_column_width(lv_event_get_target_obj(e), 0, lv_obj_get_content_width(lv_event_get_target_obj(e)));
   };
   lv_obj_add_event_cb(table, fill, LV_EVENT_SIZE_CHANGED, nullptr);
-  lv_table_set_col_width(table, 0, lv_obj_get_content_width(table));
+  lv_table_set_column_width(table, 0, lv_obj_get_content_width(table));
 }
 
 void set_drawn_rows(lv_obj_t *table, uint16_t count) {
-  const uint16_t before = lv_table_get_row_cnt(table);
-  lv_table_set_row_cnt(table, count);
+  const uint16_t before = lv_table_get_row_count(table);
+  lv_table_set_row_count(table, count);
   for (uint16_t row = before; row < count; row++) {
     lv_table_set_cell_value(table, row, 0, "");
   }
@@ -446,37 +450,37 @@ static void forget_page(lv_obj_t *page) {
 }
 
 static void page_deleted(lv_event_t *e) {
-  forget_page(lv_event_get_target(e));
+  forget_page(lv_event_get_target_obj(e));
 }
 
 void open_page(lv_obj_t *page) {
   forget_page(page);
   if (!open_pages.empty()) {
-    lv_obj_add_flag(open_pages.back(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(open_pages.back(), true);
   }
   open_pages.push_back(page);
   lv_obj_remove_event_cb(page, &page_deleted);
   lv_obj_add_event_cb(page, &page_deleted, LV_EVENT_DELETE, nullptr);
-  lv_obj_clear_flag(page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(page);
+  lv_obj_set_hidden(page, false);
+  lv_obj_move_to_index(page, -1);
 }
 
 void close_page(lv_obj_t *page) {
   forget_page(page);
-  lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(page);
+  lv_obj_set_hidden(page, true);
+  lv_obj_move_to_index(page, 0);
   if (!open_pages.empty()) {
-    lv_obj_clear_flag(open_pages.back(), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(open_pages.back(), false);
   }
 }
 
 void fit_text(lv_obj_t *label) {
   lv_obj_add_event_cb(label, fit_text_event, LV_EVENT_ALL, new FitText);
-  lv_event_send(label, LV_EVENT_REFRESH, nullptr);
+  lv_obj_send_event(label, LV_EVENT_REFRESH, nullptr);
 }
 
 void set_fit_font(lv_obj_t *label, const lv_font_t *font) {
-  lv_event_send(label, LV_EVENT_REFRESH, const_cast<lv_font_t *>(font));
+  lv_obj_send_event(label, LV_EVENT_REFRESH, const_cast<lv_font_t *>(font));
 }
 
 int gap() {
@@ -494,8 +498,8 @@ int radius_lg() { return radius_md(); }  // panels, popout boxes
 
 // a popout sits one gap in from every screen edge and pads its content by a
 // gap and a half, so the whole thing follows gap()
-int popout_w() { return lv_disp_get_physical_hor_res(NULL) - 2 * gap(); }
-int popout_max_h() { return lv_disp_get_physical_ver_res(NULL) - 2 * gap(); }
+int popout_w() { return lv_display_get_physical_horizontal_resolution(NULL) - 2 * gap(); }
+int popout_max_h() { return lv_display_get_physical_vertical_resolution(NULL) - 2 * gap(); }
 int popout_pad() { return gap() + gap() / 2; }
 // box padding, the two borders, and 2px so integer rounding cannot wrap a row
 int popout_row_w() { return popout_w() - 2 * popout_pad() - 2 * border_w() - 2; }
@@ -643,25 +647,25 @@ Styles &styles() {
   lv_style_set_text_color(&s.dim_label, col(TEXT_DIM));
 
   lv_style_init(&s.icon);
-  lv_style_set_img_recolor_opa(&s.icon, LV_OPA_COVER);
-  lv_style_set_img_recolor(&s.icon, col(ICON));
+  lv_style_set_image_recolor_opa(&s.icon, LV_OPA_COVER);
+  lv_style_set_image_recolor(&s.icon, col(ICON));
 
   lv_style_init(&s.icon_danger);
-  lv_style_set_img_recolor_opa(&s.icon_danger, LV_OPA_COVER);
-  lv_style_set_img_recolor(&s.icon_danger, col(DANGER));
+  lv_style_set_image_recolor_opa(&s.icon_danger, LV_OPA_COVER);
+  lv_style_set_image_recolor(&s.icon_danger, col(DANGER));
 
   lv_style_init(&s.icon_cooldown);
-  lv_style_set_img_recolor_opa(&s.icon_cooldown, LV_OPA_COVER);
+  lv_style_set_image_recolor_opa(&s.icon_cooldown, LV_OPA_COVER);
   // A pale ice blue keeps cooldown distinct from the stronger pressed accent.
-  lv_style_set_img_recolor(&s.icon_cooldown, lv_color_hex(is_light() ? 0x1B6E99 : 0xB3E5FC));
+  lv_style_set_image_recolor(&s.icon_cooldown, lv_color_hex(is_light() ? 0x1B6E99 : 0xB3E5FC));
 
   lv_style_init(&s.icon_pressed);
-  lv_style_set_img_recolor_opa(&s.icon_pressed, LV_OPA_COVER);
-  lv_style_set_img_recolor(&s.icon_pressed, theme_primary());
+  lv_style_set_image_recolor_opa(&s.icon_pressed, LV_OPA_COVER);
+  lv_style_set_image_recolor(&s.icon_pressed, theme_primary());
 
   lv_style_init(&s.icon_disabled);
-  lv_style_set_img_recolor_opa(&s.icon_disabled, LV_OPA_COVER);
-  lv_style_set_img_recolor(&s.icon_disabled, col(DISABLED));
+  lv_style_set_image_recolor_opa(&s.icon_disabled, LV_OPA_COVER);
+  lv_style_set_image_recolor(&s.icon_disabled, col(DISABLED));
 
   // Text-only actions use the same accent feedback as selected keys. Setting
   // the pressed face explicitly also overrides LVGL's default darkening, so a
@@ -810,26 +814,28 @@ Styles &styles() {
 }
 
 int fit_img(lv_obj_t *img, int w, int h, int max_zoom) {
-  const lv_img_t *i = reinterpret_cast<const lv_img_t *>(img);  // w/h of the decoded source
+  const lv_image_t *i = reinterpret_cast<const lv_image_t *>(img);  // w/h of the decoded source
   // a zoomed image's REAL-size box is a few px wider than the scaled bitmap on
   // each axis (anti-alias margin), so fit the bitmap to that much less or the
   // box overshoots the space it was fitted to
   int zoom = max_zoom;
   if (i->w > 0 && w > 0) {
-    zoom = std::min(zoom, LV_IMG_ZOOM_NONE * (w - FIT_MARGIN) / i->w);
+    zoom = std::min(zoom, LV_SCALE_NONE * (w - FIT_MARGIN) / i->w);
   }
   if (i->h > 0 && h > 0) {
-    zoom = std::min(zoom, LV_IMG_ZOOM_NONE * (h - FIT_MARGIN) / i->h);
+    zoom = std::min(zoom, LV_SCALE_NONE * (h - FIT_MARGIN) / i->h);
   }
-  zoom = std::max(zoom, LV_IMG_ZOOM_NONE / 8);
-  // a no-op when nothing changes: lv_img_set_zoom and the box refresh each
+  zoom = std::max(zoom, LV_SCALE_NONE / 8);
+  // a no-op when nothing changes: lv_image_set_scale and the box refresh each
   // cost a layout pass, and size-changed handlers call this on every layout
-  if (zoom == lv_img_get_zoom(img) && lv_img_get_size_mode(img) == LV_IMG_SIZE_MODE_REAL) {
+  // The object is as large as the picture is drawn, not as the file is.
+  const int32_t width = i->w * zoom / LV_SCALE_NONE, height = i->h * zoom / LV_SCALE_NONE;
+  if (zoom == lv_image_get_scale(img) && lv_obj_get_style_width(img, LV_PART_MAIN) == width &&
+      lv_obj_get_style_height(img, LV_PART_MAIN) == height) {
     return zoom;
   }
-  lv_img_set_size_mode(img, LV_IMG_SIZE_MODE_REAL);
-  lv_img_set_zoom(img, zoom);
-  lv_obj_refresh_self_size(img);
+  lv_image_set_scale(img, zoom);
+  lv_obj_set_size(img, width, height);
   return zoom;
 }
 
@@ -839,7 +845,7 @@ int fit_action_icon(lv_obj_t *img, int w, int h) {
 }
 
 void fit_first_icon(lv_event_t *e) {
-  lv_obj_t *box = lv_event_get_target(e);
+  lv_obj_t *box = lv_event_get_target_obj(e);
   const int h = lv_obj_get_content_height(box);
   fit_img(lv_obj_get_child(box, 0), h, h);
 }
@@ -854,12 +860,12 @@ int slider_h() { return scale_r(16); }
 int knob_overhang(int track_h) { return track_h / 2 + knob_pad(); }
 
 std::string recolor(Colour c) { return recolor(col(c)); }
-std::string recolor(lv_color_t c) { return fmt::format("#{:06x} ", lv_color_to32(c) & 0xffffff); }
+std::string recolor(lv_color_t c) { return fmt::format("#{:06x} ", lv_color_to_u32(c) & 0xffffff); }
 
 lv_obj_t *create_row(lv_obj_t *parent) {
   lv_obj_t *row = lv_obj_create(parent);
   lv_obj_add_style(row, &styles().row, 0);
-  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(row, false);
   return row;
 }
 
@@ -867,7 +873,7 @@ lv_obj_t *create_row(lv_obj_t *parent) {
 // as a broken tap. Keep the scroll flag in step with the content instead: set
 // on overflow, cleared when everything fits.
 void style_icon(lv_obj_t *img) {
-  const void *src = lv_img_get_src(img);
+  const void *src = lv_image_get_src(img);
   const bool danger = src == Icons::EMERGENCY || src == Icons::FACTORY_RESET_IMG ||
                       src == Icons::SHUTDOWN_IMG || src == Icons::SWITCH_STOCK_IMG ||
                       src == Icons::UPDATE_IMG;
@@ -881,7 +887,7 @@ void style_icon(lv_obj_t *img) {
 void manage_scroll(lv_obj_t *scrollee) {
   lv_obj_set_scrollbar_mode(scrollee, LV_SCROLLBAR_MODE_OFF);
   lv_obj_set_scroll_dir(scrollee, LV_DIR_VER);
-  auto follow = [](lv_event_t *e) { refresh_scroll(lv_event_get_target(e)); };
+  auto follow = [](lv_event_t *e) { refresh_scroll(lv_event_get_target_obj(e)); };
   lv_obj_add_event_cb(scrollee, follow, LV_EVENT_SIZE_CHANGED, NULL);
   refresh_scroll(scrollee);
 }
@@ -890,19 +896,19 @@ void refresh_scroll(lv_obj_t *scrollee) {
   lv_obj_update_layout(scrollee);  // rows just added are not in their places yet
   const bool overflows = lv_obj_get_scroll_top(scrollee) > 0 || lv_obj_get_scroll_bottom(scrollee) > 0;
   if (overflows) {
-    lv_obj_add_flag(scrollee, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(scrollee, true);
   }
   else {
-    lv_obj_clear_flag(scrollee, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(scrollee, false);
   }
 }
 
 lv_obj_t *create_screen(lv_obj_t *parent) {
-  lv_obj_t *scr = lv_obj_create(parent != NULL ? parent : lv_scr_act());
+  lv_obj_t *scr = lv_obj_create(parent != NULL ? parent : lv_screen_active());
   lv_obj_add_style(scr, &styles().screen, 0);
   Background::add_page(scr);
   lv_obj_set_size(scr, LV_PCT(100), LV_PCT(100));
-  lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(scr, false);
   return scr;
 }
 
@@ -925,7 +931,7 @@ void style_tab_strip(lv_obj_t *tab_btns) {
 
 void style_embedded_tabview(lv_obj_t *tabview) {
   lv_obj_set_style_bg_opa(tabview, LV_OPA_TRANSP, 0);  // the page's own colour shows
-  style_tab_strip(lv_tabview_get_tab_btns(tabview));
+  style_tab_strip(Tabs::buttons(tabview));
 }
 
 void style_subpage(lv_obj_t *page, lv_obj_t *body) {
@@ -939,9 +945,9 @@ void style_subpage(lv_obj_t *page, lv_obj_t *body) {
 
 void clear_of_navigation(lv_obj_t *page, int navigation) {
   if (tall()) {
-    lv_obj_set_height(page, lv_disp_get_ver_res(NULL) - navigation);
+    lv_obj_set_height(page, lv_display_get_vertical_resolution(NULL) - navigation);
   } else {
-    lv_obj_set_width(page, lv_disp_get_hor_res(NULL) - navigation);
+    lv_obj_set_width(page, lv_display_get_horizontal_resolution(NULL) - navigation);
   }
   lv_obj_align(page, LV_ALIGN_TOP_RIGHT, 0, 0);
 }
@@ -964,8 +970,8 @@ void style_progress(lv_obj_t *bar) {
 void set_loading_spinner(lv_obj_t *parent, lv_obj_t *&spinner, bool loading) {
   if (loading) {
     if (spinner == nullptr) {
-      spinner = lv_spinner_create(parent, 1000, 60);
-      lv_obj_add_flag(spinner, LV_OBJ_FLAG_FLOATING);
+      spinner = lv_spinner_create(parent);
+      lv_obj_set_floating(spinner, true);
       lv_obj_set_size(spinner, scale_r(60), scale_r(60));
       lv_obj_set_style_arc_width(spinner, scale_r(6), LV_PART_MAIN);
       lv_obj_set_style_arc_width(spinner, scale_r(6), LV_PART_INDICATOR);
@@ -974,21 +980,21 @@ void set_loading_spinner(lv_obj_t *parent, lv_obj_t *&spinner, bool loading) {
   } else if (spinner != nullptr) {
     auto *loading_spinner = spinner;
     spinner = nullptr;
-    lv_obj_del(loading_spinner);
+    lv_obj_delete(loading_spinner);
   }
 }
 
 // The base button look comes from the theme callback. This adds its label,
 // click handling, and the shared blue pressed state for text actions.
 lv_obj_t *create_text_btn(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *user_data) {
-  lv_obj_t *btn = lv_btn_create(parent);
+  lv_obj_t *btn = lv_button_create(parent);
   lv_obj_t *lbl = lv_label_create(btn);
   lv_label_set_text(lbl, text);
   lv_obj_center(lbl);
   fit_text(lbl);
   lv_obj_add_event_cb(btn, [](lv_event_t *e) {
-    if (lv_obj_get_child_cnt(lv_event_get_target(e)) > 0) {
-      lv_event_send(lv_obj_get_child(lv_event_get_target(e), 0), LV_EVENT_REFRESH, nullptr);
+    if (lv_obj_get_child_count(lv_event_get_target_obj(e)) > 0) {
+      lv_obj_send_event(lv_obj_get_child(lv_event_get_target_obj(e), 0), LV_EVENT_REFRESH, nullptr);
     }
   }, LV_EVENT_SIZE_CHANGED, nullptr);
   if (cb != NULL) {
@@ -1001,15 +1007,15 @@ lv_obj_t *create_text_btn(lv_obj_t *parent, const char *text, lv_event_cb_t cb, 
 }
 
 void set_btn_label(lv_obj_t *btn, const char *text) {
-  if (btn != NULL && lv_obj_get_child_cnt(btn) > 0) {
+  if (btn != NULL && lv_obj_get_child_count(btn) > 0) {
     lv_label_set_text(lv_obj_get_child(btn, 0), text);
   }
 }
 
 void set_action_btn(lv_obj_t *btn, bool enabled, lv_color_t enabled_colour) {
-  lv_obj_t *label = lv_obj_get_child_cnt(btn) > 0 ? lv_obj_get_child(btn, 0) : NULL;
+  lv_obj_t *label = lv_obj_get_child_count(btn) > 0 ? lv_obj_get_child(btn, 0) : NULL;
   if (enabled) {
-    lv_obj_clear_state(btn, LV_STATE_DISABLED);
+    lv_obj_remove_state(btn, LV_STATE_DISABLED);
     paint(btn, enabled_colour);
     if (label) {
       lv_obj_set_style_text_color(label, col(TEXT), 0);

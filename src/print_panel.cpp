@@ -1,4 +1,5 @@
 #include "print_panel.h"
+#include "tabs.h"
 #include "preview.h"
 #include "print_result.h"
 #include "config.h"
@@ -145,7 +146,7 @@ PrintPanel::PrintPanel(KWebSocketClient &websocket, std::mutex &lock, PrintStatu
   , refresh_pending(false)
   , visible(false)
 {
-  lv_obj_add_flag(files_cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(files_cont, true);
   lv_obj_add_event_cb(files_cont, [](lv_event_t *e) {
     auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
     panel->visible = false;
@@ -174,9 +175,10 @@ PrintPanel::PrintPanel(KWebSocketClient &websocket, std::mutex &lock, PrintStatu
   }, LV_EVENT_SCROLL, this);
   lv_obj_add_event_cb(file_grid, [](lv_event_t *e) {
     auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
-    // a drag ends on release, so ending while pressed is a glide being caught
-    lv_indev_t *indev = lv_indev_get_act();
-    panel->glide_caught = indev != NULL && indev->proc.state == LV_INDEV_STATE_PRESSED;
+    // A drag ends on release, so ending while pressed is a glide being caught.
+    // Only a finger's scroll names its device: a tab moving the list does not.
+    auto *indev = static_cast<lv_indev_t *>(lv_event_get_param(e));
+    panel->glide_caught = indev != NULL && lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED;
     panel->load_visible_metadata();
   }, LV_EVENT_SCROLL_END, this);
   lv_obj_add_event_cb(file_grid, [](lv_event_t *e) {
@@ -187,12 +189,12 @@ PrintPanel::PrintPanel(KWebSocketClient &websocket, std::mutex &lock, PrintStatu
   lv_obj_remove_style_all(file_view);
   lv_obj_add_style(file_view, &styles().popout, 0);
   lv_obj_set_size(file_view, LV_PCT(100), LV_PCT(100));
-  lv_obj_add_flag(file_view, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(file_view, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(file_view, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_clickable(file_view, true);
+  lv_obj_set_scrollable(file_view, false);
+  lv_obj_set_hidden(file_view, true);
   lv_obj_add_style(file_dialog, &styles().popout_box, 0);
   lv_obj_set_style_text_font(file_dialog, scale_font(16), 0);
-  lv_obj_clear_flag(file_dialog, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(file_dialog, false);
   // the whole screen: this is where a print is decided on
   lv_obj_set_style_radius(file_dialog, 0, 0);
   lv_obj_set_style_bg_color(file_dialog, col(BG), 0);
@@ -221,11 +223,11 @@ PrintPanel::~PrintPanel() {
   ws.unregister_notify_update(this);
   clear_files();
   if (file_view != NULL) {
-    lv_obj_del(file_view);
+    lv_obj_delete(file_view);
     file_view = NULL;
   }
   if (files_cont != NULL) {
-    lv_obj_del(files_cont);
+    lv_obj_delete(files_cont);
     files_cont = NULL;
   }
 }
@@ -383,43 +385,43 @@ void PrintPanel::update_source_tabs(bool available) {
     active_usb = false;
     source_scroll_y[1] = 0;
   }
-  // LVGL 8 can add tabs but cannot remove them. Keep the gallery alive while
-  // replacing the tabview when the USB directory appears or disappears.
+  // Tabs can be added but not removed. Keep the gallery alive while replacing
+  // them when the USB directory appears or disappears.
   lv_obj_set_parent(browser_view, files_cont);
   if (source_tabs != NULL) {
-    lv_obj_del(source_tabs);
+    lv_obj_delete(source_tabs);
   }
-  source_tabs = lv_tabview_create(files_cont, LV_DIR_TOP, scale_r(36));
+  source_tabs = Tabs::create(files_cont, LV_DIR_TOP, scale_r(36));
   lv_obj_set_size(source_tabs, LV_PCT(100), LV_PCT(100));
   style_embedded_tabview(source_tabs);
   if (!usb_available) {
-    lv_obj_add_flag(lv_tabview_get_tab_btns(source_tabs), LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(Tabs::buttons(source_tabs), true);
   }
-  lv_obj_clear_flag(lv_tabview_get_content(source_tabs), LV_OBJ_FLAG_SCROLLABLE);
-  printer_tab = lv_tabview_add_tab(source_tabs, "Printer");
-  usb_tab = usb_available ? lv_tabview_add_tab(source_tabs, "USB") : NULL;
+  lv_obj_set_scrollable(Tabs::pages(source_tabs), false);
+  printer_tab = Tabs::add(source_tabs, "Printer");
+  usb_tab = usb_available ? Tabs::add(source_tabs, "USB") : NULL;
   for (auto *page : {printer_tab, usb_tab}) {
     if (page != NULL) {
       lv_obj_set_style_pad_all(page, gap(), 0);
-      lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+      lv_obj_set_scrollable(page, false);
     }
   }
   lv_obj_set_parent(browser_view, active_usb ? usb_tab : printer_tab);
-  lv_tabview_set_act(source_tabs, active_usb ? 1 : 0, LV_ANIM_OFF);
+  Tabs::select(source_tabs, active_usb ? 1 : 0);
   lv_obj_add_event_cb(source_tabs, [](lv_event_t *e) {
     auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
-    auto *target = lv_event_get_target(e);
-    if (target == panel->source_tabs || target == lv_tabview_get_tab_btns(panel->source_tabs)) {
+    auto *target = lv_event_get_target_obj(e);
+    if (target == panel->source_tabs || target == Tabs::buttons(panel->source_tabs)) {
       panel->select_source();
     }
   }, LV_EVENT_VALUE_CHANGED, this);
   if (spinner != nullptr) {
-    lv_obj_move_foreground(spinner);
+    lv_obj_move_to_index(spinner, -1);
   }
 }
 
 void PrintPanel::select_source() {
-  const bool next_usb = usb_available && lv_tabview_get_tab_act(source_tabs) == 1;
+  const bool next_usb = usb_available && Tabs::selected(source_tabs) == 1;
   if (next_usb == active_usb) {
     return;
   }
@@ -437,7 +439,7 @@ void PrintPanel::foreground() {
   }
   visible = true;
   update_actions();
-  lv_obj_clear_flag(files_cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(files_cont, false);
   subscribe();
 }
 
@@ -455,7 +457,7 @@ void PrintPanel::background() {
   clear_files();
   update_tools(false);
   set_loading_spinner(files_cont, spinner, false);
-  lv_obj_add_flag(files_cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(files_cont, true);
 }
 
 void PrintPanel::invalidate_thumbnail(const PrintFile &file) {
@@ -489,7 +491,7 @@ void PrintPanel::clear_files() {
   if (files_cont != NULL && active_usb) {
     active_usb = false;
     lv_obj_set_parent(browser_view, printer_tab);
-    lv_tabview_set_act(source_tabs, 0, LV_ANIM_OFF);
+    Tabs::select(source_tabs, 0);
   }
   updating_tiles = false;
 }
@@ -504,10 +506,10 @@ PrintPanel::PrintFile *PrintPanel::find_file(const std::string &path) {
 void PrintPanel::update_tools(bool needed) {
   if (!needed) {
     if (tools != NULL) {
-      lv_obj_add_flag(tools, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_del_async(tools);  // its own button may have ended the search
+      lv_obj_set_hidden(tools, true);
+      lv_obj_delete_async(tools);  // its own button may have ended the search
       tools = NULL;
-      lv_obj_set_width(lv_tabview_get_tab_btns(source_tabs), LV_PCT(100));
+      lv_obj_set_width(Tabs::buttons(source_tabs), LV_PCT(100));
       lv_obj_set_style_pad_top(source_tabs, 0, 0);
     }
     return;
@@ -549,14 +551,14 @@ void PrintPanel::update_tools(bool needed) {
   const int height = scale_r(36);
   lv_obj_set_size(tools, usb_available ? LV_PCT(50) : LV_PCT(100), height);
   lv_obj_align(tools, LV_ALIGN_TOP_RIGHT, 0, 0);
-  lv_obj_move_foreground(tools);
-  lv_obj_set_width(lv_tabview_get_tab_btns(source_tabs), LV_PCT(50));
+  lv_obj_move_to_index(tools, -1);
+  lv_obj_set_width(Tabs::buttons(source_tabs), LV_PCT(50));
   lv_obj_set_style_pad_top(source_tabs, usb_available ? 0 : height, 0);
   auto *count = lv_obj_get_child(tools, 0);
   if (usb_available) {
-    lv_obj_add_flag(count, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(count, true);
   } else {
-    lv_obj_clear_flag(count, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(count, false);
     lv_label_set_text(count, fmt::format(I18n::tr("Files: {}"), file_order.size()).c_str());
   }
   set_btn_label(lv_obj_get_child(tools, 1), by_name ? "A to Z" : "Newest first");
@@ -575,12 +577,12 @@ size_t PrintPanel::count_matches(const std::string &text) const {
 
 void PrintPanel::open_search() {
   auto *box = create_popout(&search, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       static_cast<PrintPanel *>(lv_event_get_user_data(e))->close_search();
     }
   }, this);
   lv_obj_set_height(box, std::min(popout_max_h(), scale_r(266)));
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(box, false);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
   auto *heading = lv_label_create(box);
   lv_label_set_text(heading, "Search files");
@@ -597,13 +599,13 @@ void PrintPanel::open_search() {
   // the heading counts what is found so far
   lv_obj_add_event_cb(search_text, [](lv_event_t *e) {
     auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
-    auto *text = lv_event_get_target(e);
+    auto *text = lv_event_get_target_obj(e);
     lv_label_set_text(lv_obj_get_child(lv_obj_get_parent(text), 0),
         fmt::format(I18n::tr("Files: {}"), panel->count_matches(lv_textarea_get_text(text))).c_str());
   }, LV_EVENT_VALUE_CHANGED, this);
   lv_obj_add_event_cb(search_text, [](lv_event_t *e) {
     auto *panel = static_cast<PrintPanel *>(lv_event_get_user_data(e));
-    const std::string text = lv_textarea_get_text(lv_event_get_target(e));
+    const std::string text = lv_textarea_get_text(lv_event_get_target_obj(e));
     panel->close_search();
     panel->set_filter(text);
   }, LV_EVENT_READY, this);
@@ -615,7 +617,7 @@ void PrintPanel::open_search() {
 
 void PrintPanel::close_search() {
   if (search != NULL) {
-    lv_obj_del_async(search);  // its keyboard may be closing it
+    lv_obj_delete_async(search);  // its keyboard may be closing it
     search = NULL;
   }
 }
@@ -640,7 +642,7 @@ void PrintPanel::show_files(int scroll_y) {
   }
   tiles.clear();
   if (scroll_extent != NULL) {
-    lv_obj_del(scroll_extent);
+    lv_obj_delete(scroll_extent);
     scroll_extent = NULL;
   }
   if (previous_tiles.empty()) {
@@ -698,7 +700,7 @@ void PrintPanel::show_files(int scroll_y) {
     assign_tile(tiles.back(), *entry);
   }
   for (const auto &tile : previous_tiles) {
-    lv_obj_del(tile.second.container);
+    lv_obj_delete(tile.second.container);
   }
   for (size_t i = 0; i < tiles.size(); ++i) {
     lv_obj_move_to_index(tiles[i].container, i);
@@ -712,7 +714,8 @@ void PrintPanel::show_files(int scroll_y) {
     // widgets for every file. It does not receive touches.
     scroll_extent = lv_obj_create(file_grid);
     lv_obj_remove_style_all(scroll_extent);
-    lv_obj_clear_flag(scroll_extent, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(scroll_extent, false);
+    lv_obj_set_scrollable(scroll_extent, false);
     lv_obj_set_size(scroll_extent, 1, 1);
     const size_t rows = (entries.size() + tile_columns - 1) / tile_columns;
     lv_obj_set_pos(scroll_extent, 0, rows * (tile_height + gap()) - gap() - 1);
@@ -738,7 +741,7 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_obj_set_style_pad_row(tile, 0, 0);
   lv_obj_set_style_clip_corner(tile, true, 0);
   lv_obj_set_size(tile, width, height);
-  lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(tile, false);
   lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_add_event_cb(tile, _handle_callback, LV_EVENT_PRESSED, this);
@@ -747,9 +750,9 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_obj_set_size(preview_box, LV_PCT(100), 0);
   lv_obj_set_flex_grow(preview_box, 1);
   lv_obj_set_style_radius(preview_box, 0, 0);
-  lv_obj_clear_flag(preview_box, LV_OBJ_FLAG_CLICKABLE);
-  auto *preview = lv_img_create(preview_box);
-  lv_img_set_src(preview, LV_SYMBOL_FILE);
+  lv_obj_set_clickable(preview_box, false);
+  auto *preview = lv_image_create(preview_box);
+  lv_image_set_src(preview, LV_SYMBOL_FILE);
   lv_obj_set_style_text_font(preview, scale_font(28), 0);
   lv_obj_set_style_text_color(preview, col(TEXT_DIM), 0);
   lv_obj_center(preview);
@@ -770,7 +773,7 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   fit_text(name);
   auto *footer = create_row(tile);
   const auto *footer_font = scale_font(11);
-  lv_obj_clear_flag(footer, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(footer, false);
   lv_obj_set_size(footer, LV_PCT(100), lv_font_get_line_height(footer_font) + gap());
   lv_obj_set_style_pad_hor(footer, scale_r(4), 0);
   lv_obj_set_style_pad_bottom(footer, gap(), 0);
@@ -847,15 +850,15 @@ void PrintPanel::update_tile(FileTile &tile, const PrintFile &file) {
     (lv_label_set_text)(tile.mark, look.symbol);
     lv_obj_set_style_bg_color(tile.mark, col(look.colour), 0);
     lv_obj_set_style_text_color(tile.mark, text_on(col(look.colour)), 0);
-    lv_obj_clear_flag(tile.mark, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(tile.mark, false);
   } else {
-    lv_obj_add_flag(tile.mark, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(tile.mark, true);
   }
   if (!file.contains_metadata()) {
     lv_label_set_text(tile.material, tile.filename_material.empty() ? "Loading..." : tile.filename_material.c_str());
     lv_label_set_text(tile.time, "");
     lv_label_set_text(tile.weight, "");
-    lv_img_set_src(tile.preview, LV_SYMBOL_FILE);
+    lv_image_set_src(tile.preview, LV_SYMBOL_FILE);
     fit_img(tile.preview, scale_r(32), scale_r(32));
     lv_obj_center(tile.preview);
     return;
@@ -875,7 +878,7 @@ void PrintPanel::update_tile(FileTile &tile, const PrintFile &file) {
     Preview::show(tile.preview, file.thumbnail_path, lv_obj_get_content_width(box), lv_obj_get_content_height(box));
     lv_obj_center(tile.preview);
   } else {
-    lv_img_set_src(tile.preview, LV_SYMBOL_FILE);
+    lv_image_set_src(tile.preview, LV_SYMBOL_FILE);
     fit_img(tile.preview, scale_r(32), scale_r(32));
     lv_obj_center(tile.preview);
   }
@@ -885,9 +888,9 @@ void PrintPanel::stop_tile_spinner(FileTile &tile) {
   if (tile.loading_spinner != NULL) {
     auto *loading = tile.loading_spinner;
     tile.loading_spinner = NULL;
-    lv_obj_del(loading);
+    lv_obj_delete(loading);
   }
-  lv_obj_clear_flag(tile.preview, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(tile.preview, false);
 }
 
 void PrintPanel::update_tile_animations() {
@@ -899,12 +902,12 @@ void PrintPanel::update_tile_animations() {
     if (!tile.loading || !shown) {
       stop_tile_spinner(tile);
     } else if (tile.loading_spinner == NULL) {
-      tile.loading_spinner = lv_spinner_create(lv_obj_get_parent(tile.preview), 1000, 60);
+      tile.loading_spinner = lv_spinner_create(lv_obj_get_parent(tile.preview));
       lv_obj_set_size(tile.loading_spinner, scale_r(24), scale_r(24));
       lv_obj_set_style_arc_width(tile.loading_spinner, scale_r(3), LV_PART_MAIN);
       lv_obj_set_style_arc_width(tile.loading_spinner, scale_r(3), LV_PART_INDICATOR);
       lv_obj_center(tile.loading_spinner);
-      lv_obj_add_flag(tile.preview, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(tile.preview, true);
     }
   }
 }
@@ -916,7 +919,7 @@ void PrintPanel::show_browser() {
     delete_dialog = NULL;
   }
   pending_delete_path.clear();
-  lv_obj_add_flag(file_view, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(file_view, true);
   file_panel.clear_view("", "");
   lv_obj_update_layout(browser_view);
   refresh_scroll(file_grid);
@@ -935,7 +938,7 @@ void PrintPanel::handle_callback(lv_event_t *e) {
   if (code != LV_EVENT_CLICKED || stopping_scroll || !visible || refreshing_files || printer_busy()) {
     return;
   }
-  auto *target = lv_event_get_current_target(e);
+  auto *target = lv_event_get_current_target_obj(e);
   auto found = std::find_if(tiles.begin(), tiles.end(), [target](const FileTile &tile) {
     return tile.container == target;
   });
@@ -951,10 +954,10 @@ void PrintPanel::handle_callback(lv_event_t *e) {
 
 void PrintPanel::show_file_detail(PrintFile *file) {
   cur_file = file;
-  if (lv_obj_has_flag(file_view, LV_OBJ_FLAG_HIDDEN)) {
-    lv_obj_move_foreground(file_view);
+  if (lv_obj_is_hidden(file_view)) {
+    lv_obj_move_to_index(file_view, -1);
   }
-  lv_obj_clear_flag(file_view, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(file_view, false);
   file_panel.clear_view(file->full_path);
   detail_requested = false;
   if (file->contains_metadata()) {

@@ -22,7 +22,8 @@ class MacroEditor {
 
  private:
   void close();
-  void draw_row(lv_event_t *e);
+  void draw_rows(lv_event_t *e);
+  void draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row);
 
   lv_obj_t *page = nullptr;
   lv_obj_t *list = nullptr;

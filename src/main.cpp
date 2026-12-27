@@ -1,10 +1,10 @@
-#include "fast_draw.h"
 #include "lvgl/lvgl.h"
 #include "theme.h"
-#include "lv_drivers/display/fbdev.h"
-#include "lv_drivers/indev/evdev.h"
 #ifdef GUPPY_SDL
-#include "lv_drivers/sdl/sdl.h"
+#include <SDL2/SDL.h>
+#include <cstdio>
+#else
+#include "linux_panel.h"
 #endif
 #ifdef GUPPY_CALIBRATE
 #include "lv_tc.h"
@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <time.h>
+#include <sys/resource.h>
 #include <sys/time.h>
 #include <cstdlib>
 #include <experimental/filesystem>
@@ -34,28 +35,38 @@ static void hal_init(lv_color_t p, lv_color_t s);
 
 using namespace hv;
 
-// an eighth of an 800x480 screen: more only takes memory
-#define DISP_BUF_SIZE (48 * 1024)
-
 #ifdef GUPPY_SDL
 static int sdl_window_event_watch(void *userdata, SDL_Event *event) {
     (void) userdata;
 
-    if (event->type == SDL_QUIT) {
+    // before LVGL sees it: its own way out leaves the other threads running
+    if (event->type == SDL_QUIT ||
+        (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_CLOSE)) {
         LOG_INFO("SDL quit requested");
         std::_Exit(0);
     }
 
-    if (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_CLOSE) {
-        LOG_INFO("SDL window close requested");
-        sdl_quit_qry = true;
-    }
-
     return 0;
+}
+
+// The window's size: SDL_RES=480x272 in the environment, or 800x480
+static lv_display_t *create_window() {
+    int width = 800;
+    int height = 480;
+    const char *res = std::getenv("SDL_RES");
+    if (res != nullptr && (std::sscanf(res, "%dx%d", &width, &height) != 2 || width <= 0 || height <= 0)) {
+        width = 800;
+        height = 480;
+    }
+    return lv_sdl_window_create(width, height);
 }
 #endif
 
 int main(void) {
+#ifdef GUPPY_FBDEV
+    // Klipper, Moonraker and all else that a print needs go first
+    setpriority(PRIO_PROCESS, 0, std::max(getpriority(PRIO_PROCESS, 0), 5));
+#endif
     const char* config_file_env = std::getenv("CONFIG_FILE");
     fs::path config_path = config_file_env && config_file_env[0] != '\0'
         ? fs::path(config_file_env)
@@ -102,9 +113,11 @@ int main(void) {
 #ifdef __GLIBC__
     // one pool for the few threads there are: each of its own would keep memory
     mallopt(M_ARENA_MAX, 1);
-    // Previews and long replies stay out of it and go back when freed. Left to
-    // itself glibc takes the first of them as the size to keep.
-    mallopt(M_MMAP_THRESHOLD, 64 * 1024);
+    // Previews, what they are read with and long replies stay out of it and go
+    // back when freed: holes they leave in it stay the program's, even after
+    // malloc_trim() on the Creator 5. Left to itself glibc takes the first of
+    // them as the size to keep.
+    mallopt(M_MMAP_THRESHOLD, 16 * 1024);
     mallopt(M_TRIM_THRESHOLD, 64 * 1024);
 #endif
 
@@ -114,40 +127,18 @@ int main(void) {
 }
 
 static void hal_init(lv_color_t primary, lv_color_t secondary) {
-    lv_disp_t * disp = nullptr;
-
-    /*A small buffer for LittlevGL to draw the screen's content*/
-    static lv_color_t buf[DISP_BUF_SIZE];
-
-    /*Initialize a descriptor for the buffer*/
-    // Single buffered: fbdev_flush and sdl_display_flush both copy the pixels
-    // and call lv_disp_flush_ready before returning, so a second buffer never
-    // overlaps rendering with flushing and only costs another 512 KiB of RAM.
-    static lv_disp_draw_buf_t disp_buf;
-    lv_disp_draw_buf_init(&disp_buf, buf, NULL, DISP_BUF_SIZE);
-
-    /*Initialize and register a display driver*/
-    static lv_disp_drv_t disp_drv;
-    lv_disp_drv_init(&disp_drv);
-    disp_drv.draw_buf   = &disp_buf;
-
 #ifdef GUPPY_SDL
-    sdl_init();
+    lv_display_t *disp = create_window();
     SDL_AddEventWatch(sdl_window_event_watch, nullptr);
-    disp_drv.flush_cb = sdl_display_flush;
-    disp_drv.hor_res = SDL_HOR_RES;
-    disp_drv.ver_res = SDL_VER_RES;
+    lv_sdl_mouse_create();
 #else
-    disp_drv.flush_cb   = fbdev_flush;
-
-    uint32_t width;
-    uint32_t height;
-    uint32_t dpi;
-    fbdev_get_sizes(&width, &height, &dpi);
-    
-    disp_drv.hor_res    = width;
-    disp_drv.ver_res    = height;
-    disp_drv.dpi        = LV_DPI_DEF * width / 480;  // LVGL defaults scale with the screen
+    lv_display_t *disp = LinuxPanel::create_display();
+    if (disp == nullptr) {
+        LOG_ERROR("There is no framebuffer to draw on");
+        std::exit(1);
+    }
+    // LVGL defaults scale with the screen
+    lv_display_set_dpi(disp, LV_DPI_DEF * lv_display_get_horizontal_resolution(disp) / 480);
 
     const char *rotate_env = std::getenv("DISPLAY_ROTATE");
     std::uint32_t rotate_value;
@@ -166,39 +157,24 @@ static void hal_init(lv_color_t primary, lv_color_t secondary) {
     }
 
     if (rotate_value > 0 && rotate_value < 4) {
-      disp_drv.sw_rotate = 1;
-      disp_drv.rotated = rotate_value;
+        lv_display_set_rotation(disp, static_cast<lv_display_rotation_t>(rotate_value));
     }
-#endif
 
-    disp_drv.draw_ctx_init = fast_draw_ctx_init;
-    fast_draw_use_rotation(&disp_drv);
-    disp = lv_disp_drv_register(&disp_drv);
-
-#ifdef GUPPY_SDL
-    static lv_indev_drv_t indev_drv_1;
-    lv_indev_drv_init(&indev_drv_1);
-    indev_drv_1.read_cb = sdl_mouse_read;
-    indev_drv_1.type = LV_INDEV_TYPE_POINTER;
-    lv_indev_drv_register(&indev_drv_1);
-#else
-    const char *path = std::getenv("LVGL_EVDEV_DEV");
-    if (path != nullptr && path[0] != '\0') {
-        LOG_INFO("Input Device is: {}", path);
-        evdev_set_file(const_cast<char *>(path));
+    const char *device = std::getenv("LVGL_EVDEV_DEV");
+    if (device != nullptr && device[0] != '\0') {
+        LOG_INFO("Input Device is: {}", device);
     } else { // k1 will continue to use this
-        evdev_init();
+        device = LinuxPanel::TOUCH_DEVICE;
     }
-    static lv_indev_drv_t indev_drv_1;
-    lv_indev_drv_init(&indev_drv_1);
-    indev_drv_1.read_cb = evdev_read; // no calibration
-    indev_drv_1.type = LV_INDEV_TYPE_POINTER;
-
+    lv_indev_t *touch = LinuxPanel::create_touch(device);
 #ifdef GUPPY_CALIBRATE
-    lv_tc_indev_drv_init(&indev_drv_1, evdev_read);
+    lv_tc_indev_init(touch, &LinuxPanel::read_touch);
+#else
+    LV_UNUSED(touch);
 #endif
-    lv_indev_drv_register(&indev_drv_1);
 #endif
+    // the drivers bring clocks of their own
+    lv_tick_set_cb(&custom_tick_get);
 
     // 12 on a 480x272 panel, 20 on 800x480 -- the same sizes the build used to
     // pick with an #ifdef, now read off the display that is actually attached.
@@ -206,5 +182,5 @@ static void hal_init(lv_color_t primary, lv_color_t secondary) {
     // its own (scrollbars, cursors, chart defaults) suits a light theme too.
     const bool dark = lv_color_brightness(Theme::col(Theme::BG)) < 128;
     lv_theme_t * th = lv_theme_default_init(disp, primary, secondary, dark, Theme::scale_font(12));
-    lv_disp_set_theme(disp, th);
+    lv_display_set_theme(disp, th);
 }

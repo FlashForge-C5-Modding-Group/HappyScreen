@@ -7,6 +7,7 @@
 #include "print_result.h"
 #include "simple_dialog.h"
 #include "theme.h"
+#include "draw.h"
 #include "utils.h"
 
 #include <algorithm>
@@ -112,7 +113,7 @@ void HistoryPage::open() {
   for (int i = 0; i < 3; i++) {
     filters[i] = create_text_btn(tabs, NAMES[i], [](lv_event_t *e) {
       auto *self = static_cast<HistoryPage *>(lv_event_get_user_data(e));
-      self->show(static_cast<Filter>(lv_obj_get_index(lv_event_get_current_target(e))));
+      self->show(static_cast<Filter>(lv_obj_get_index(lv_event_get_current_target_obj(e))));
     }, this);
     lv_obj_set_size(filters[i], 0, LV_PCT(100));
     lv_obj_set_flex_grow(filters[i], 1);
@@ -126,14 +127,14 @@ void HistoryPage::open() {
   lv_obj_set_style_pad_ver(list, (scale_r(42) - lv_font_get_line_height(font)) / 2, LV_PART_ITEMS);
   manage_scroll(list);
   lv_obj_add_event_cb(list, [](lv_event_t *e) {
-    uint16_t row = LV_TABLE_CELL_NONE;
-    uint16_t column = LV_TABLE_CELL_NONE;
-    lv_table_get_selected_cell(lv_event_get_target(e), &row, &column);
+    uint32_t row = LV_TABLE_CELL_NONE;
+    uint32_t column = LV_TABLE_CELL_NONE;
+    lv_table_get_selected_cell(lv_event_get_target_obj(e), &row, &column);
     static_cast<HistoryPage *>(lv_event_get_user_data(e))->select(row);
   }, LV_EVENT_VALUE_CHANGED, this);
   lv_obj_add_event_cb(list, [](lv_event_t *e) {
-    static_cast<HistoryPage *>(lv_event_get_user_data(e))->draw_row(e);
-  }, LV_EVENT_DRAW_PART_END, this);
+    static_cast<HistoryPage *>(lv_event_get_user_data(e))->draw_rows(e);
+  }, LV_EVENT_DRAW_MAIN_END, this);
   lv_obj_add_event_cb(list, [](lv_event_t *e) {
     auto *self = static_cast<HistoryPage *>(lv_event_get_user_data(e));
     if (lv_obj_get_scroll_bottom(self->list) < lv_obj_get_height(self->list)) {
@@ -141,7 +142,7 @@ void HistoryPage::open() {
     }
   }, LV_EVENT_SCROLL_END, this);
   note = lv_label_create(body);
-  lv_obj_add_flag(note, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_set_ignore_layout(note, true);
   lv_obj_center(note);
   more = true;
   filter = ALL;
@@ -154,7 +155,7 @@ void HistoryPage::close() {
     return;
   }
   header.reset();
-  lv_obj_del(page);
+  lv_obj_delete(page);
   page = nullptr;
   list = nullptr;
   note = nullptr;
@@ -217,36 +218,38 @@ void HistoryPage::refresh() {
     lv_obj_set_style_text_color(lv_obj_get_child(filters[i], 0), col(i == filter ? ON_PRIMARY : TEXT), 0);
   }
   if (rows.empty()) {
-    lv_obj_add_flag(list, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(note, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(list, true);
+    lv_obj_set_hidden(note, false);
     lv_label_set_text(note, failed ? "Could not load the print history" : more ? "Loading..." : "No prints here yet");
   } else {
-    lv_obj_clear_flag(list, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(note, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(list, false);
+    lv_obj_set_hidden(note, true);
     set_drawn_rows(list, rows.size());
   }
   refresh_scroll(list);
   lv_obj_invalidate(list);
   // a filter can leave less than a page of them
-  if (more && !failed && rows.size() * scale_r(42) < static_cast<size_t>(lv_disp_get_ver_res(NULL))) {
+  if (more && !failed && rows.size() * scale_r(42) < static_cast<size_t>(lv_display_get_vertical_resolution(NULL))) {
     load();
   }
 }
 
-void HistoryPage::draw_row(lv_event_t *e) {
-  const lv_obj_draw_part_dsc_t *part = lv_event_get_draw_part_dsc(e);
-  if (part->part != LV_PART_ITEMS || part->id >= rows.size()) {
-    return;
-  }
-  const Job &job = jobs[rows[part->id]];
+void HistoryPage::draw_rows(lv_event_t *e) {
+  Draw::rows(e, [this](lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+    if (index < rows.size()) {
+      draw_row(ctx, index, row);
+    }
+  });
+}
+
+void HistoryPage::draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+  const Job &job = jobs[rows[index]];
   const auto look = print_result(job.status);
-  const lv_area_t &row = *part->draw_area;
-  lv_draw_ctx_t *ctx = part->draw_ctx;
-  const lv_coord_t middle = (row.y1 + row.y2) / 2;
-  const lv_coord_t size = scale_r(24);
-  const lv_coord_t start = row.x1 + 2 * gap();
-  const lv_area_t mark = {start, static_cast<lv_coord_t>(middle - size / 2), static_cast<lv_coord_t>(start + size - 1),
-                          static_cast<lv_coord_t>(middle + size / 2 - 1)};
+  const int32_t middle = (row.y1 + row.y2) / 2;
+  const int32_t size = scale_r(24);
+  const int32_t start = row.x1 + 2 * gap();
+  const lv_area_t mark = {start, static_cast<int32_t>(middle - size / 2), static_cast<int32_t>(start + size - 1),
+                          static_cast<int32_t>(middle + size / 2 - 1)};
   lv_draw_rect_dsc_t disc;
   lv_draw_rect_dsc_init(&disc);
   disc.radius = LV_RADIUS_CIRCLE;
@@ -259,11 +262,11 @@ void HistoryPage::draw_row(lv_event_t *e) {
 
   const lv_font_t *big = scale_font(14);
   const lv_font_t *small = scale_font(11);
-  const lv_coord_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small)) / 2;
-  const lv_coord_t left = mark.x2 + 2 * gap();
-  const lv_coord_t right = row.x2 - 2 * gap();
+  const int32_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small)) / 2;
+  const int32_t left = mark.x2 + 2 * gap();
+  const int32_t right = row.x2 - 2 * gap();
   draw_text(ctx, {left, top, right, row.y2}, print_name(job.file), big, col(job.exists ? TEXT : TEXT_DIM));
-  draw_text(ctx, {left, static_cast<lv_coord_t>(top + lv_font_get_line_height(big)), right, row.y2}, line(job), small,
+  draw_text(ctx, {left, static_cast<int32_t>(top + lv_font_get_line_height(big)), right, row.y2}, line(job), small,
             col(TEXT_DIM));
 }
 

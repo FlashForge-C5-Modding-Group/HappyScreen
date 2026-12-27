@@ -30,7 +30,7 @@ Letters from U+00C0 to U+00FF (Western European), Romanian's Ă, ă, Ș, ș, Ț 
 
 ## Adding text to the code
 
-Text passed to these LVGL calls is translated automatically by `src/i18n_hooks.h`: `lv_label_set_text`, `lv_label_set_text_fmt`, `lv_tabview_add_tab`, `lv_table_set_cell_value`, `lv_textarea_set_placeholder_text`, `lv_msgbox_create`, `lv_btnmatrix_set_map`.
+Text passed to these LVGL calls is translated automatically by `src/i18n_hooks.h`: `lv_label_set_text`, `lv_label_set_text_fmt`, `lv_table_set_cell_value`, `lv_textarea_set_placeholder_text`, `lv_buttonmatrix_set_map`.
 
 - Add the new English string as a key in `languages/it.json`. English needs no file: it is the text in the code.
 - Text built with `fmt::format` needs `I18n::tr` on the format string, as the finished text won't match a key.

@@ -54,7 +54,7 @@ class FineTunePanel : public NotifyConsumer {
   void handle_selector(lv_event_t *e);
 
   static void _handle_btn(lv_event_t *e) {
-    static_cast<FineTunePanel *>(lv_event_get_user_data(e))->handle_btn(lv_event_get_current_target(e));
+    static_cast<FineTunePanel *>(lv_event_get_user_data(e))->handle_btn(lv_event_get_current_target_obj(e));
   }
   static void _handle_selector(lv_event_t *e) {
     static_cast<FineTunePanel *>(lv_event_get_user_data(e))->handle_selector(e);

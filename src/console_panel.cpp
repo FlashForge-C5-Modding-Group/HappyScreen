@@ -92,7 +92,7 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   lv_obj_set_flex_grow(input, 1);
   lv_textarea_set_one_line(input, true);
   lv_textarea_set_placeholder_text(input, "Send gcode...");
-  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(kb, true);
   lv_obj_set_width(kb, LV_PCT(100));
   lv_obj_set_flex_grow(kb, 1);
   lv_keyboard_set_textarea(kb, input);
@@ -105,7 +105,7 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   // scaffolding must not be a focus target. The log still is, so tapping it
   // dismisses the keyboard.
   for (lv_obj_t *o : {console_cont, top_cont, lower_cont, bottom_cont}) {
-    lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_obj_set_click_focusable(o, false);
   }
 
   // square icon-only tiles the height of the entry line
@@ -126,7 +126,7 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
 
 ConsolePanel::~ConsolePanel() {
   ws.set_gcode_sent_callback({});
-  lv_obj_del(console_cont);
+  lv_obj_delete(console_cont);
 }
 
 lv_obj_t *ConsolePanel::get_container() {
@@ -137,7 +137,7 @@ void ConsolePanel::set_gcode_input_enabled(bool enabled) {
   gcode_input_enabled = enabled;
   update_history_btn();
   if (enabled) {
-    lv_obj_clear_state(input, LV_STATE_DISABLED);
+    lv_obj_remove_state(input, LV_STATE_DISABLED);
     return;
   }
 
@@ -147,9 +147,9 @@ void ConsolePanel::set_gcode_input_enabled(bool enabled) {
 }
 
 void ConsolePanel::close_keyboard() {
-  lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(kb, true);
   lv_obj_set_height(lower_cont, LV_SIZE_CONTENT);
-  lv_obj_clear_state(input, LV_STATE_FOCUSED);
+  lv_obj_remove_state(input, LV_STATE_FOCUSED);
   // the indev only sends FOCUSED when a different object is pressed; forget
   // this one so the next tap on it focuses again
   lv_indev_reset(NULL, input);
@@ -214,10 +214,8 @@ void ConsolePanel::add_line(const std::string &line) {
 }
 
 static std::string hex_colour(lv_color_t c) {
-  lv_color32_t c32;
-  c32.full = lv_color_to32(c);
   char buf[8];
-  snprintf(buf, sizeof(buf), "%02x%02x%02x", c32.ch.red, c32.ch.green, c32.ch.blue);
+  snprintf(buf, sizeof(buf), "%02x%02x%02x", c.red, c.green, c.blue);
   return buf;
 }
 
@@ -291,7 +289,7 @@ void ConsolePanel::append_gcode(const std::string &gcode) {
 void ConsolePanel::handle_input(lv_event_t *e) {
   const lv_event_code_t code = lv_event_get_code(e);
   if (!gcode_input_enabled) {
-    lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(kb, true);
     lv_obj_set_height(lower_cont, LV_SIZE_CONTENT);
     return;
   }
@@ -312,7 +310,7 @@ void ConsolePanel::handle_input(lv_event_t *e) {
 void ConsolePanel::open_keyboard() {
   // keys big enough for a finger: the lower box takes most of the tab
   lv_obj_set_height(lower_cont, LV_PCT(65));
-  lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(kb, false);
   follow();
 }
 
@@ -349,7 +347,7 @@ void ConsolePanel::open_history() {
   close_keyboard();
   close_history();
   auto *box = create_popout(&history_sheet, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       static_cast<ConsolePanel *>(lv_event_get_user_data(e))->close_history();
     }
   }, this);
@@ -361,7 +359,7 @@ void ConsolePanel::open_history() {
   auto *close = create_text_btn(box, LV_SYMBOL_CLOSE, [](lv_event_t *e) {
     static_cast<ConsolePanel *>(lv_event_get_user_data(e))->close_history();
   }, this);
-  lv_obj_add_flag(close, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_floating(close, true);
   lv_obj_set_size(close, scale_r(44), scale_r(34));
   lv_obj_align(close, LV_ALIGN_TOP_RIGHT, 0, 0);
   auto *list = create_row(box);
@@ -375,7 +373,7 @@ void ConsolePanel::open_history() {
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     auto *command = create_text_btn(row, "", [](lv_event_t *e) {
       auto *self = static_cast<ConsolePanel *>(lv_event_get_user_data(e));
-      const char *text = lv_label_get_text(lv_obj_get_child(lv_event_get_current_target(e), 0));
+      const char *text = lv_label_get_text(lv_obj_get_child(lv_event_get_current_target_obj(e), 0));
       lv_textarea_set_text(self->input, text);
       self->close_history();
       lv_obj_add_state(self->input, LV_STATE_FOCUSED);
@@ -386,14 +384,14 @@ void ConsolePanel::open_history() {
     lv_obj_set_style_pad_hor(command, 2 * gap(), 0);
     auto *text = lv_obj_get_child(command, 0);
     lv_obj_set_width(text, LV_PCT(100));
-    lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_DOTS);
     (lv_label_set_text)(text, gcode.c_str());
     if (!can_send) {
       continue;
     }
     auto *again = create_text_btn(row, "Send", [](lv_event_t *e) {
       auto *self = static_cast<ConsolePanel *>(lv_event_get_user_data(e));
-      const size_t index = lv_obj_get_index(lv_obj_get_parent(lv_event_get_current_target(e)));
+      const size_t index = lv_obj_get_index(lv_obj_get_parent(lv_event_get_current_target_obj(e)));
       self->close_history();
       self->send(self->sent[index]);
     }, this);
@@ -405,7 +403,7 @@ void ConsolePanel::open_history() {
 
 void ConsolePanel::close_history() {
   if (history_sheet != nullptr) {
-    lv_obj_del_async(history_sheet);
+    lv_obj_delete_async(history_sheet);
     history_sheet = nullptr;
   }
 }
@@ -414,7 +412,7 @@ void ConsolePanel::close_history() {
 void ConsolePanel::follow() {
   reading = false;
   if (newest_btn != nullptr) {
-    lv_obj_add_flag(newest_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(newest_btn, true);
   }
   lv_textarea_set_cursor_pos(output, LV_TEXTAREA_CURSOR_LAST);
   lv_obj_scroll_to_y(output, LV_COORD_MAX, LV_ANIM_OFF);
@@ -422,7 +420,7 @@ void ConsolePanel::follow() {
 
 void ConsolePanel::handle_scroll() {
   // only a finger decides: a new line scrolls the log as well
-  lv_indev_t *indev = lv_indev_get_act();
+  lv_indev_t *indev = lv_indev_active();
   if (indev == nullptr || lv_indev_get_scroll_obj(indev) != output) {
     return;
   }
@@ -435,15 +433,15 @@ void ConsolePanel::handle_scroll() {
     newest_btn = create_text_btn(top_cont, LV_SYMBOL_DOWN, [](lv_event_t *e) {
       static_cast<ConsolePanel *>(lv_event_get_user_data(e))->follow();
     }, this);
-    lv_obj_clear_flag(newest_btn, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_obj_set_click_focusable(newest_btn, false);
     lv_obj_set_size(newest_btn, touch_h(), touch_h());
     lv_obj_align(newest_btn, LV_ALIGN_BOTTOM_RIGHT, -gap(), -gap());
     set_action_btn(newest_btn, true, theme_primary());
   }
   if (reading) {
-    lv_obj_clear_flag(newest_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(newest_btn, false);
   } else {
-    lv_obj_add_flag(newest_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(newest_btn, true);
   }
 }
 

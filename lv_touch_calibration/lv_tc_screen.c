@@ -5,6 +5,7 @@
 #include "lv_tc_screen.h"
 
 #include "math.h"
+#include "string.h"
 
 #include "lv_tc.h"
 #include "lv_tc_config.h"
@@ -78,13 +79,13 @@ void lv_tc_screen_start_with_config(lv_obj_t* screenObj, lv_tc_start_delay_t sta
     lv_tc_screen_t *tCScreenObj = (lv_tc_screen_t*)screenObj;
 
     if(tCScreenObj->recalibrateTimer) {
-        lv_timer_del(tCScreenObj->recalibrateTimer);
+        lv_timer_delete(tCScreenObj->recalibrateTimer);
         tCScreenObj->recalibrateTimer = NULL;
     }
 
     lv_label_set_text_static(tCScreenObj->msgLabelObj, LV_TC_START_MSG);
-    lv_obj_add_flag(tCScreenObj->recalibrateBtnObj, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(tCScreenObj->acceptBtnObj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(tCScreenObj->recalibrateBtnObj, true);
+    lv_obj_set_hidden(tCScreenObj->acceptBtnObj, true);
     
     lv_obj_align(tCScreenObj->msgLabelObj, LV_ALIGN_CENTER, 0, -50);
 
@@ -130,16 +131,16 @@ static void lv_tc_screen_constructor(const lv_obj_class_t *class_p, lv_obj_t *ob
         lv_tc_screen_set_points(obj, points);
     #endif
 
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(obj, false);
 
 
-    LV_IMG_DECLARE(lv_tc_indicator_img);
+    LV_IMAGE_DECLARE(lv_tc_indicator_img);
 
-    tCScreenObj->indicatorObj = lv_img_create(obj);
-    lv_img_set_src(tCScreenObj->indicatorObj, &lv_tc_indicator_img);
-    lv_obj_set_style_img_recolor_opa(tCScreenObj->indicatorObj, LV_OPA_COVER, 0);
-    lv_obj_set_style_img_recolor(tCScreenObj->indicatorObj, lv_color_white(), 0);    
-    lv_obj_clear_flag(tCScreenObj->indicatorObj, LV_OBJ_FLAG_CLICKABLE);
+    tCScreenObj->indicatorObj = lv_image_create(obj);
+    lv_image_set_src(tCScreenObj->indicatorObj, &lv_tc_indicator_img);
+    lv_obj_set_style_image_recolor_opa(tCScreenObj->indicatorObj, LV_OPA_COVER, 0);
+    lv_obj_set_style_image_recolor(tCScreenObj->indicatorObj, lv_color_white(), 0);    
+    lv_obj_set_clickable(tCScreenObj->indicatorObj, false);
 
 
     tCScreenObj->msgLabelObj = lv_label_create(obj);
@@ -147,7 +148,7 @@ static void lv_tc_screen_constructor(const lv_obj_class_t *class_p, lv_obj_t *ob
     lv_obj_set_size(tCScreenObj->msgLabelObj, lv_pct(60), LV_SIZE_CONTENT);
 
 
-    tCScreenObj->recalibrateBtnObj = lv_btn_create(obj);
+    tCScreenObj->recalibrateBtnObj = lv_button_create(obj);
     lv_obj_set_size(tCScreenObj->recalibrateBtnObj, lv_pct(35), LV_SIZE_CONTENT);
     lv_obj_add_event_cb(tCScreenObj->recalibrateBtnObj, lv_tc_screen_recalibrate_btn_click_cb, LV_EVENT_CLICKED, obj);
     
@@ -158,7 +159,7 @@ static void lv_tc_screen_constructor(const lv_obj_class_t *class_p, lv_obj_t *ob
     lv_obj_center(recalibrateBtnLabelObj);
 
 
-    tCScreenObj->acceptBtnObj = lv_btn_create(obj);
+    tCScreenObj->acceptBtnObj = lv_button_create(obj);
     lv_obj_set_size(tCScreenObj->acceptBtnObj, lv_pct(35), LV_SIZE_CONTENT);
     lv_obj_add_event_cb(tCScreenObj->acceptBtnObj, lv_tc_screen_accept_btn_click_cb, LV_EVENT_CLICKED, obj);
 
@@ -166,21 +167,21 @@ static void lv_tc_screen_constructor(const lv_obj_class_t *class_p, lv_obj_t *ob
     lv_label_set_text_static(acceptBtnLabelObj, LV_TC_ACCEPT_TXT);
     lv_obj_center(acceptBtnLabelObj);
 
-    lv_obj_move_foreground(tCScreenObj->indicatorObj);
+    lv_obj_move_to_index(tCScreenObj->indicatorObj, -1);
 }
 
 static void lv_tc_screen_auto_set_points(lv_obj_t *screenObj) {
     /* Place the three crosshairs near the top-left, top-right, and bottom-centre
      * corners.  This symmetric triangle is 15% larger in area than the previous
      * asymmetric placement, which reduces the worst-case corner error by ~19%. */
-    lv_coord_t marginH = lv_disp_get_hor_res(NULL) * 0.15;
-    lv_coord_t marginV = lv_disp_get_ver_res(NULL) * 0.15;
-    lv_coord_t margin = (marginH < marginV) ? marginH : marginV;
+    int32_t marginH = lv_display_get_horizontal_resolution(NULL) * 0.15;
+    int32_t marginV = lv_display_get_vertical_resolution(NULL) * 0.15;
+    int32_t margin = (marginH < marginV) ? marginH : marginV;
 
     lv_point_t points[3] = {
         {margin,                                    margin},
-        {lv_disp_get_hor_res(NULL) - margin,        margin},
-        {(lv_coord_t)(lv_disp_get_hor_res(NULL) * 0.5), lv_disp_get_ver_res(NULL) - margin}
+        {lv_display_get_horizontal_resolution(NULL) - margin,        margin},
+        {(int32_t)(lv_display_get_horizontal_resolution(NULL) * 0.5), lv_display_get_vertical_resolution(NULL) - margin}
     };
     lv_tc_screen_set_points(screenObj, points);
 }
@@ -228,22 +229,9 @@ static void lv_tc_screen_process_input(lv_obj_t* screenObj, lv_point_t tchPoint)
          * LVGL's logical coordinate space by indev_pointer_proc(); mirror
          * that step here because the review indicator bypasses it. */
         lv_point_t point = lv_tc_transform_point(tchPoint);
-        lv_disp_t *disp = lv_disp_get_default();
+        lv_display_t *disp = lv_display_get_default();
         if(disp) {
-            lv_coord_t hor = disp->driver->hor_res;
-            lv_coord_t ver = disp->driver->ver_res;
-
-            if(disp->driver->rotated == LV_DISP_ROT_180 ||
-               disp->driver->rotated == LV_DISP_ROT_270) {
-                point.x = hor - point.x - 1;
-                point.y = ver - point.y - 1;
-            }
-            if(disp->driver->rotated == LV_DISP_ROT_90 ||
-               disp->driver->rotated == LV_DISP_ROT_270) {
-                lv_coord_t tmp = point.y;
-                point.y = point.x;
-                point.x = ver - tmp - 1;
-            }
+            lv_display_rotate_point(disp, &point);
         }
 
         lv_tc_screen_set_indicator_pos(screenObj, point, true);
@@ -269,28 +257,28 @@ static void lv_tc_screen_step(lv_obj_t* screenObj, uint8_t step, lv_point_t tchP
     }
     if(step == STEP_FINISH) {
         /* The scrPoints are in LVGL logical coordinates, but tchPoints come
-         * from evdev BEFORE LVGL's indev_pointer_proc applies its sw_rotate
-         * correction.  Express scrPoints in that same evdev space so the
+         * from evdev BEFORE LVGL's indev_pointer_proc applies the display's
+         * rotation.  Express scrPoints in that same evdev space so the
          * calibration corrects only ADC imperfections — LVGL keeps handling
          * the display orientation itself. */
         lv_point_t evdevScrPoints[3];
-        lv_disp_t *calib_disp = lv_disp_get_default();
-        if(calib_disp && calib_disp->driver->sw_rotate) {
-            lv_coord_t hor = calib_disp->driver->hor_res;
-            lv_coord_t ver = calib_disp->driver->ver_res;
+        lv_display_t *calib_disp = lv_display_get_default();
+        if(calib_disp) {
+            int32_t hor = lv_display_get_original_horizontal_resolution(calib_disp);
+            int32_t ver = lv_display_get_original_vertical_resolution(calib_disp);
             for(int ci = 0; ci < 3; ci++) {
-                lv_coord_t lx = tCScreenObj->scrPoints[ci].x;
-                lv_coord_t ly = tCScreenObj->scrPoints[ci].y;
-                switch(calib_disp->driver->rotated) {
-                    case LV_DISP_ROT_90:
+                int32_t lx = tCScreenObj->scrPoints[ci].x;
+                int32_t ly = tCScreenObj->scrPoints[ci].y;
+                switch(lv_display_get_rotation(calib_disp)) {
+                    case LV_DISPLAY_ROTATION_90:
                         evdevScrPoints[ci].x = ly;
                         evdevScrPoints[ci].y = ver - lx - 1;
                         break;
-                    case LV_DISP_ROT_180:
+                    case LV_DISPLAY_ROTATION_180:
                         evdevScrPoints[ci].x = hor - lx - 1;
                         evdevScrPoints[ci].y = ver - ly - 1;
                         break;
-                    case LV_DISP_ROT_270:
+                    case LV_DISPLAY_ROTATION_270:
                         evdevScrPoints[ci].x = hor - ly - 1;
                         evdevScrPoints[ci].y = lx;
                         break;
@@ -316,9 +304,9 @@ static void lv_tc_screen_set_indicator_pos(lv_obj_t* screenObj, lv_point_t point
     lv_obj_set_pos(tCScreenObj->indicatorObj, point.x - INDICATOR_SIZE / 2, point.y - INDICATOR_SIZE / 2);
     
     if(visible) {
-        lv_obj_clear_flag(tCScreenObj->indicatorObj, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(tCScreenObj->indicatorObj, false);
     } else {
-        lv_obj_add_flag(tCScreenObj->indicatorObj, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(tCScreenObj->indicatorObj, true);
     }
 }
 
@@ -328,19 +316,19 @@ static void lv_tc_screen_finish(lv_obj_t *screenObj) {
     /* Keep the post-calibration review step, but position controls directly.
      * The former align_to() followed by set_x() combination let LVGL's stored
      * alignment overwrite the requested horizontal positions on later layouts. */
-    lv_coord_t hor = lv_disp_get_hor_res(NULL);
-    lv_coord_t ver = lv_disp_get_ver_res(NULL);
-    lv_coord_t button_width = hor * 35 / 100;
-    lv_coord_t gap = (hor - (button_width * 2)) / 3;
-    lv_coord_t button_y = ver * 65 / 100;
+    int32_t hor = lv_display_get_horizontal_resolution(NULL);
+    int32_t ver = lv_display_get_vertical_resolution(NULL);
+    int32_t button_width = hor * 35 / 100;
+    int32_t gap = (hor - (button_width * 2)) / 3;
+    int32_t button_y = ver * 65 / 100;
 
     lv_label_set_text_static(tCScreenObj->msgLabelObj, LV_TC_READY_MSG);
     lv_obj_set_size(tCScreenObj->recalibrateBtnObj, button_width, LV_SIZE_CONTENT);
     lv_obj_set_size(tCScreenObj->acceptBtnObj, button_width, LV_SIZE_CONTENT);
     lv_obj_set_pos(tCScreenObj->recalibrateBtnObj, gap, button_y);
     lv_obj_set_pos(tCScreenObj->acceptBtnObj, gap * 2 + button_width, button_y);
-    lv_obj_clear_flag(tCScreenObj->recalibrateBtnObj, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_flag(tCScreenObj->acceptBtnObj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(tCScreenObj->recalibrateBtnObj, false);
+    lv_obj_set_hidden(tCScreenObj->acceptBtnObj, false);
 
     #if LV_TC_RECALIB_TIMEOUT_S
         lv_label_set_text_fmt(lv_obj_get_child(tCScreenObj->recalibrateBtnObj, 0),
@@ -359,12 +347,12 @@ static void lv_tc_screen_ready(lv_obj_t *screenObj) {
     lv_tc_save_coeff();
 
     if(tCScreenObj->recalibrateTimer) {
-        lv_timer_del(tCScreenObj->recalibrateTimer);
+        lv_timer_delete(tCScreenObj->recalibrateTimer);
         tCScreenObj->recalibrateTimer = NULL;
     }
 
     //Indicate that the calibration is complete and the screen can be closed
-    lv_event_send(screenObj, LV_EVENT_READY, lv_tc_get_coeff());
+    lv_obj_send_event(screenObj, LV_EVENT_READY, lv_tc_get_coeff());
 }
 
 

@@ -2,6 +2,7 @@
 #include "icons.h"
 #include "simple_dialog.h"
 #include "theme.h"
+#include "draw.h"
 
 #include <algorithm>
 
@@ -47,14 +48,14 @@ void MacroEditor::open(const char *title, std::vector<MacroButton> candidates, c
   set_drawn_rows(list, macros.size());
   manage_scroll(list);
   lv_obj_add_event_cb(list, [](lv_event_t *e) {
-    uint16_t row = LV_TABLE_CELL_NONE;
-    uint16_t column = LV_TABLE_CELL_NONE;
-    lv_table_get_selected_cell(lv_event_get_target(e), &row, &column);
+    uint32_t row = LV_TABLE_CELL_NONE;
+    uint32_t column = LV_TABLE_CELL_NONE;
+    lv_table_get_selected_cell(lv_event_get_target_obj(e), &row, &column);
     static_cast<MacroEditor *>(lv_event_get_user_data(e))->toggle(row);
   }, LV_EVENT_VALUE_CHANGED, this);
   lv_obj_add_event_cb(list, [](lv_event_t *e) {
-    static_cast<MacroEditor *>(lv_event_get_user_data(e))->draw_row(e);
-  }, LV_EVENT_DRAW_PART_END, this);
+    static_cast<MacroEditor *>(lv_event_get_user_data(e))->draw_rows(e);
+  }, LV_EVENT_DRAW_MAIN_END, this);
 }
 
 void MacroEditor::close() {
@@ -62,7 +63,7 @@ void MacroEditor::close() {
     return;
   }
   header.reset();
-  lv_obj_del(page);
+  lv_obj_delete(page);
   page = nullptr;
   list = nullptr;
   std::vector<MacroButton>().swap(macros);
@@ -93,21 +94,23 @@ void MacroEditor::toggle(size_t row) {
   lv_obj_invalidate(list);
 }
 
-void MacroEditor::draw_row(lv_event_t *e) {
-  const lv_obj_draw_part_dsc_t *part = lv_event_get_draw_part_dsc(e);
-  if (part->part != LV_PART_ITEMS || part->id >= macros.size()) {
-    return;
-  }
-  const MacroButton &macro = macros[part->id];
+void MacroEditor::draw_rows(lv_event_t *e) {
+  Draw::rows(e, [this](lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+    if (index < macros.size()) {
+      draw_row(ctx, index, row);
+    }
+  });
+}
+
+void MacroEditor::draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+  const MacroButton &macro = macros[index];
   const bool on = std::find(chosen.begin(), chosen.end(), macro.gcode) != chosen.end();
-  const lv_area_t &row = *part->draw_area;
-  lv_draw_ctx_t *ctx = part->draw_ctx;
-  const lv_coord_t middle = (row.y1 + row.y2) / 2;
+  const int32_t middle = (row.y1 + row.y2) / 2;
 
   // a tick in the accent for one that has a button, a plus for one that has not
-  const lv_coord_t size = scale_r(24);
-  const lv_area_t mark = {static_cast<lv_coord_t>(row.x2 - 2 * gap() - size), static_cast<lv_coord_t>(middle - size / 2),
-                          static_cast<lv_coord_t>(row.x2 - 2 * gap() - 1), static_cast<lv_coord_t>(middle + size / 2 - 1)};
+  const int32_t size = scale_r(24);
+  const lv_area_t mark = {static_cast<int32_t>(row.x2 - 2 * gap() - size), static_cast<int32_t>(middle - size / 2),
+                          static_cast<int32_t>(row.x2 - 2 * gap() - 1), static_cast<int32_t>(middle + size / 2 - 1)};
   lv_draw_rect_dsc_t disc;
   lv_draw_rect_dsc_init(&disc);
   disc.radius = LV_RADIUS_CIRCLE;
@@ -120,10 +123,10 @@ void MacroEditor::draw_row(lv_event_t *e) {
 
   const lv_font_t *big = scale_font(14);
   const lv_font_t *small = scale_font(11);
-  const lv_coord_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small)) / 2;
-  const lv_coord_t left = row.x1 + 2 * gap();
-  const lv_coord_t right = mark.x1 - 2 * gap();
+  const int32_t top = middle - (lv_font_get_line_height(big) + lv_font_get_line_height(small)) / 2;
+  const int32_t left = row.x1 + 2 * gap();
+  const int32_t right = mark.x1 - 2 * gap();
   draw_text(ctx, {left, top, right, row.y2}, macro.name, big, col(on ? TEXT : TEXT_DIM));
-  draw_text(ctx, {left, static_cast<lv_coord_t>(top + lv_font_get_line_height(big)), right, row.y2}, macro.gcode, small,
+  draw_text(ctx, {left, static_cast<int32_t>(top + lv_font_get_line_height(big)), right, row.y2}, macro.gcode, small,
             col(TEXT_DIM));
 }

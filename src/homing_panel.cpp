@@ -1,4 +1,5 @@
 #include "homing_panel.h"
+#include "draw.h"
 #include "state.h"
 #include "logger.h"
 #include "config.h"
@@ -35,13 +36,13 @@ HomingPanel::HomingPanel(KWebSocketClient &websocket_client, std::mutex &lock)
 		     {".1", ".5", "1", "5", "10", "25", "50", ""}, 2, &HomingPanel::_handle_selector_cb, this)
 {
   // six rows, for two tiles beside three
-  static lv_coord_t grid_main_row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
+  static int32_t grid_main_row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
                                            LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t grid_main_col_dsc[] = {LV_GRID_FR(3), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t grid_main_col_dsc[] = {LV_GRID_FR(3), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 
   // upright: the wheel, the four buttons two by two beside the coordinates, the distance
-  static lv_coord_t tall_rows[] = {LV_GRID_FR(5), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t tall_cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t tall_rows[] = {LV_GRID_FR(5), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  static int32_t tall_cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   const bool upright = tall();
   lv_obj_set_grid_dsc_array(homing_cont, upright ? tall_cols : grid_main_col_dsc, upright ? tall_rows : grid_main_row_dsc);
 
@@ -61,7 +62,7 @@ HomingPanel::HomingPanel(KWebSocketClient &websocket_client, std::mutex &lock)
   lv_obj_add_style(position_tile, &styles().tile, 0);
   lv_obj_add_style(position_tile, &styles().card_pressed, LV_STATE_PRESSED);
   lv_obj_add_style(position_tile, &styles().tile_disabled, LV_STATE_DISABLED);
-  lv_obj_clear_flag(position_tile, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(position_tile, false);
   lv_obj_add_event_cb(position_tile, [](lv_event_t *e) {
     auto *self = static_cast<HomingPanel *>(lv_event_get_user_data(e));
     Travel travel;
@@ -134,10 +135,10 @@ void HomingPanel::layout_wheel() {
 }
 
 void HomingPanel::draw_wheel(lv_event_t *event) {
-  auto *ctx = lv_event_get_draw_ctx(event);
+  auto *ctx = lv_event_get_layer(event);
   const int d = lv_obj_get_width(wheel);
-  const lv_point_t centre = {static_cast<lv_coord_t>(wheel->coords.x1 + d / 2),
-                             static_cast<lv_coord_t>(wheel->coords.y1 + d / 2)};
+  const lv_point_t centre = {static_cast<int32_t>(wheel->coords.x1 + d / 2),
+                             static_cast<int32_t>(wheel->coords.y1 + d / 2)};
   const auto fill = [](ButtonContainer &b) {
     auto *btn = b.get_container();
     return lv_obj_has_state(btn, LV_STATE_DISABLED) ? lv_color_mix(col(RAISED), col(BG), LV_OPA_40)
@@ -150,15 +151,15 @@ void HomingPanel::draw_wheel(lv_event_t *event) {
   ButtonContainer *keys[] = {&x_up_btn, &y_down_btn, &x_down_btn, &y_up_btn};
   for (int i = 0; i < 4; i++) {
     arc.color = fill(*keys[i]);
-    lv_draw_arc(ctx, &arc, &centre, d / 2, (i * 90 + 317) % 360, (i * 90 + 43) % 360);
+    Draw::arc(ctx, arc, centre, d / 2, (i * 90 + 317) % 360, (i * 90 + 43) % 360);
   }
   lv_draw_rect_dsc_t hub;
   lv_draw_rect_dsc_init(&hub);
   hub.radius = LV_RADIUS_CIRCLE;
   hub.bg_color = fill(home_xy_btn);
-  const lv_coord_t r = d * 17 / 100;
-  const lv_area_t area = {static_cast<lv_coord_t>(centre.x - r), static_cast<lv_coord_t>(centre.y - r),
-                          static_cast<lv_coord_t>(centre.x + r), static_cast<lv_coord_t>(centre.y + r)};
+  const int32_t r = d * 17 / 100;
+  const lv_area_t area = {static_cast<int32_t>(centre.x - r), static_cast<int32_t>(centre.y - r),
+                          static_cast<int32_t>(centre.x + r), static_cast<int32_t>(centre.y + r)};
   lv_draw_rect(ctx, &hub, &area);
 }
 
@@ -213,7 +214,7 @@ void HomingPanel::update_controls() {
       if (on) {
         lv_obj_add_state(obj, which);
       } else {
-        lv_obj_clear_state(obj, which);
+        lv_obj_remove_state(obj, which);
       }
     }
   };
@@ -293,8 +294,8 @@ void HomingPanel::foreground() {
 }
 
 void HomingPanel::handle_callback(lv_event_t *event) {
-  lv_obj_t *btn = lv_event_get_current_target(event);  
-  const char * distance = lv_btnmatrix_get_btn_text(distance_selector.get_selector(),
+  lv_obj_t *btn = lv_event_get_current_target_obj(event);  
+  const char * distance = lv_buttonmatrix_get_button_text(distance_selector.get_selector(),
 						    distance_selector.get_selected_idx());
   if (btn == home_all_btn.get_container() || btn == home_xy_btn.get_container()) {
     aimed_at = 0;  // it ends somewhere else
@@ -341,8 +342,8 @@ void HomingPanel::handle_callback(lv_event_t *event) {
 }
 
 void HomingPanel::handle_selector_cb(lv_event_t *event) {
-  lv_obj_t * obj = lv_event_get_target(event);
-  uint32_t idx = lv_btnmatrix_get_selected_btn(obj);
+  lv_obj_t * obj = lv_event_get_target_obj(event);
+  uint32_t idx = lv_buttonmatrix_get_selected_button(obj);
   distance_selector.set_selected_idx(idx);
   LOG_DEBUG("selector move distance index {}", idx);
 }

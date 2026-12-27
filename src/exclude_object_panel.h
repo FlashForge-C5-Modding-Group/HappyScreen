@@ -47,7 +47,8 @@ class ExcludeObjectPanel : public NotifyConsumer {
   const Object *hit_test(const lv_point_t &point) const;
   const Object *selected() const;
   void draw_plate(lv_event_t *e);
-  void draw_row(lv_event_t *e);
+  void draw_rows(lv_event_t *e);
+  void draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row);
   void touch(lv_event_t *e);
   void confirm_exclude();
 

@@ -17,10 +17,12 @@ Numpad::Numpad(lv_obj_t *parent)
 {
   LOG_TRACE("creating numpad on main_cont");
   // hidden until a readout asks for it; the caller places it with cover_from()
-  lv_obj_add_flag(edit_cont, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_CLICKABLE
-                  | LV_OBJ_FLAG_FLOATING);
-  lv_obj_clear_flag(edit_cont, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_move_background(edit_cont);
+  lv_obj_set_hidden(edit_cont, true);
+  lv_obj_set_click_focusable(edit_cont, true);
+  lv_obj_set_clickable(edit_cont, true);
+  lv_obj_set_floating(edit_cont, true);
+  lv_obj_set_scrollable(edit_cont, false);
+  lv_obj_move_to_index(edit_cont, 0);
   lv_obj_add_style(edit_cont, &Theme::styles().screen, 0);
 
   lv_obj_set_flex_align(edit_cont, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -43,11 +45,11 @@ Numpad::Numpad(lv_obj_t *parent)
 
 Numpad::~Numpad() {
   if (blink_timer != NULL) {
-    lv_timer_del(blink_timer);
+    lv_timer_delete(blink_timer);
     blink_timer = NULL;
   }
   if (edit_cont != NULL) {
-    lv_obj_del(edit_cont);
+    lv_obj_delete(edit_cont);
     edit_cont = NULL;
   }
 }
@@ -60,7 +62,7 @@ void Numpad::set_callback(std::function<void(double)> cb, double min, double max
 
 void Numpad::set_presets(const std::vector<std::pair<std::string, int>> &values) {
   if (presets != nullptr) {
-    lv_obj_del(presets);
+    lv_obj_delete(presets);
     presets = nullptr;
   }
   if (values.empty()) {
@@ -75,7 +77,7 @@ void Numpad::set_presets(const std::vector<std::pair<std::string, int>> &values)
   for (const auto &value : values) {
     auto *button = Theme::create_text_btn(presets, value.first.c_str(), [](lv_event_t *e) {
       auto *self = static_cast<Numpad *>(lv_event_get_user_data(e));
-      const auto value = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      const auto value = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
       self->ready_cb(static_cast<double>(value));
       self->background();
     }, this);
@@ -85,7 +87,7 @@ void Numpad::set_presets(const std::vector<std::pair<std::string, int>> &values)
     lv_obj_set_size(button, 0, Theme::scale_r(32));
     lv_obj_set_flex_grow(button, 1);
     if (index > 0 && index % 3 == 0) {
-      lv_obj_add_flag(button, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
+      lv_obj_set_flex_in_new_track(button, true);
     }
     index++;
   }
@@ -135,16 +137,19 @@ void Numpad::show_keys() {
                                      LV_SYMBOL_BACKSPACE, "0", LV_SYMBOL_OK, NULL};
   static const char *close_map[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n",
                                     LV_SYMBOL_CLOSE, "0", LV_SYMBOL_OK, NULL};
-  static const lv_btnmatrix_ctrl_t delete_ctrl[] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  static constexpr auto KEY = LV_BUTTONMATRIX_CTRL_WIDTH_1;
+  static const lv_buttonmatrix_ctrl_t delete_ctrl[] = {KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY};
   // no repeat: holding backspace until it is empty must not close the pad too
-  static const lv_btnmatrix_ctrl_t close_ctrl[] = {1, 1, 1, 1, 1, 1, 1, 1, 1, LV_BTNMATRIX_CTRL_NO_REPEAT | 1, 1, 1};
+  static const lv_buttonmatrix_ctrl_t close_ctrl[] = {
+    KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY, KEY,
+    static_cast<lv_buttonmatrix_ctrl_t>(LV_BUTTONMATRIX_CTRL_NO_REPEAT | KEY), KEY, KEY};
   lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_USER_1, empty ? close_map : delete_map, empty ? close_ctrl : delete_ctrl);
 }
 
 void Numpad::_handle_blink_timer(lv_timer_t *timer) {
   Numpad *numpad = static_cast<Numpad *>(timer->user_data);
   if (lv_obj_has_state(numpad->input, LV_STATE_USER_1)) {
-    lv_obj_clear_state(numpad->input, LV_STATE_USER_1);
+    lv_obj_remove_state(numpad->input, LV_STATE_USER_1);
   } else {
     lv_obj_add_state(numpad->input, LV_STATE_USER_1);
   }
@@ -153,33 +158,33 @@ void Numpad::_handle_blink_timer(lv_timer_t *timer) {
   }
 }
 
-void Numpad::cover_from(lv_coord_t x) {
+void Numpad::cover_from(int32_t x) {
   lv_obj_t *parent = lv_obj_get_parent(edit_cont);
   lv_obj_set_align(edit_cont, LV_ALIGN_DEFAULT);
   // parent-content coordinates: reach past the parent's own padding on the
   // other three sides so nothing shows around the popout
-  const lv_coord_t top = lv_obj_get_style_pad_top(parent, 0);
+  const int32_t top = lv_obj_get_style_pad_top(parent, LV_PART_MAIN);
   if (Theme::tall()) {
     // no half to spare at the side: the lower half
-    const lv_coord_t height = lv_obj_get_height(parent) / 2;
-    lv_obj_set_pos(edit_cont, -lv_obj_get_style_pad_left(parent, 0), height - top);
+    const int32_t height = lv_obj_get_height(parent) / 2;
+    lv_obj_set_pos(edit_cont, -lv_obj_get_style_pad_left(parent, LV_PART_MAIN), height - top);
     lv_obj_set_size(edit_cont, lv_obj_get_width(parent), lv_obj_get_height(parent) - height);
     return;
   }
   lv_obj_set_pos(edit_cont, x, -top);
-  lv_obj_set_size(edit_cont, lv_obj_get_width(parent) - lv_obj_get_style_pad_left(parent, 0) - x,
+  lv_obj_set_size(edit_cont, lv_obj_get_width(parent) - lv_obj_get_style_pad_left(parent, LV_PART_MAIN) - x,
                   lv_obj_get_height(parent));
 }
 
 void Numpad::cover_square_right() {
   lv_obj_t *parent = lv_obj_get_parent(edit_cont);
-  const lv_coord_t left = lv_obj_get_style_pad_left(parent, 0);
-  const lv_coord_t right = lv_obj_get_style_pad_right(parent, 0);
-  const lv_coord_t top = lv_obj_get_style_pad_top(parent, 0);
-  const lv_coord_t bottom = lv_obj_get_style_pad_bottom(parent, 0);
-  const lv_coord_t available_w = lv_obj_get_width(parent) - left - right;
-  const lv_coord_t available_h = lv_obj_get_height(parent) - top - bottom;
-  const lv_coord_t side = std::max<lv_coord_t>(0, std::min(available_w, available_h));
+  const int32_t left = lv_obj_get_style_pad_left(parent, LV_PART_MAIN);
+  const int32_t right = lv_obj_get_style_pad_right(parent, LV_PART_MAIN);
+  const int32_t top = lv_obj_get_style_pad_top(parent, LV_PART_MAIN);
+  const int32_t bottom = lv_obj_get_style_pad_bottom(parent, LV_PART_MAIN);
+  const int32_t available_w = lv_obj_get_width(parent) - left - right;
+  const int32_t available_h = lv_obj_get_height(parent) - top - bottom;
+  const int32_t side = std::max<int32_t>(0, std::min(available_w, available_h));
   lv_obj_set_align(edit_cont, LV_ALIGN_DEFAULT);
   lv_obj_set_pos(edit_cont, left + available_w - side, top + (available_h - side) / 2);
   lv_obj_set_size(edit_cont, side, side);
@@ -187,7 +192,7 @@ void Numpad::cover_square_right() {
 
 void Numpad::set_highlight_target(lv_obj_t *obj) {
   if (highlight_target != NULL) {
-    lv_obj_clear_state(highlight_target, LV_STATE_CHECKED);
+    lv_obj_remove_state(highlight_target, LV_STATE_CHECKED);
   }
   highlight_target = obj;
   if (highlight_target != NULL) {
@@ -205,18 +210,18 @@ void Numpad::foreground_reset() {
   LOG_TRACE("resetting foreground");
   lv_textarea_set_text(input, "");
   show_keys();
-  lv_obj_clear_flag(edit_cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(edit_cont);
+  lv_obj_set_hidden(edit_cont, false);
+  lv_obj_move_to_index(edit_cont, -1);
   lv_keyboard_set_textarea(kb, input);
 }
 
 void Numpad::background() {
   if (presets != nullptr) {
-    lv_obj_del_async(presets);  // one of them may be what was tapped
+    lv_obj_delete_async(presets);  // one of them may be what was tapped
     presets = nullptr;
   }
-  lv_obj_add_flag(edit_cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(edit_cont);
+  lv_obj_set_hidden(edit_cont, true);
+  lv_obj_move_to_index(edit_cont, 0);
   set_highlight_target(NULL);
   lv_textarea_set_text(input, "");
 }

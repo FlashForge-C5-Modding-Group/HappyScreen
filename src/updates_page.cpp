@@ -196,7 +196,7 @@ void UpdatesPage::render() {
   const auto add_row = [this] {
     lv_obj_t *row = lv_obj_create(page);
     lv_obj_add_style(row, &styles().row_card, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(row, touch_h(), 0);
     lv_obj_set_style_pad_hor(row, 2 * gap(), 0);
@@ -230,7 +230,7 @@ void UpdatesPage::render() {
       self->to_check.push_back(entry.name);
     }
     self->error.clear();
-    set_action_btn(lv_event_get_current_target(e), false, col(RAISED));
+    set_action_btn(lv_event_get_current_target_obj(e), false, col(RAISED));
     self->check_next();
   });
 
@@ -239,13 +239,13 @@ void UpdatesPage::render() {
     const bool now = entry.name == updating;
     lv_obj_t *row = add_row();
     lv_obj_t *words = create_row(row);
-    lv_obj_clear_flag(words, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(words, false);
     lv_obj_set_size(words, 0, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(words, 1);
     lv_obj_set_flex_flow(words, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(words, 0, 0);
     lv_obj_t *head = create_row(words);
-    lv_obj_clear_flag(head, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(head, false);
     lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(head, 2 * gap(), 0);
@@ -261,14 +261,14 @@ void UpdatesPage::render() {
       lv_obj_set_user_data(row, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
       lv_obj_add_event_cb(row, [](lv_event_t *e) {
         static_cast<UpdatesPage *>(lv_event_get_user_data(e))->show_changes(
-            reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e))));
+            reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e))));
       }, LV_EVENT_CLICKED, this);
     }
     lv_obj_t *detail = lv_label_create(words);
     lv_obj_add_style(detail, &styles().dim_label, 0);
     lv_obj_set_width(detail, LV_PCT(100));
-    lv_label_set_long_mode(detail, LV_LABEL_LONG_DOT);
-    lv_obj_set_height(detail, lv_font_get_line_height(lv_obj_get_style_text_font(detail, 0)));
+    lv_label_set_long_mode(detail, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(detail, lv_font_get_line_height(lv_obj_get_style_text_font(detail, LV_PART_MAIN)));
     (lv_label_set_text)(detail, now ? I18n::tr("Updating...") : entry.detail.c_str());
     if (now) {
       progress = detail;
@@ -279,7 +279,7 @@ void UpdatesPage::render() {
     if (entry.available && !now) {
       lv_obj_t *button = add_button(row, "Update", idle, theme_primary(), [](lv_event_t *e) {
         auto *self = static_cast<UpdatesPage *>(lv_event_get_user_data(e));
-        self->ask(self->entries[reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)))].name);
+        self->ask(self->entries[reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)))].name);
       });
       lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
     }
@@ -293,7 +293,7 @@ void UpdatesPage::show_changes(size_t index) {
   lv_obj_t *box = create_popout(&sheet, [](lv_event_t *e) {
     static_cast<UpdatesPage *>(lv_event_get_user_data(e))->close_changes();
   }, this);
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(box, false);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
   lv_obj_t *title = lv_label_create(box);
   (lv_label_set_text)(title, (title_of(chosen) + "  " + entry.detail).c_str());
@@ -331,7 +331,7 @@ void UpdatesPage::show_changes(size_t index) {
 
 void UpdatesPage::close_changes() {
   if (sheet != nullptr) {
-    lv_obj_del_async(sheet);
+    lv_obj_delete_async(sheet);
     sheet = nullptr;
   }
 }

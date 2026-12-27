@@ -64,7 +64,7 @@ void PreheatEditor::open() {
   for (size_t i = 0; i < presets.size(); i++) {
     auto *row = lv_obj_create(body);
     lv_obj_add_style(row, &styles().row_card, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_set_size(row, LV_PCT(100), touch_h());
     lv_obj_set_style_pad_ver(row, gap() / 2, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -90,7 +90,7 @@ void PreheatEditor::open() {
 }
 
 void PreheatEditor::edit(lv_event_t *e) {
-  auto *button = lv_event_get_current_target(e);
+  auto *button = lv_event_get_current_target_obj(e);
   const auto which = reinterpret_cast<size_t>(lv_obj_get_user_data(button));
   const bool bed = which % 2 == 1;
   numpad->set_callback([this, button, which, bed](double value) {
@@ -106,7 +106,7 @@ void PreheatEditor::close() {
   numpad.reset();
   header.reset();
   if (page != nullptr) {
-    lv_obj_del(page);
+    lv_obj_delete(page);
     page = nullptr;
   }
 }
@@ -155,7 +155,7 @@ void PreheatPopout::open(int navigation) {
     auto *card = lv_obj_create(top);
     lv_obj_add_style(card, &styles().row_card, 0);
     lv_obj_add_style(card, &styles().heat, LV_STATE_USER_1);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
     lv_obj_set_size(card, 0, LV_PCT(100));
     lv_obj_set_flex_grow(card, 1);
     lv_obj_set_style_pad_ver(card, scale_r(4), 0);
@@ -181,7 +181,7 @@ void PreheatPopout::open(int navigation) {
   names.push_back("");
   parts = std::make_unique<Selector>(choice, "Heat", names, BOTH, [](lv_event_t *e) {
     auto *self = static_cast<PreheatPopout *>(lv_event_get_user_data(e));
-    self->parts->set_selected_idx(lv_btnmatrix_get_selected_btn(lv_event_get_target(e)));
+    self->parts->set_selected_idx(lv_buttonmatrix_get_selected_button(lv_event_get_target_obj(e)));
     self->update();
   }, this);
   lv_obj_set_height(parts->get_container(), LV_PCT(100));
@@ -203,7 +203,7 @@ void PreheatPopout::open(int navigation) {
     lv_obj_add_style(card, &styles().tile, 0);
     lv_obj_add_style(card, &styles().heat, LV_STATE_USER_1);
     lv_obj_add_style(card, &styles().card_pressed, LV_STATE_PRESSED);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
     lv_obj_set_size(card, width, height);
     lv_obj_set_style_pad_all(card, gap() + gap() / 2, 0);
     lv_obj_add_event_cb(card, cb, LV_EVENT_CLICKED, this);
@@ -220,7 +220,7 @@ void PreheatPopout::open(int navigation) {
     auto *card = add(presets[i].name.c_str(), fmt::format("{}°  /  {}°", presets[i].nozzle, presets[i].bed),
                      [](lv_event_t *e) {
       static_cast<PreheatPopout *>(lv_event_get_user_data(e))->choose(
-          reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_current_target(e))));
+          reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e))));
     });
     lv_obj_set_user_data(card, reinterpret_cast<void *>(i));
     cards.push_back(card);
@@ -234,10 +234,10 @@ void PreheatPopout::open(int navigation) {
   lv_obj_set_size(says, LV_PCT(75), lv_font_get_line_height(scale_font(14)));  // beside the picture
   fit_text(says);
   paint(off, theme_primary());
-  auto *flake = lv_img_create(off);
-  lv_img_set_src(flake, Icons::COOLDOWN_IMG);
-  lv_obj_set_style_img_recolor_opa(flake, LV_OPA_COVER, 0);
-  lv_obj_set_style_img_recolor(flake, col(ON_PRIMARY), 0);
+  auto *flake = lv_image_create(off);
+  lv_image_set_src(flake, Icons::COOLDOWN_IMG);
+  lv_obj_set_style_image_recolor_opa(flake, LV_OPA_COVER, 0);
+  lv_obj_set_style_image_recolor(flake, col(ON_PRIMARY), 0);
   fit_img(flake, scale_r(32), scale_r(32));
   lv_obj_align(flake, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
   manage_scroll(grid);
@@ -256,7 +256,7 @@ void PreheatPopout::update() {
       if (on) {
         lv_obj_add_state(obj, LV_STATE_USER_1);
       } else {
-        lv_obj_clear_state(obj, LV_STATE_USER_1);
+        lv_obj_remove_state(obj, LV_STATE_USER_1);
       }
     }
   };
@@ -301,7 +301,7 @@ void PreheatPopout::close() {
   header.reset();
   cards.clear();
   if (page != nullptr) {
-    lv_obj_del(page);
+    lv_obj_delete(page);
     page = nullptr;
   }
 }

@@ -16,13 +16,12 @@ void fit_preview(lv_obj_t *box) {
 
 lv_obj_t *create_preview_box(lv_obj_t *parent) {
   auto *box = create_row(parent);
-  auto *preview = lv_img_create(box);
+  auto *preview = lv_image_create(box);
   lv_obj_set_size(box, LV_PCT(32), LV_PCT(100));
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);  // taps reach the card
+  lv_obj_set_clickable(box, false);  // taps reach the card
   lv_obj_center(preview);
-  lv_img_set_size_mode(preview, LV_IMG_SIZE_MODE_REAL);
   // the card can be resized on the home screen
-  lv_obj_add_event_cb(box, [](lv_event_t *e) { fit_preview(lv_event_get_target(e)); }, LV_EVENT_SIZE_CHANGED, nullptr);
+  lv_obj_add_event_cb(box, [](lv_event_t *e) { fit_preview(lv_event_get_target_obj(e)); }, LV_EVENT_SIZE_CHANGED, nullptr);
   return box;
 }
 
@@ -37,7 +36,7 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
   , name_label(lv_label_create(text))
   , figures(create_row(text))
   , percent_label(lv_label_create(figures))
-  , eta_icon(lv_img_create(figures))
+  , eta_icon(lv_image_create(figures))
   , eta_label(lv_label_create(figures))
   , progress_bar(lv_bar_create(text))
   , status("n/a")
@@ -45,11 +44,11 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
 {
   // the preview, beside the state, file name, percentage and time left, and
   // the progress bar
-  lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(cont, true);
   lv_obj_add_style(cont, &styles().row_card, 0);
   lv_obj_add_style(cont, &styles().card_pressed, LV_STATE_PRESSED);
   lv_obj_set_size(cont, LV_PCT(100), LV_PCT(100));
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(cont, false);
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_all(cont, 2 * gap(), 0);
   lv_obj_set_style_pad_column(cont, 2 * gap(), 0);
@@ -62,10 +61,10 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
   lv_obj_set_flex_flow(figures, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(figures, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   for (auto *box : {text, figures}) {
-    lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);  // taps reach the card
+    lv_obj_set_clickable(box, false);  // taps reach the card
   }
 
-  lv_obj_add_flag(cont, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(cont, true);
   lv_obj_add_event_cb(cont, cb, LV_EVENT_CLICKED, user_data);
 
   lv_label_set_text(status_label, "");
@@ -82,7 +81,7 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
   lv_obj_set_style_text_font(percent_label, figure_font(), 0);
   lv_obj_set_flex_grow(percent_label, 1);
 
-  lv_img_set_src(eta_icon, Icons::HOURGLASS);
+  lv_image_set_src(eta_icon, Icons::HOURGLASS);
   style_icon(eta_icon);
   fit_img(eta_icon, scale_r(16), scale_r(16));
   lv_label_set_text(eta_label, eta.c_str());
@@ -94,23 +93,23 @@ MiniPrintStatus::MiniPrintStatus(lv_obj_t *parent,
 
 MiniPrintStatus::~MiniPrintStatus() {
   if (cont != NULL) {
-    lv_obj_del(cont);
+    lv_obj_delete(cont);
     cont = NULL;
   }
 }
 
 
 void MiniPrintStatus::show() {
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(cont, false);
   if (idle_card != NULL) {
-    lv_obj_add_flag(idle_card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(idle_card, true);
   }
 }
 
 void MiniPrintStatus::hide() {
-  lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(cont, true);
   if (idle_card != NULL) {
-    lv_obj_clear_flag(idle_card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(idle_card, false);
   }
 }
 
@@ -169,9 +168,9 @@ void MiniPrintStatus::reset() {
   update_progress(0);
 
   // free src
-  lv_img_set_src(thumb, NULL);
+  lv_image_set_src(thumb, NULL);
   // hack to color in empty space.
-  ((lv_img_t*)thumb)->src_type = LV_IMG_SRC_SYMBOL;
+  ((lv_image_t*)thumb)->src_type = LV_IMAGE_SRC_SYMBOL;
 
   eta = "...";
   lv_label_set_text(eta_label, eta.c_str());

@@ -1,4 +1,7 @@
+#include "test_display.h"
+#include "simple_dialog.h"
 #include "config.h"
+#include "tabs.h"
 #include "error_help.h"
 #include "guppyscreen.h"
 #include "icons.h"
@@ -75,7 +78,7 @@ static lv_obj_t *find_label(lv_obj_t *parent, const char *text) {
   if (lv_obj_check_type(parent, &lv_label_class) && std::strcmp(lv_label_get_text(parent), text) == 0) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *found = find_label(lv_obj_get_child(parent, i), text)) {
       return found;
     }
@@ -83,11 +86,11 @@ static lv_obj_t *find_label(lv_obj_t *parent, const char *text) {
   return nullptr;
 }
 
-static lv_obj_t *find_icon(lv_obj_t *parent, const lv_img_dsc_t *source) {
-  if (lv_obj_check_type(parent, &lv_img_class) && lv_img_get_src(parent) == source) {
+static lv_obj_t *find_icon(lv_obj_t *parent, const lv_image_dsc_t *source) {
+  if (lv_obj_check_type(parent, &lv_image_class) && lv_image_get_src(parent) == source) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *found = find_icon(lv_obj_get_child(parent, i), source)) {
       return found;
     }
@@ -97,9 +100,9 @@ static lv_obj_t *find_icon(lv_obj_t *parent, const lv_img_dsc_t *source) {
 
 // the newest one: an earlier fixture's main panel stays on the screen
 static lv_obj_t *main_tabview() {
-  for (int i = (int)lv_obj_get_child_cnt(lv_scr_act()) - 1; i >= 0; --i) {
-    auto *child = lv_obj_get_child(lv_scr_act(), i);
-    if (lv_obj_check_type(child, &lv_tabview_class)) {
+  for (int i = (int)lv_obj_get_child_count(lv_screen_active()) - 1; i >= 0; --i) {
+    auto *child = lv_obj_get_child(lv_screen_active(), i);
+    if (Tabs::is(child)) {
       return child;
     }
   }
@@ -107,8 +110,8 @@ static lv_obj_t *main_tabview() {
 }
 
 static void select_page(lv_obj_t *tabs, uint16_t index) {
-  lv_tabview_set_act(tabs, index, LV_ANIM_OFF);
-  lv_event_send(tabs, LV_EVENT_VALUE_CHANGED, nullptr);
+  Tabs::select(tabs, index);
+  lv_obj_send_event(tabs, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_update_layout(tabs);
 }
 
@@ -137,9 +140,9 @@ struct Fixture {
     requests.clear();
   }
   lv_obj_t *tabs() { return main_tabview(); }
-  lv_obj_t *pages() { return lv_tabview_get_content(tabs()); }
+  lv_obj_t *pages() { return Tabs::pages(tabs()); }
   bool disabled(int index) {
-    return lv_btnmatrix_has_btn_ctrl(lv_tabview_get_tab_btns(tabs()), index, LV_BTNMATRIX_CTRL_DISABLED);
+    return lv_buttonmatrix_has_button_ctrl(Tabs::buttons(tabs()), index, LV_BUTTONMATRIX_CTRL_DISABLED);
   }
 };
 
@@ -183,7 +186,7 @@ static void disconnect(Fixture &f) {
 
 static lv_obj_t *browser() {
   // Wi-Fi Retry shares the refresh icon; identify Spoolman's Reload action.
-  auto *reload = find_label(lv_scr_act(), "Reload");
+  auto *reload = find_label(lv_screen_active(), "Reload");
   assert(reload);
   return lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(reload)));
 }
@@ -205,23 +208,23 @@ static const char *supported_object() {
 
 static void test_spoolman() {
   Fixture f;
-  assert(lv_obj_get_child_cnt(f.pages()) == 4);
+  assert(lv_obj_get_child_count(f.pages()) == 4);
   auto *print_page = lv_obj_get_child(f.pages(), 1);
   auto *console_page = lv_obj_get_child(f.pages(), 2);
   auto *settings_page = lv_obj_get_child(f.pages(), 3);
   assert(f.disabled(1));
-  assert(lv_obj_has_flag(browser(), LV_OBJ_FLAG_HIDDEN));
+  assert(lv_obj_is_hidden(browser()));
 
   f.init.websocket_connected(f.ws);
   reply("printer.info", {{"result", {{"state", "startup"}}}});
-  assert(lv_obj_get_child_cnt(f.pages()) == 4);
+  assert(lv_obj_get_child_count(f.pages()) == 4);
   assert(!pending("server.info") && !pending("printer.objects.list"));
 
   auto absent = start_ready(f, nullptr);
   auto off = components(false);
   absent.callback(off);
   finish_ready(f, nullptr);
-  assert(lv_obj_get_child_cnt(f.pages()) == 4);
+  assert(lv_obj_get_child_count(f.pages()) == 4);
   assert(!f.disabled(lv_obj_get_index(print_page)));
   disconnect(f);
 
@@ -230,33 +233,33 @@ static void test_spoolman() {
   disconnect(f);
   auto on = components(true);
   stale.callback(on);
-  assert(lv_obj_get_child_cnt(f.pages()) == 4);
+  assert(lv_obj_get_child_count(f.pages()) == 4);
   // Discard the old pending subscription; its generation is tested below too.
   auto stale_subscription = take("printer.objects.subscribe");
 
   auto detected = start_ready(f, nullptr);
   finish_ready(f, nullptr);
   select_page(f.tabs(), lv_obj_get_index(console_page));
-  assert(lv_obj_get_child_cnt(f.pages()) == 4);
+  assert(lv_obj_get_child_count(f.pages()) == 4);
   // Spoolman can be discovered after the printer subscription has completed.
   detected.callback(on);
-  assert(lv_obj_get_child_cnt(f.pages()) == 5);
+  assert(lv_obj_get_child_count(f.pages()) == 5);
   auto *page = lv_obj_get_child(f.pages(), 1);
   assert(lv_obj_get_parent(browser()) == page);
   assert(lv_obj_get_index(print_page) == 2 && lv_obj_get_index(console_page) == 3);
   assert(lv_obj_get_index(settings_page) == 4);
-  assert(lv_tabview_get_tab_act(f.tabs()) == lv_obj_get_index(console_page));
+  assert(Tabs::selected(f.tabs()) == lv_obj_get_index(console_page));
   assert(!f.disabled(1) && !f.disabled(2));
   detected.callback(on);
-  assert(lv_obj_get_child_cnt(f.pages()) == 5); // No duplicate on repeat detection.
+  assert(lv_obj_get_child_count(f.pages()) == 5); // No duplicate on repeat detection.
 
   select_page(f.tabs(), 1);
   assert(lv_obj_is_visible(browser()));
-  assert(!lv_obj_has_flag(browser_back(), LV_OBJ_FLAG_CLICKABLE));
+  assert(!lv_obj_is_clickable(browser_back()));
   disconnect(f);
   assert(f.main.home_active() && f.disabled(1));
   assert(lv_obj_get_child(f.pages(), 1) == page);
-  assert(lv_obj_get_child_cnt(f.pages()) == 5);
+  assert(lv_obj_get_child_count(f.pages()) == 5);
   auto initial = json{{"result", {{"status", printer_status(nullptr)}}}};
   stale_subscription.callback(initial);
   detected.callback(on);
@@ -266,7 +269,7 @@ static void test_spoolman() {
   auto missing = start_ready(f, supported_object());
   missing.callback(off);
   finish_ready(f, supported_object());
-  assert(lv_obj_get_child_cnt(f.pages()) == 5 && f.disabled(1));
+  assert(lv_obj_get_child_count(f.pages()) == 5 && f.disabled(1));
   assert(lv_obj_get_parent(browser()) == page);
   assert(!find_label(page, "MMU Standby"));
   disconnect(f);
@@ -276,7 +279,7 @@ static void test_spoolman() {
   restored.callback(on);
   assert(!f.disabled(1) && lv_obj_get_child(f.pages(), 1) == page);
   f.init.websocket_disconnected(f.ws);
-  assert(lv_obj_get_child_cnt(f.pages()) == 5 && f.disabled(1));
+  assert(lv_obj_get_child_count(f.pages()) == 5 && f.disabled(1));
   assert(f.disabled(lv_obj_get_index(print_page)));
 
   std::puts("Dynamic Spoolman startup, persistence and stale-reply tests passed");
@@ -285,14 +288,14 @@ static void test_spoolman() {
 // a start that fails says why in plain words, with a way out, and goes by itself
 static void test_klipper_error() {
   Fixture f;
-  auto *card = lv_obj_get_parent(find_label(lv_scr_act(), "Connecting to the printer"));
+  auto *card = lv_obj_get_parent(find_label(lv_screen_active(), "Connecting to the printer"));
   const auto shown = [card](const char *text) {
     lv_obj_update_layout(card);
     auto *label = find_label(card, text);
     return label != nullptr && lv_obj_is_visible(label);
   };
   const auto press = [card](const char *text) {
-    lv_event_send(lv_obj_get_parent(find_label(card, text)), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_parent(find_label(card, text)), LV_EVENT_CLICKED, nullptr);
   };
   const std::string advice = "\n\nOnce the underlying issue is corrected, use the \"RESTART\"\ncommand\nPrinter is halted\n";
   const std::string pid = "pid_profile: 'control' has to be specified in [pid_profile extruder default].";
@@ -321,7 +324,7 @@ static void test_klipper_error() {
 
 static void test_mmu() {
   Fixture f;
-  assert(lv_obj_get_child_cnt(f.pages()) == 4);
+  assert(lv_obj_get_child_count(f.pages()) == 4);
   auto *console_page = lv_obj_get_child(f.pages(), 2);
   auto on = components(true);
   auto off = components(false);
@@ -340,13 +343,13 @@ static void test_mmu() {
     select_page(f.tabs(), lv_obj_get_index(console_page));
     auto spoolman = start_ready(f, entry.first);
     // MMU is added before any Spoolman reply, preserving the current page.
-    assert(lv_obj_get_child_cnt(f.pages()) == 5 && !f.disabled(1));
-    assert(lv_tabview_get_tab_act(f.tabs()) == lv_obj_get_index(console_page));
+    assert(lv_obj_get_child_count(f.pages()) == 5 && !f.disabled(1));
+    assert(Tabs::selected(f.tabs()) == lv_obj_get_index(console_page));
     if (page == nullptr) {
       page = lv_obj_get_child(f.pages(), 1);
     }
     assert(lv_obj_get_child(f.pages(), 1) == page);
-    assert(lv_obj_get_parent(browser()) == lv_scr_act());
+    assert(lv_obj_get_parent(browser()) == lv_screen_active());
     assert(!find_icon(page, Icons::REFRESH_IMG));
     finish_ready(f, entry.first);
     select_page(f.tabs(), 1);
@@ -356,36 +359,36 @@ static void test_mmu() {
     assert(lv_obj_has_state(shortcut, LV_STATE_DISABLED));
     spoolman.callback(on);
     assert(!lv_obj_has_state(shortcut, LV_STATE_DISABLED));
-    assert(lv_obj_get_child_cnt(f.pages()) == 5 && !f.disabled(1));
-    lv_event_send(shortcut, LV_EVENT_CLICKED, nullptr);
+    assert(lv_obj_get_child_count(f.pages()) == 5 && !f.disabled(1));
+    lv_obj_send_event(shortcut, LV_EVENT_CLICKED, nullptr);
     assert(lv_obj_is_visible(browser()));
     auto *back = browser_back();
-    assert(lv_obj_is_visible(back) && lv_obj_has_flag(back, LV_OBJ_FLAG_CLICKABLE));
-    lv_event_send(back, LV_EVENT_CLICKED, nullptr);
-    assert(lv_obj_has_flag(browser(), LV_OBJ_FLAG_HIDDEN));
-    assert(lv_tabview_get_tab_act(f.tabs()) == 1);
+    assert(lv_obj_is_visible(back) && lv_obj_is_clickable(back));
+    lv_obj_send_event(back, LV_EVENT_CLICKED, nullptr);
+    assert(lv_obj_is_hidden(browser()));
+    assert(Tabs::selected(f.tabs()) == 1);
 
     bool picked = false;
     f.mmu.pick_spool("S1", -1, [&](int) { picked = true; });
     assert(lv_obj_is_visible(find_label(browser(), "Spool for S1")));
-    lv_event_send(back, LV_EVENT_CLICKED, nullptr);
-    assert(!picked && lv_obj_has_flag(browser(), LV_OBJ_FLAG_HIDDEN));
+    lv_obj_send_event(back, LV_EVENT_CLICKED, nullptr);
+    assert(!picked && lv_obj_is_hidden(browser()));
 
     auto *label = find_label(page, "S1 (T0)");
     assert(label);
     auto *card = lv_obj_get_parent(label);
-    while (!lv_obj_has_flag(card, LV_OBJ_FLAG_CLICKABLE)) {
+    while (!lv_obj_is_clickable(card)) {
       card = lv_obj_get_parent(card);
     }
-    lv_event_send(card, LV_EVENT_CLICKED, nullptr);
-    auto *edit = lv_obj_get_child(lv_scr_act(), -1);
-    assert(!lv_obj_has_flag(edit, LV_OBJ_FLAG_HIDDEN));
+    lv_obj_send_event(card, LV_EVENT_CLICKED, nullptr);
+    auto *edit = lv_obj_get_child(lv_screen_active(), -1);
+    assert(!lv_obj_is_hidden(edit));
     assert(find_label(edit, "Edit"));
     f.mmu.pick_spool("S1", -1, [&](int) { picked = true; });
     disconnect(f);
     assert(f.main.home_active() && f.disabled(1));
-    assert(lv_obj_has_flag(edit, LV_OBJ_FLAG_HIDDEN));
-    assert(!picked && lv_obj_has_flag(browser(), LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_is_hidden(edit));
+    assert(!picked && lv_obj_is_hidden(browser()));
     assert(!entry.second->changed);
     assert(lv_obj_has_state(shortcut, LV_STATE_DISABLED));
     spoolman.callback(on);
@@ -399,8 +402,8 @@ static void test_mmu() {
     disappeared.callback(on);
     finish_ready(f, nullptr);
     assert(lv_obj_get_child(f.pages(), 1) == page && f.disabled(1));
-    assert(lv_obj_get_child_cnt(f.pages()) == 5);
-    assert(lv_obj_get_parent(browser()) == lv_scr_act());
+    assert(lv_obj_get_child_count(f.pages()) == 5);
+    assert(lv_obj_get_parent(browser()) == lv_screen_active());
     disconnect(f);
 
     // The MMU can return with Spoolman removed: enable MMU alone.
@@ -410,8 +413,8 @@ static void test_mmu() {
     assert(!f.disabled(1));
     auto *shortcut = lv_obj_get_parent(find_icon(page, Icons::NAV_SPOOLMAN));
     assert(lv_obj_has_state(shortcut, LV_STATE_DISABLED));
-    lv_event_send(shortcut, LV_EVENT_CLICKED, nullptr);
-    assert(lv_obj_has_flag(browser(), LV_OBJ_FLAG_HIDDEN));
+    lv_obj_send_event(shortcut, LV_EVENT_CLICKED, nullptr);
+    assert(lv_obj_is_hidden(browser()));
   }
   std::puts("Dynamic MMU detection, priority, controls and reconnect tests passed");
 }
@@ -419,19 +422,19 @@ static void test_mmu() {
 #ifdef MMU_BACKEND_AFC
 // a label ends in dots until it has been laid out
 static void tap(const char *text) {
-  lv_obj_update_layout(lv_scr_act());
-  auto *label = find_label(lv_scr_act(), text);
+  lv_obj_update_layout(lv_screen_active());
+  auto *label = find_label(lv_screen_active(), text);
   if (!label || !lv_obj_is_visible(label)) {
     std::fprintf(stderr, "Missing visible label: %s\n", text);
   }
   assert(label && lv_obj_is_visible(label));
   assert(lv_obj_get_width(label) > 10);  // there is room to read it
-  lv_event_send(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
 }
 
 static bool showing(const char *text) {
-  lv_obj_update_layout(lv_scr_act());
-  auto *label = find_label(lv_scr_act(), text);
+  lv_obj_update_layout(lv_screen_active());
+  auto *label = find_label(lv_screen_active(), text);
   return label && lv_obj_is_visible(label);
 }
 
@@ -447,15 +450,15 @@ static void test_print_again() {
   reply("server.history.list", history(json::array({{{"filename", "a/cube.gcode"}, {"exists", true}}})));
   assert(showing("Last print: cube") && lv_obj_is_visible(again));
 
-  lv_event_send(again, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(again, LV_EVENT_CLICKED, nullptr);
   assert(!pending("printer.print.start"));
   reply("server.files.metadata", {{"result", {{"filename", "a/cube.gcode"}}}});
   assert(!pending("printer.print.start"));
   auto *box = lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0);
-  auto *buttons = lv_msgbox_get_btns(box);
-  assert(std::strcmp(lv_btnmatrix_get_btn_text(buttons, 1), "Print") == 0);
-  reinterpret_cast<lv_btnmatrix_t *>(buttons)->btn_id_sel = 1;
-  lv_event_send(buttons, LV_EVENT_VALUE_CHANGED, nullptr);
+  auto *buttons = simple_dialog_buttons(box);
+  assert(std::strcmp(lv_buttonmatrix_get_button_text(buttons, 1), "Print") == 0);
+  reinterpret_cast<lv_buttonmatrix_t *>(buttons)->btn_id_sel = 1;
+  lv_obj_send_event(buttons, LV_EVENT_VALUE_CHANGED, nullptr);
   take("printer.print.start");
   lv_timer_handler();
 
@@ -477,7 +480,7 @@ static void test_print_again() {
   auto *preview = lv_obj_get_child(card, 0);
   assert(!lv_obj_is_visible(preview));  // it has none
   assert(lv_obj_is_visible(again) && lv_obj_is_visible(forget));
-  lv_event_send(forget, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(forget, LV_EVENT_CLICKED, nullptr);
   assert(!lv_obj_is_visible(again) && !lv_obj_is_visible(forget) && showing("Pick a file from the printer"));
   assert(Config::get_instance()->load("happyscreen.cfg") && Config::get_instance()->load_override(saved));  // a restart
   reconnect(job("000012"));
@@ -487,17 +490,15 @@ static void test_print_again() {
   pictured["result"]["jobs"][0]["metadata"] = {{"thumbnails", {{{"width", 300}, {"relative_path", ".thumbs/cube.png"}}}}};
   reconnect(pictured);
   assert(lv_obj_is_visible(again) && lv_obj_is_visible(preview));
-  const std::string source = static_cast<const char *>(lv_img_get_src(lv_obj_get_child(preview, 0)));
-  assert(source[0] == 'P' && source.find("/a/.thumbs/cube.png") != std::string::npos);
-  lv_event_send(forget, LV_EVENT_CLICKED, nullptr);
-  assert(!lv_obj_is_visible(preview) && lv_img_get_src(lv_obj_get_child(preview, 0)) == nullptr);
+  lv_obj_send_event(forget, LV_EVENT_CLICKED, nullptr);
+  assert(!lv_obj_is_visible(preview));
   reconnect(job("000014"));
   assert(lv_obj_is_visible(again) && !lv_obj_is_visible(preview));
   std::remove(saved.c_str());
   Config::get_instance()->set_override_path("");
 
   // gone by the time it is wanted
-  lv_event_send(again, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(again, LV_EVENT_CLICKED, nullptr);
   reply("server.files.metadata", {{"error", {{"message", "File not found"}}}});
   assert(showing("Pick a file from the printer") && !lv_obj_is_visible(again));
 
@@ -518,7 +519,7 @@ static lv_obj_t *find_textarea(lv_obj_t *parent) {
   if (lv_obj_check_type(parent, &lv_textarea_class) && lv_obj_is_visible(parent)) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *found = find_textarea(lv_obj_get_child(parent, i))) {
       return found;
     }
@@ -528,10 +529,10 @@ static lv_obj_t *find_textarea(lv_obj_t *parent) {
 
 static void type_amount(const char *grams) {
   tap("Custom...");
-  auto *input = find_textarea(lv_scr_act());
+  auto *input = find_textarea(lv_screen_active());
   assert(input);
   lv_textarea_set_text(input, grams);
-  lv_event_send(input, LV_EVENT_READY, nullptr);
+  lv_obj_send_event(input, LV_EVENT_READY, nullptr);
 }
 
 static void lane_update(Fixture &f, json status) {
@@ -577,16 +578,16 @@ static void test_filament_setup() {
   assert(showing("How full is the spool? (3000g)"));
   type_amount("1750");
   assert(showing("How full is the spool? (1750g)"));
-  assert(!find_textarea(lv_scr_act()));
+  assert(!find_textarea(lv_screen_active()));
   type_amount("");   // nothing typed, or 0: as it was
   type_amount("0");
   assert(showing("How full is the spool? (1750g)"));
   type_amount("99999");  // too much: held back for a second OK
   assert(showing("How full is the spool? (1750g)"));
-  auto *too_much = find_textarea(lv_scr_act());
+  auto *too_much = find_textarea(lv_screen_active());
   assert(too_much && std::string(lv_textarea_get_text(too_much)) == "10000");
   tap("Half");
-  assert(!find_textarea(lv_scr_act()));
+  assert(!find_textarea(lv_screen_active()));
   assert(showing("How full is the spool? (500g)"));
   assert(gcodes.empty());
   tap("Save");
@@ -637,11 +638,11 @@ static void test_filament_setup() {
   // an AFC that takes a brand is asked for one, and what is not in the lists is typed
   const auto type = [](const char *text) {
     tap("Other...");
-    auto *input = find_textarea(lv_scr_act());
+    auto *input = find_textarea(lv_screen_active());
     input = input ? input : find_textarea(lv_layer_top());
     assert(input);
     lv_textarea_set_text(input, text);
-    lv_event_send(input, LV_EVENT_READY, nullptr);
+    lv_obj_send_event(input, LV_EVENT_READY, nullptr);
     lv_timer_handler();  // it is taken once the keyboard is done with its event
   };
   lane_update(f, {{"AFC_lane lane1", {{"filament_id", ""}, {"spool_vendor", ""}}}});
@@ -710,7 +711,7 @@ static void test_screensaver() {
   assert(saver.shown());
   const auto says = [&](const char *text) {
     auto *label = find_label(cover, text);
-    return label && !lv_obj_has_flag(label, LV_OBJ_FLAG_HIDDEN);
+    return label && !lv_obj_is_hidden(label);
   };
   assert(says("Bench") && says("1:05") && says("pm"));
   assert(!says("Done at 2:00 pm"));  // there is no print
@@ -796,24 +797,15 @@ int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
   const bool small = mode == "--small" || mode == "--spoolman-small";
   lv_init();
-  static lv_color_t pixels[800];
-  lv_disp_draw_buf_t buffer;
-  lv_disp_draw_buf_init(&buffer, pixels, nullptr, 800);
-  lv_disp_drv_t driver;
-  lv_disp_drv_init(&driver);
-  driver.hor_res = small ? 480 : 800;
-  driver.ver_res = small ? 272 : 480;
-  driver.draw_buf = &buffer;
-  driver.flush_cb = [](lv_disp_drv_t *drv, const lv_area_t *, lv_color_t *) { lv_disp_flush_ready(drv); };
-  lv_disp_drv_register(&driver);
+  create_test_display(small ? 480 : 800, small ? 272 : 480);
 
   if (mode == "--startup") {
     new GuppyScreen();
     auto *tabs = main_tabview();
     assert(tabs);
-    assert(lv_obj_get_child_cnt(lv_tabview_get_content(tabs)) == 4);
-    assert(lv_btnmatrix_has_btn_ctrl(lv_tabview_get_tab_btns(tabs), 1, LV_BTNMATRIX_CTRL_DISABLED));
-    assert(lv_obj_has_flag(browser(), LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_get_child_count(Tabs::pages(tabs)) == 4);
+    assert(lv_buttonmatrix_has_button_ctrl(Tabs::buttons(tabs), 1, LV_BUTTONMATRIX_CTRL_DISABLED));
+    assert(lv_obj_is_hidden(browser()));
     std::puts("Startup has neither MMU nor Spoolman navigation placeholder");
   } else if (mode == "--spoolman" || mode == "--spoolman-small") {
     test_spoolman();

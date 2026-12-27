@@ -71,4 +71,7 @@ class GuppyScreen {
 #endif
 };
 
+// LVGL's clock: milliseconds since the first call
+uint32_t custom_tick_get(void);
+
 #endif  // __GUPPY_SCREEN_H__

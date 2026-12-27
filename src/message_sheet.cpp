@@ -15,7 +15,7 @@ static lv_obj_t *sheet = nullptr;
 
 static void close_sheet() {
   if (sheet != nullptr) {
-    lv_obj_del_async(sheet);
+    lv_obj_delete_async(sheet);
     sheet = nullptr;
   }
 }
@@ -81,13 +81,13 @@ static void add_entry(lv_obj_t *list, const MessageLog::Entry &entry) {
 void open_message_sheet() {
   close_sheet();
   auto *box = create_popout(&sheet, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       close_sheet();
     }
   }, nullptr);
   lv_obj_set_parent(sheet, lv_layer_top());  // above the banner that opened it
   lv_obj_set_style_text_font(sheet, scale_font(14), 0);
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(box, false);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
 
   auto *head = create_row(box);

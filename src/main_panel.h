@@ -78,6 +78,8 @@ class MainPanel : public NotifyConsumer {
   void create_panel();
   void create_sensors(json &temp_sensors);
   void fit_chart_range();
+  void fit_chart_span();
+  void draw_chart_values(lv_layer_t *ctx) const;
   void create_fans(json &temp_fans);
   void create_leds(json &leds);
   void handle_homing_cb(lv_event_t *event);
@@ -125,7 +127,7 @@ class MainPanel : public NotifyConsumer {
  private:
   // the button for the files to print, or for the print while there is one
   void update_print_tab();
-  void draw_print_ring(lv_draw_ctx_t *ctx, const lv_area_t &slot, bool selected) const;
+  void draw_print_ring(lv_layer_t *ctx, const lv_area_t &slot, bool selected) const;
   int print_percent = -1;  // on that button; -1 while nothing prints
   // moving, extruding and preheating are off while a print runs
   void update_actions(const std::string &print_state);
@@ -179,8 +181,9 @@ class MainPanel : public NotifyConsumer {
   void show_home();
   void create_main(lv_obj_t *parent);
   static void _tabview_event_cb(lv_event_t *e);
-  static void _draw_tab_icon(lv_event_t *e);
-  const lv_img_dsc_t *tab_icon(uint16_t id) const;
+  static void _draw_tab_icons(lv_event_t *e);
+  void draw_tab_icon(lv_layer_t *ctx, lv_obj_t *buttons, uint32_t index);
+  const lv_image_dsc_t *tab_icon(uint16_t id) const;
   KWebSocketClient &ws;
   HomingPanel homing_panel;
   FanPanel fan_panel;
@@ -194,7 +197,6 @@ class MainPanel : public NotifyConsumer {
   bool filament_is_mmu = false;
   bool mmu_available = false;
   bool spoolman_available = false;
-  lv_area_t tab_icon_area{};
   lv_obj_t *print_tab;
   lv_obj_t *control_tab;
   // opened from the control page
@@ -272,10 +274,12 @@ class MainPanel : public NotifyConsumer {
   lv_obj_t *temp_cont;
   lv_obj_t *lower_row;
   lv_obj_t *heat_actions;
-  // lv_chart draws primary-Y tick labels outside its own left edge, so the
-  // chart lives inside this box and the labels land in the box's padding
+  // The box draws the values beside the lines, in its left padding. The graph is
+  // as much wider than its view as it goes further back than what shows.
   lv_obj_t *temp_chart_box;
+  lv_obj_t *temp_chart_view;
   lv_obj_t *temp_chart;
+  uint16_t chart_span = 0;  // the readings that fill the view
   int chart_top = 300;
   std::time_t chart_range_ts = 0;
 

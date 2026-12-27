@@ -1,4 +1,5 @@
 #include "exclude_object_panel.h"
+#include "draw.h"
 
 #include "icons.h"
 #include "logger.h"
@@ -71,13 +72,13 @@ ExcludeObjectPanel::ExcludeObjectPanel(KWebSocketClient &websocket_client, std::
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
   // as tall as the page, or as wide, and square like the bed
-  const int size = tall() ? lv_disp_get_physical_hor_res(NULL) - 2 * gap()
-                          : lv_disp_get_physical_ver_res(NULL) - scale_r(34) - 2 * gap();
+  const int size = tall() ? lv_display_get_physical_horizontal_resolution(NULL) - 2 * gap()
+                          : lv_display_get_physical_vertical_resolution(NULL) - scale_r(34) - 2 * gap();
   lv_obj_add_style(plate, &styles().row_card, 0);
   lv_obj_set_style_bg_grad_dir(plate, LV_GRAD_DIR_NONE, 0);
   lv_obj_set_style_bg_color(plate, col(SURFACE), 0);
   lv_obj_set_size(plate, size, size);
-  lv_obj_clear_flag(plate, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(plate, false);
   for (const lv_event_code_t code : {LV_EVENT_DRAW_MAIN_END, LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED,
                                      LV_EVENT_LONG_PRESSED}) {
     lv_obj_add_event_cb(plate, &ExcludeObjectPanel::on_plate, code, this);
@@ -98,7 +99,7 @@ ExcludeObjectPanel::ExcludeObjectPanel(KWebSocketClient &websocket_client, std::
   const lv_font_t *font = lv_obj_get_style_text_font(list, LV_PART_ITEMS);
   lv_obj_set_style_pad_ver(list, (scale_r(35) - lv_font_get_line_height(font)) / 2, LV_PART_ITEMS);
   manage_scroll(list);
-  for (const lv_event_code_t code : {LV_EVENT_VALUE_CHANGED, LV_EVENT_DRAW_PART_BEGIN, LV_EVENT_DRAW_PART_END}) {
+  for (const lv_event_code_t code : {LV_EVENT_VALUE_CHANGED, LV_EVENT_DRAW_MAIN_END}) {
     lv_obj_add_event_cb(list, &ExcludeObjectPanel::on_list, code, this);
   }
   lv_obj_set_size(exclude_btn, LV_PCT(100), scale_r(46));
@@ -113,7 +114,7 @@ ExcludeObjectPanel::ExcludeObjectPanel(KWebSocketClient &websocket_client, std::
 
 ExcludeObjectPanel::~ExcludeObjectPanel() {
   ws.unregister_notify_update(this);
-  lv_obj_del(panel_cont);
+  lv_obj_delete(panel_cont);
 }
 
 void ExcludeObjectPanel::foreground() {
@@ -203,9 +204,9 @@ void ExcludeObjectPanel::load_objects() {
 
   const auto show = [](lv_obj_t *obj, bool shown) {
     if (shown) {
-      lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, false);
     } else {
-      lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(obj, true);
     }
   };
   show(plate, !objects.empty());
@@ -256,7 +257,7 @@ void ExcludeObjectPanel::set_zoom(double z) {
 void ExcludeObjectPanel::update_buttons() {
   const auto enable = [](lv_obj_t *button, bool enabled) {
     if (enabled) {
-      lv_obj_clear_state(button, LV_STATE_DISABLED);
+      lv_obj_remove_state(button, LV_STATE_DISABLED);
     } else {
       lv_obj_add_state(button, LV_STATE_DISABLED);
     }
@@ -288,32 +289,32 @@ double ExcludeObjectPanel::px_per_mm() const {
 lv_point_t ExcludeObjectPanel::to_px(const Point &p) const {
   const double scale = px_per_mm();
   const lv_area_t &area = plate->coords;
-  return {(lv_coord_t)std::lround((area.x1 + area.x2) / 2.0 + (p.x - view.x) * scale),
-          (lv_coord_t)std::lround((area.y1 + area.y2) / 2.0 - (p.y - view.y) * scale)};
+  return {(int32_t)std::lround((area.x1 + area.x2) / 2.0 + (p.x - view.x) * scale),
+          (int32_t)std::lround((area.y1 + area.y2) / 2.0 - (p.y - view.y) * scale)};
 }
 
 // The x where each row of the polygon starts and stops being inside it.
-static void crossings(const std::vector<lv_point_t> &outline, lv_coord_t y, std::vector<lv_coord_t> *out) {
+static void crossings(const std::vector<lv_point_t> &outline, int32_t y, std::vector<int32_t> *out) {
   out->clear();
   for (size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
     const lv_point_t &a = outline[i], &b = outline[j];
     if ((a.y > y) != (b.y > y)) {
-      out->push_back(a.x + (lv_coord_t)((int32_t)(y - a.y) * (b.x - a.x) / (b.y - a.y)));
+      out->push_back(a.x + (int32_t)((int32_t)(y - a.y) * (b.x - a.x) / (b.y - a.y)));
     }
   }
   std::sort(out->begin(), out->end());
 }
 
 // LVGL's own polygons have to be convex; an L or a ring is not.
-static void fill_polygon(lv_draw_ctx_t *ctx, const std::vector<lv_point_t> &outline, lv_color_t colour, lv_opa_t opa) {
+static void fill_polygon(lv_layer_t *ctx, const std::vector<lv_point_t> &outline, lv_color_t colour, lv_opa_t opa) {
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
   dsc.bg_color = colour;
   dsc.bg_opa = opa;
   const auto by_y = [](const lv_point_t &a, const lv_point_t &b) { return a.y < b.y; };
   const auto ends = std::minmax_element(outline.begin(), outline.end(), by_y);
-  std::vector<lv_coord_t> row;
-  for (lv_coord_t y = std::max(ends.first->y, ctx->clip_area->y1); y <= std::min(ends.second->y, ctx->clip_area->y2); y++) {
+  std::vector<int32_t> row;
+  for (int32_t y = std::max(ends.first->y, ctx->_clip_area.y1); y <= std::min(ends.second->y, ctx->_clip_area.y2); y++) {
     crossings(outline, y, &row);
     for (size_t i = 0; i + 1 < row.size(); i += 2) {
       const lv_area_t span = {row[i], y, row[i + 1], y};
@@ -323,16 +324,14 @@ static void fill_polygon(lv_draw_ctx_t *ctx, const std::vector<lv_point_t> &outl
 }
 
 void ExcludeObjectPanel::draw_plate(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_layer_t *ctx = lv_event_get_layer(e);
   // off the card's rounded corners
   lv_area_t inside = plate->coords;
   lv_area_increase(&inside, -radius_md() / 3, -radius_md() / 3);
-  lv_area_t clip;
-  if (!_lv_area_intersect(&clip, ctx->clip_area, &inside)) {
+  const Draw::Clip clip(ctx, inside);
+  if (!clip.visible()) {
     return;
   }
-  const lv_area_t *before = ctx->clip_area;
-  ctx->clip_area = &clip;
 
   lv_draw_line_dsc_t line;
   lv_draw_line_dsc_init(&line);
@@ -340,7 +339,7 @@ void ExcludeObjectPanel::draw_plate(lv_event_t *e) {
   line.width = 1;
   const auto draw = [&](const Point &a, const Point &b) {
     const lv_point_t from = to_px(a), to = to_px(b);
-    lv_draw_line(ctx, &line, &from, &to);
+    Draw::line(ctx, line, from, to);
   };
   for (double x = bed_low.x + GRID_MM; x < bed_high.x; x += GRID_MM) {
     draw({x, bed_low.y}, {x, bed_high.y});
@@ -372,7 +371,7 @@ void ExcludeObjectPanel::draw_plate(lv_event_t *e) {
     line.opa = object.excluded && !chosen ? LV_OPA_60 : LV_OPA_COVER;
     line.round_start = line.round_end = 1;
     for (size_t i = 0; i < outline.size(); i++) {
-      lv_draw_line(ctx, &line, &outline[i], &outline[(i + 1) % outline.size()]);
+      Draw::line(ctx, line, outline[i], outline[(i + 1) % outline.size()]);
     }
   }
   // the numbers over all of them
@@ -381,52 +380,56 @@ void ExcludeObjectPanel::draw_plate(lv_event_t *e) {
   for (size_t i = 0; i < objects.size(); i++) {
     const Object &object = objects[i];
     const lv_point_t middle = to_px({(object.low.x + object.high.x) / 2, (object.low.y + object.high.y) / 2});
-    const lv_coord_t x = middle.x - size / 2, y = middle.y - size / 2;
+    const int32_t x = middle.x - size / 2, y = middle.y - size / 2;
     const double across = std::min(object.high.x - object.low.x, object.high.y - object.low.y) * px_per_mm();
     if (object.name == selected_name && across < size + scale_r(8)) {
       // a small object is all number: its outline would not show
       box.border_color = col(TEXT);
       box.border_width = scale_r(2);
       box.radius = LV_RADIUS_CIRCLE;
-      lv_area_t ring = {x, y, (lv_coord_t)(x + size - 1), (lv_coord_t)(y + size - 1)};
+      lv_area_t ring = {x, y, (int32_t)(x + size - 1), (int32_t)(y + size - 1)};
       lv_area_increase(&ring, scale_r(3), scale_r(3));
       lv_draw_rect(ctx, &box, &ring);
     }
     draw_marker(ctx, x, y, size, std::to_string(i + 1), font, object_colour(object.excluded, object.printing),
                 object.excluded);
   }
-  ctx->clip_area = before;
 }
 
-void ExcludeObjectPanel::draw_row(lv_event_t *e) {
-  lv_obj_draw_part_dsc_t *part = lv_event_get_draw_part_dsc(e);
-  if (part->part != LV_PART_ITEMS || part->id >= objects.size()) {
-    return;
-  }
-  const Object &object = objects[part->id];
-  if (lv_event_get_code(e) == LV_EVENT_DRAW_PART_BEGIN) {
-    if (object.name == selected_name) {
-      part->rect_dsc->bg_color = lv_color_mix(theme_primary(), col(SURFACE), LV_OPA_40);
+void ExcludeObjectPanel::draw_rows(lv_event_t *e) {
+  Draw::rows(e, [this](lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+    if (index < objects.size()) {
+      draw_row(ctx, index, row);
     }
-    return;
+  });
+}
+
+void ExcludeObjectPanel::draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row) {
+  const Object &object = objects[index];
+  if (object.name == selected_name) {
+    lv_draw_rect_dsc_t chosen;
+    lv_draw_rect_dsc_init(&chosen);
+    chosen.bg_color = lv_color_mix(theme_primary(), col(SURFACE), LV_OPA_40);
+    lv_area_t inside = row;
+    inside.y2 -= lv_obj_get_style_border_width(list, LV_PART_ITEMS);
+    lv_draw_rect(ctx, &chosen, &inside);
   }
-  const lv_area_t &row = *part->draw_area;
-  const lv_coord_t middle = (row.y1 + row.y2) / 2;
+  const int32_t middle = (row.y1 + row.y2) / 2;
   const int size = marker_size();
   const lv_color_t colour = object_colour(object.excluded, object.printing);
-  draw_marker(part->draw_ctx, row.x1 + gap(), middle - size / 2, size, std::to_string(part->id + 1), scale_font(12),
+  draw_marker(ctx, row.x1 + gap(), middle - size / 2, size, std::to_string(index + 1), scale_font(12),
               colour, object.excluded);
 
   const lv_font_t *big = scale_font(14);
   const lv_font_t *small = scale_font(11);
   const char *note = object.excluded ? "Excluded" : object.printing ? "Printing now" : nullptr;
   const int height = lv_font_get_line_height(big) + (note == nullptr ? 0 : lv_font_get_line_height(small));
-  lv_area_t line = {(lv_coord_t)(row.x1 + 2 * gap() + size), (lv_coord_t)(middle - height / 2),
-                    (lv_coord_t)(row.x2 - gap()), row.y2};
-  draw_text(part->draw_ctx, line, object.label, big, col(object.excluded ? TEXT_DIM : TEXT));
+  lv_area_t line = {(int32_t)(row.x1 + 2 * gap() + size), (int32_t)(middle - height / 2),
+                    (int32_t)(row.x2 - gap()), row.y2};
+  draw_text(ctx, line, object.label, big, col(object.excluded ? TEXT_DIM : TEXT));
   if (note != nullptr) {
     line.y1 += lv_font_get_line_height(big);
-    draw_text(part->draw_ctx, line, I18n::tr(note), small, object.name == selected_name ? col(TEXT) : colour);
+    draw_text(ctx, line, I18n::tr(note), small, object.name == selected_name ? col(TEXT) : colour);
   }
 }
 
@@ -436,14 +439,14 @@ const ExcludeObjectPanel::Object *ExcludeObjectPanel::hit_test(const lv_point_t 
   const Object *hit = nullptr;
   double smallest = 0;
   std::vector<lv_point_t> outline;
-  std::vector<lv_coord_t> row;
+  std::vector<int32_t> row;
   for (const Object &object : objects) {
     outline.clear();
     for (const Point &p : object.outline) {
       outline.push_back(to_px(p));
     }
     crossings(outline, point.y, &row);
-    const bool in_outline = std::count_if(row.begin(), row.end(), [&](lv_coord_t x) { return x <= point.x; }) % 2 == 1;
+    const bool in_outline = std::count_if(row.begin(), row.end(), [&](int32_t x) { return x <= point.x; }) % 2 == 1;
     const lv_point_t middle = to_px({(object.low.x + object.high.x) / 2, (object.low.y + object.high.y) / 2});
     const int reach = marker_size() * 3 / 4;
     const bool on_number = std::abs(point.x - middle.x) <= reach && std::abs(point.y - middle.y) <= reach;
@@ -457,7 +460,7 @@ const ExcludeObjectPanel::Object *ExcludeObjectPanel::hit_test(const lv_point_t 
 }
 
 void ExcludeObjectPanel::touch(lv_event_t *e) {
-  lv_indev_t *indev = lv_indev_get_act();
+  lv_indev_t *indev = lv_indev_active();
   if (indev == NULL || confirm_mbox != nullptr) {
     return;
   }
@@ -517,7 +520,7 @@ void ExcludeObjectPanel::confirm_exclude() {
       self->ws.gcode_script(fmt::format("EXCLUDE_OBJECT NAME={}", self->pending_name));
     }
   };
-  confirm_mbox = create_configurable_dialog(lv_scr_act(), "Exclude Object", text.c_str(), options);
+  confirm_mbox = create_configurable_dialog(lv_screen_active(), "Exclude Object", text.c_str(), options);
 }
 
 void ExcludeObjectPanel::on_back(lv_event_t *e) {
@@ -536,11 +539,11 @@ void ExcludeObjectPanel::on_plate(lv_event_t *e) {
 void ExcludeObjectPanel::on_list(lv_event_t *e) {
   auto *self = static_cast<ExcludeObjectPanel *>(lv_event_get_user_data(e));
   if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) {
-    self->draw_row(e);
+    self->draw_rows(e);
     return;
   }
-  uint16_t row;
-  uint16_t column;
+  uint32_t row;
+  uint32_t column;
   lv_table_get_selected_cell(self->list, &row, &column);
   if (row >= self->objects.size()) {  // also LV_TABLE_CELL_NONE
     return;
@@ -554,7 +557,7 @@ void ExcludeObjectPanel::on_list(lv_event_t *e) {
 
 void ExcludeObjectPanel::on_zoom(lv_event_t *e) {
   auto *self = static_cast<ExcludeObjectPanel *>(lv_event_get_user_data(e));
-  const bool in = lv_event_get_current_target(e) == self->zoom_in_btn;
+  const bool in = lv_event_get_current_target_obj(e) == self->zoom_in_btn;
   const Object *object = self->selected();
   if (in && object != nullptr) {
     self->view = {(object->low.x + object->high.x) / 2, (object->low.y + object->high.y) / 2};

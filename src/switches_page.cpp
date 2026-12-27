@@ -87,7 +87,7 @@ std::vector<std::string> SwitchesPage::names() {
 }
 
 void SwitchesPage::open() {
-  const lv_coord_t scrolled = lv_obj_get_scroll_y(page);
+  const int32_t scrolled = lv_obj_get_scroll_y(page);
   close();
   for (const std::string &name : names()) {
     const size_t place = place_of(name);
@@ -105,7 +105,7 @@ void SwitchesPage::open() {
     controls[name] = control;
     show(name, is_on_now(name));
     lv_obj_add_event_cb(control, [](lv_event_t *e) {
-      static_cast<SwitchesPage *>(lv_event_get_user_data(e))->toggled(lv_event_get_target(e));
+      static_cast<SwitchesPage *>(lv_event_get_user_data(e))->toggled(lv_event_get_target_obj(e));
     }, LV_EVENT_VALUE_CHANGED, this);
   }
   Theme::refresh_scroll(page);
@@ -125,7 +125,7 @@ void SwitchesPage::show(const std::string &name, bool on) {
   if (on) {
     lv_obj_add_state(control->second, LV_STATE_CHECKED);
   } else {
-    lv_obj_clear_state(control->second, LV_STATE_CHECKED);
+    lv_obj_remove_state(control->second, LV_STATE_CHECKED);
   }
 }
 

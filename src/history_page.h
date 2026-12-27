@@ -46,7 +46,8 @@ class HistoryPage {
  private:
   void load();
   void refresh();
-  void draw_row(lv_event_t *e);
+  void draw_rows(lv_event_t *e);
+  void draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row);
 
   KWebSocketClient &ws;
   std::mutex &lv_lock;

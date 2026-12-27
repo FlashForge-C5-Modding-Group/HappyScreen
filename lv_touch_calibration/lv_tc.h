@@ -35,11 +35,11 @@ typedef struct {
  **********************/
 
 /**
- * Initialize a calibrated touch input driver.
- * @param indevDrv pointer to an input driver
- * @param readCb function pointer to read input driver data
+ * Have an input device calibrated.
+ * @param indev pointer to a pointer input device
+ * @param readCb function pointer to read what the device itself reports
  */
-void lv_tc_indev_drv_init(lv_indev_drv_t *indevDrv, void (*readCb)(struct _lv_indev_drv_t *indevDrv, lv_indev_data_t *data));
+void lv_tc_indev_init(lv_indev_t *indev, lv_indev_read_cb_t readCb);
 
 /**
  * Register a calibration screen to the modified input driver.

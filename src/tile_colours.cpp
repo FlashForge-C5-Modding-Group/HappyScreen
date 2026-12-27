@@ -39,9 +39,7 @@ std::string swatch_hex(size_t i) {
 }
 
 std::string hex_of(lv_color_t colour) {
-  lv_color32_t c;
-  c.full = lv_color_to32(colour);
-  return fmt::format("{:02X}{:02X}{:02X}", c.ch.red, c.ch.green, c.ch.blue);
+  return fmt::format("{:02X}{:02X}{:02X}", colour.red, colour.green, colour.blue);
 }
 
 }  // namespace
@@ -73,7 +71,7 @@ void TileColours::open(const std::string &id) {
     return row;
   };
   const auto add_box = [this](lv_obj_t *row, lv_event_cb_t clicked) {
-    lv_obj_t *button = lv_btn_create(row);
+    lv_obj_t *button = lv_button_create(row);
     lv_obj_set_size(button, 0, LV_PCT(100));
     lv_obj_set_flex_grow(button, 1);
     lv_obj_set_style_pad_all(button, 0, 0);
@@ -95,13 +93,13 @@ void TileColours::open(const std::string &id) {
   for (const Tile &tile : tiles) {
     lv_obj_t *button = add_box(strip, [](lv_event_t *e) {
       auto *self = static_cast<TileColours *>(lv_event_get_user_data(e));
-      self->selected = lv_obj_get_index(lv_event_get_current_target(e));
+      self->selected = lv_obj_get_index(lv_event_get_current_target_obj(e));
       self->refresh();
     });
-    lv_obj_t *icon = lv_img_create(button);
-    lv_img_set_src(icon, tile.icon);
-    lv_obj_set_style_img_recolor_opa(icon, LV_OPA_COVER, 0);
-    lv_obj_set_style_img_recolor(icon, col(ON_PRIMARY), 0);
+    lv_obj_t *icon = lv_image_create(button);
+    lv_image_set_src(icon, tile.icon);
+    lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
+    lv_obj_set_style_image_recolor(icon, col(ON_PRIMARY), 0);
     fit_img(icon, scale_r(24), scale_r(24));
     lv_obj_center(icon);
   }
@@ -111,7 +109,7 @@ void TileColours::open(const std::string &id) {
     const std::string hex = swatch_hex(i);
     lv_obj_t *swatch = add_box(swatches, [](lv_event_t *e) {
       static_cast<TileColours *>(lv_event_get_user_data(e))->choose(
-          swatch_hex(lv_obj_get_index(lv_event_get_current_target(e))));
+          swatch_hex(lv_obj_get_index(lv_event_get_current_target_obj(e))));
     });
     lv_color_t colour;
     parse_colour(hex, &colour);
@@ -140,8 +138,8 @@ void TileColours::open(const std::string &id) {
 void TileColours::close() {
   picker.close();
   if (overlay != nullptr) {
-    lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_del_async(overlay);  // one of its own buttons may be closing it
+    lv_obj_set_hidden(overlay, true);
+    lv_obj_delete_async(overlay);  // one of its own buttons may be closing it
     overlay = nullptr;
   }
 }
@@ -185,7 +183,7 @@ void TileColours::refresh() {
   mark(lv_obj_get_child(swatches, count), mine != all.end() && !preset);
   lv_label_set_text(title, tiles[selected].name);
   if (mine != all.end()) {
-    lv_obj_clear_state(reset, LV_STATE_DISABLED);
+    lv_obj_remove_state(reset, LV_STATE_DISABLED);
   } else {
     lv_obj_add_state(reset, LV_STATE_DISABLED);
   }

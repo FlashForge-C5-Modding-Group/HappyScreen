@@ -86,7 +86,7 @@ void NotificationBanner::render() {
   }
   if (current < 0) {
     if (container) {
-      lv_obj_add_flag(container, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(container, true);
     }
     return;
   }
@@ -102,19 +102,20 @@ void NotificationBanner::render() {
     lv_obj_set_style_text_font(container, scale_font(12), 0);
     lv_obj_set_flex_flow(container, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(container, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(container, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(container, false);
+    lv_obj_set_clickable(container, false);
     lv_obj_add_event_cb(container, [](lv_event_t *e) {
       static_cast<NotificationBanner *>(e->user_data)->open_log();
     }, LV_EVENT_CLICKED, this);
     label = lv_label_create(container);
     lv_obj_set_width(label, 0);
     lv_obj_set_flex_grow(label, 1);
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
 
     // The close button fits a text line; its touch area extends into the padding.
     const auto height = lv_font_get_line_height(lv_obj_get_style_text_font(label, LV_PART_MAIN));
     auto button = [&](const char *text, int width) {
-      lv_obj_t *btn = lv_btn_create(container);
+      lv_obj_t *btn = lv_button_create(container);
       lv_obj_set_size(btn, width, height);
       lv_obj_set_ext_click_area(btn, scale_r(4));
       lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
@@ -132,14 +133,14 @@ void NotificationBanner::render() {
     }, LV_EVENT_CLICKED, this);
   }
   const auto &message = messages[current];
-  lv_obj_clear_flag(container, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(container, false);
   // only errors and warnings are in the log
   if (message.level == Level::Info) {
-    lv_obj_clear_flag(container, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(container, false);
   } else {
-    lv_obj_add_flag(container, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(container, true);
   }
-  lv_obj_move_foreground(container);
+  lv_obj_move_to_index(container, -1);
   const lv_color_t background = col(message.level == Level::Error ? DANGER :
                                     message.level == Level::Warning ? WARNING : TEXT);
   lv_obj_set_style_bg_color(container, background, 0);

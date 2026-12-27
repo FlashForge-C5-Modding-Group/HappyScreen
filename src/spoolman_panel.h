@@ -49,7 +49,8 @@ class SpoolmanPanel {
   void repopulate();
   void handle_active_id_update(json &j);
   void handle_row();
-  void draw_row(lv_event_t *e);
+  void draw_rows(lv_event_t *e);
+  void draw_row(lv_layer_t *ctx, uint32_t index, const lv_area_t &row);
   void end_pick();
   void hide();
   void set_title();

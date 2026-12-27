@@ -1,4 +1,5 @@
 #include "position_page.h"
+#include "draw.h"
 #include "config.h"
 #include "i18n.h"
 #include "icons.h"
@@ -154,7 +155,7 @@ void PositionPage::open(int thick, const Travel &now) {
   lv_obj_set_style_bg_color(map, col(SURFACE), 0);
   lv_obj_set_style_pad_all(map, 0, 0);
   lv_obj_set_style_border_width(map, 0, 0);
-  lv_obj_clear_flag(map, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(map, false);
   const int size = upright ? lv_obj_get_content_width(body) : lv_obj_get_content_height(body);
   lv_obj_set_size(map, size, size);
   lv_obj_add_event_cb(map, [](lv_event_t *e) {
@@ -170,7 +171,7 @@ void PositionPage::open(int thick, const Travel &now) {
   lv_obj_set_style_bg_opa(nozzle, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(nozzle, scale_r(2), 0);
   lv_obj_set_style_border_color(nozzle, col(TEXT), 0);
-  lv_obj_clear_flag(nozzle, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(nozzle, false);
 
   // beside it, or in two rows under it
   auto *side = create_row(body);
@@ -183,7 +184,7 @@ void PositionPage::open(int thick, const Travel &now) {
   lv_obj_set_flex_flow(top, upright ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
   auto *card = lv_obj_create(top);
   lv_obj_add_style(card, &styles().row_card, 0);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(card, false);
   lv_obj_set_style_pad_ver(card, 0, 0);
   lv_obj_set_size(card, upright ? 0 : LV_PCT(100), upright ? LV_PCT(100) : 0);
   lv_obj_set_flex_grow(card, 1);
@@ -223,7 +224,7 @@ void PositionPage::close() {
   close_area();
   header.reset();
   if (page != nullptr) {
-    lv_obj_del(page);
+    lv_obj_delete(page);
     page = nullptr;
   }
 }
@@ -255,13 +256,13 @@ PositionPage::View PositionPage::view() const {
 }
 
 void PositionPage::draw_bed(lv_event_t *e) {
-  auto *ctx = lv_event_get_draw_ctx(e);
+  auto *ctx = lv_event_get_layer(e);
   const View v = view();
   const auto x_px = [&](double x) {
-    return static_cast<lv_coord_t>(map->coords.x1 + std::lround(v.x + (x - travel.low[0]) * v.scale));
+    return static_cast<int32_t>(map->coords.x1 + std::lround(v.x + (x - travel.low[0]) * v.scale));
   };
   const auto y_px = [&](double y) {
-    return static_cast<lv_coord_t>(map->coords.y1 + std::lround(v.y - (y - travel.low[1]) * v.scale));
+    return static_cast<int32_t>(map->coords.y1 + std::lround(v.y - (y - travel.low[1]) * v.scale));
   };
   const lv_area_t bed = {x_px(travel.low[0]), y_px(travel.high[1]), x_px(travel.high[0]), y_px(travel.low[1])};
   const lv_area_t allowed = {x_px(travel.from[0]), y_px(travel.to[1]), x_px(travel.to[0]), y_px(travel.from[1])};
@@ -271,11 +272,11 @@ void PositionPage::draw_bed(lv_event_t *e) {
   line.width = 1;
   for (double x = std::ceil(travel.low[0] / GRID_MM + 0.1) * GRID_MM; x < travel.high[0]; x += GRID_MM) {
     const lv_point_t from = {x_px(x), bed.y1}, to = {x_px(x), bed.y2};
-    lv_draw_line(ctx, &line, &from, &to);
+    Draw::line(ctx, line, from, to);
   }
   for (double y = std::ceil(travel.low[1] / GRID_MM + 0.1) * GRID_MM; y < travel.high[1]; y += GRID_MM) {
     const lv_point_t from = {bed.x1, y_px(y)}, to = {bed.x2, y_px(y)};
-    lv_draw_line(ctx, &line, &from, &to);
+    Draw::line(ctx, line, from, to);
   }
   lv_draw_rect_dsc_t box;
   lv_draw_rect_dsc_init(&box);
@@ -296,7 +297,7 @@ void PositionPage::draw_bed(lv_event_t *e) {
   lv_draw_rect(ctx, &box, &bed);
 
   const lv_font_t *font = scale_font(12);
-  lv_area_t text = {bed.x1, static_cast<lv_coord_t>(bed.y1 + gap()), bed.x2, bed.y2};
+  lv_area_t text = {bed.x1, static_cast<int32_t>(bed.y1 + gap()), bed.x2, bed.y2};
   draw_text(ctx, text, refused ? I18n::tr("No-go area") : I18n::tr("Tap to move there"), font,
             refused ? col(WARNING) : col(TEXT_DIM), LV_TEXT_ALIGN_CENTER);
   text.y1 = bed.y2 - gap() - lv_font_get_line_height(font);
@@ -305,7 +306,7 @@ void PositionPage::draw_bed(lv_event_t *e) {
 
 void PositionPage::tapped() {
   lv_point_t point;
-  lv_indev_get_point(lv_indev_get_act(), &point);
+  lv_indev_get_point(lv_indev_active(), &point);
   const View v = view();
   // beside the bed is its edge
   const double x = std::max(travel.low[0], std::min(std::round(travel.low[0] + (point.x - map->coords.x1 - v.x) / v.scale),
@@ -330,7 +331,7 @@ void PositionPage::go(double x, double y) {
 // with it, stays in reach.
 void PositionPage::open_area() {
   auto *box = create_popout(&sheet, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       lv_async_call([](void *p) { static_cast<PositionPage *>(p)->close_area(); }, lv_event_get_user_data(e));
     }
   }, this);
@@ -367,7 +368,7 @@ void PositionPage::open_area() {
       }
       edges[i] = button(line, "", [](lv_event_t *e) {
         auto *self = static_cast<PositionPage *>(lv_event_get_user_data(e));
-        self->ask(std::find(self->edges.begin(), self->edges.end(), lv_event_get_current_target(e)) - self->edges.begin());
+        self->ask(std::find(self->edges.begin(), self->edges.end(), lv_event_get_current_target_obj(e)) - self->edges.begin());
       });
       paint(edges[i], theme_primary(), LV_STATE_CHECKED);  // while the keypad is open for it
     }
@@ -393,7 +394,7 @@ void PositionPage::open_area() {
 void PositionPage::close_area() {
   if (sheet != nullptr) {
     numpad.reset();
-    lv_obj_del(sheet);
+    lv_obj_delete(sheet);
     sheet = nullptr;
   }
 }

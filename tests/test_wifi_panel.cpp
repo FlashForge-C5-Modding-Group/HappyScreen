@@ -1,3 +1,5 @@
+#include "test_display.h"
+#include "simple_dialog.h"
 #include "config.h"
 #include "guppyscreen.h"
 #include "i18n_hooks.h"
@@ -70,10 +72,10 @@ std::string WpaEvent::send_command(const std::string &command) {
 }
 
 static lv_obj_t *find_object(lv_obj_t *parent, const lv_obj_class_t *type) {
-  if (lv_obj_check_type(parent, type) && !lv_obj_has_flag(parent, LV_OBJ_FLAG_HIDDEN)) {
+  if (lv_obj_check_type(parent, type) && !lv_obj_is_hidden(parent)) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *found = find_object(lv_obj_get_child(parent, i), type)) {
       return found;
     }
@@ -86,7 +88,7 @@ static lv_obj_t *find_label(lv_obj_t *parent, const char *text) {
       std::strcmp(lv_label_get_text(parent), text) == 0) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *found = find_label(lv_obj_get_child(parent, i), text)) {
       return found;
     }
@@ -107,14 +109,14 @@ static void expire_scan(WifiPanel &panel) {
   assert(scan_timer(panel));
   lv_timer_ready(scan_timer(panel));
   lv_timer_handler();
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_update_layout(lv_screen_active());
   assert(!scan_timer(panel));
-  assert(!find_object(lv_scr_act(), &lv_spinner_class));
+  assert(!find_object(lv_screen_active(), &lv_spinner_class));
 }
 
 static void event(WifiPanel &panel, const char *event) {
   panel.handle_wpa_event(event);
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_update_layout(lv_screen_active());
 }
 
 static lv_obj_t *visible(lv_obj_t *parent, const char *text) {
@@ -123,17 +125,17 @@ static lv_obj_t *visible(lv_obj_t *parent, const char *text) {
 }
 
 static bool is_row(lv_obj_t *obj) {
-  return lv_obj_check_type(obj, &lv_btn_class) && lv_obj_get_child_cnt(obj) == 4;
+  return lv_obj_check_type(obj, &lv_button_class) && lv_obj_get_child_count(obj) == 4;
 }
 
 // the networks listed, from the top, without the one the card shows
 static std::vector<lv_obj_t *> rows(lv_obj_t *parent = nullptr) {
   std::vector<lv_obj_t *> found;
-  parent = parent != nullptr ? parent : lv_scr_act();
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  parent = parent != nullptr ? parent : lv_screen_active();
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     auto *child = lv_obj_get_child(parent, i);
     if (is_row(child)) {
-      if (!lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) {
+      if (!lv_obj_is_hidden(child)) {
         found.push_back(child);
       }
       continue;
@@ -157,12 +159,12 @@ static lv_obj_t *row_of(const std::string &name) {
 
 static void tap(lv_obj_t *obj) {
   assert(obj);
-  lv_event_send(obj, LV_EVENT_CLICKED, nullptr);
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_send_event(obj, LV_EVENT_CLICKED, nullptr);
+  lv_obj_update_layout(lv_screen_active());
   lv_obj_update_layout(lv_layer_top());
 }
 
-static void assert_wifi_cleared() { assert(rows().empty() && !find_label(lv_scr_act(), "No networks found")); }
+static void assert_wifi_cleared() { assert(rows().empty() && !find_label(lv_screen_active(), "No networks found")); }
 
 static void poll_ethernet(WifiPanel &panel) {
   lv_timer_t *poll_timer = nullptr;
@@ -176,7 +178,7 @@ static void poll_ethernet(WifiPanel &panel) {
   const int commands_before = commands;
   lv_timer_ready(poll_timer);
   lv_timer_handler();
-  lv_obj_update_layout(lv_scr_act());
+  lv_obj_update_layout(lv_screen_active());
   assert(commands == commands_before); // Ethernet updates never wait for WPA.
 }
 
@@ -184,12 +186,19 @@ static bool sent(const char *command) {
   return std::find(command_history.begin(), command_history.end(), command) != command_history.end();
 }
 
+static int32_t width_of(const std::string &text, const lv_font_t *font) {
+  lv_text_attributes_t attributes{};
+  return lv_text_get_width(text.c_str(), text.size(), font, &attributes);
+}
+
 static void assert_ssid_glyphs(const lv_font_t *font) {
   for (uint32_t letter : {0x0401, 0x0404, 0x0407, 0x0410, 0x042F, 0x0451}) {
     lv_font_glyph_dsc_t glyph;
     assert(lv_font_get_glyph_dsc(font, &glyph, letter, 0) && !glyph.is_placeholder);
     assert(glyph.box_w && glyph.box_h);
-    assert(lv_font_get_glyph_bitmap(glyph.resolved_font, letter));
+    auto *drawn = lv_draw_buf_create(glyph.box_w, glyph.box_h, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO);
+    assert(lv_font_get_glyph_bitmap(&glyph, drawn));
+    lv_draw_buf_destroy(drawn);
   }
   const uint32_t base_glyphs[] = {'A', '0', 0xF1EB};
   for (uint32_t letter : base_glyphs) {
@@ -204,10 +213,23 @@ static void assert_ssid_glyphs(const lv_font_t *font) {
 #endif
 }
 
+static lv_obj_t *find_dialog(lv_obj_t *parent) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+    auto *child = lv_obj_get_child(parent, i);
+    if (is_simple_dialog(child)) {
+      return child;
+    }
+    if (auto *found = find_dialog(child)) {
+      return found;
+    }
+  }
+  return nullptr;
+}
+
 static void close_dialog() {
-  auto *dialog = find_object(lv_layer_top(), &lv_msgbox_class);
+  auto *dialog = find_dialog(lv_layer_top());
   assert(dialog);
-  lv_obj_del(lv_obj_get_parent(dialog));
+  lv_obj_delete(lv_obj_get_parent(dialog));
 }
 
 static void expire_attempt(WifiPanel &panel) {
@@ -215,7 +237,7 @@ static void expire_attempt(WifiPanel &panel) {
     if (timer->timer_cb == WifiPanel::_handle_connection_timeout && timer->user_data == &panel) {
       lv_timer_ready(timer);
       lv_timer_handler();
-      lv_obj_update_layout(lv_scr_act());
+      lv_obj_update_layout(lv_screen_active());
       return;
     }
   }
@@ -234,17 +256,17 @@ static void test_connecting(std::mutex &lock) {
   WifiPanel panel(lock);
   panel.foreground();
   panel.start_network();
-  assert(!visible(lv_scr_act(), "Not connected"));  // nothing is claimed before supplicant answers
+  assert(!visible(lv_screen_active(), "Not connected"));  // nothing is claimed before supplicant answers
   event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
   // the card has the connection; saved ones lead, then by the best signal
-  assert(visible(lv_scr_act(), "Home") && visible(lv_scr_act(), "192.168.1.40"));
+  assert(visible(lv_screen_active(), "Home") && visible(lv_screen_active(), "192.168.1.40"));
   auto listed = rows();
   assert(listed.size() == 3);
   assert(text_of(listed[0], 0) == "Office" && text_of(listed[0], 1) == "Saved");
   assert(text_of(listed[1], 0) == "Far" && text_of(listed[1], 1).empty());
   assert(text_of(listed[2], 0) == "Cafe" && text_of(listed[2], 1) == "No password");
-  assert(!lv_obj_has_flag(lv_obj_get_child(listed[0], 2), LV_OBJ_FLAG_HIDDEN));
-  assert(lv_obj_has_flag(lv_obj_get_child(listed[1], 2), LV_OBJ_FLAG_HIDDEN));
+  assert(!lv_obj_is_hidden(lv_obj_get_child(listed[0], 2)));
+  assert(lv_obj_is_hidden(lv_obj_get_child(listed[1], 2)));
 
   // supplicant scanning by itself does not move the list
   results = normal_results;
@@ -254,7 +276,7 @@ static void test_connecting(std::mutex &lock) {
   // a saved network connects at a tap; without an answer the old one returns
   command_history.clear();
   tap(row_of("Office"));
-  assert(sent("SELECT_NETWORK 1") && visible(lv_scr_act(), "Connecting...") && !row_of("Office"));
+  assert(sent("SELECT_NETWORK 1") && visible(lv_screen_active(), "Connecting...") && !row_of("Office"));
   assert(row_of("Home"));
   command_history.clear();
   tap(row_of("Home"));  // changing one's mind is allowed
@@ -263,7 +285,7 @@ static void test_connecting(std::mutex &lock) {
   expire_attempt(panel);
   assert(sent("ENABLE_NETWORK all"));
   assert(text_of(row_of("Office"), 1) == "Could not connect");
-  assert(visible(lv_scr_act(), "192.168.1.40") && !row_of("Home"));
+  assert(visible(lv_screen_active(), "192.168.1.40") && !row_of("Home"));
 
   // an open one needs no password
   command_history.clear();
@@ -278,7 +300,7 @@ static void test_connecting(std::mutex &lock) {
   saved_networks = networks_header + "0\tHome\tany\t\n1\tOffice\tany\t\n7\tCafe\tany\t[CURRENT]\n";
   event(panel, "<3>CTRL-EVENT-CONNECTED - id=7");
   assert(sent("SAVE_CONFIG") && !sent("REMOVE_NETWORK 7"));
-  assert(!row_of("Cafe") && row_of("Home") && visible(lv_scr_act(), "Cafe"));
+  assert(!row_of("Cafe") && row_of("Home") && visible(lv_screen_active(), "Cafe"));
 
   // a secured one asks, and the cross leaves everything as it was
   command_history.clear();
@@ -286,7 +308,7 @@ static void test_connecting(std::mutex &lock) {
   assert(visible(lv_layer_top(), "Connect to Far") && command_history.back() == "LIST_NETWORKS");
   tap(lv_obj_get_parent(visible(lv_layer_top(), LV_SYMBOL_CLOSE)));
   assert(!visible(lv_layer_top(), "Connect to Far") && !sent("ENABLE_NETWORK all"));
-  assert(visible(lv_scr_act(), "Cafe") && visible(lv_scr_act(), "192.168.1.40"));
+  assert(visible(lv_screen_active(), "Cafe") && visible(lv_screen_active(), "192.168.1.40"));
 
   // forgetting the bin's network and the card's
   tap(lv_obj_get_child(row_of("Office"), 2));
@@ -297,9 +319,9 @@ static void test_connecting(std::mutex &lock) {
   assert(sent("REMOVE_NETWORK 1"));
   close_dialog();
   assert(text_of(row_of("Office"), 1).empty());
-  tap(lv_obj_get_parent(visible(lv_scr_act(), "Forget")));
+  tap(lv_obj_get_parent(visible(lv_screen_active(), "Forget")));
   panel.remove_network(1);
-  assert(sent("REMOVE_NETWORK 7") && visible(lv_scr_act(), "Not connected") && row_of("Cafe"));
+  assert(sent("REMOVE_NETWORK 7") && visible(lv_screen_active(), "Not connected") && row_of("Cafe"));
   close_dialog();
   interface_ips.clear();
   results = normal_results;
@@ -357,12 +379,12 @@ static void test_update_changes() {
 #endif
 
 static void test_fit_text() {
-  auto *box = lv_obj_create(lv_scr_act());
+  auto *box = lv_obj_create(lv_screen_active());
   auto *label = lv_label_create(box);
   const auto *base = Theme::scale_font(18);
   lv_obj_set_style_text_font(label, base, 0);
   const std::string longer = "Firmware Restart";  // fits in a smaller size
-  lv_obj_set_width(label, lv_txt_get_width(longer.c_str(), longer.size(), Theme::scale_font(14), 0, LV_TEXT_FLAG_NONE) + 2);
+  lv_obj_set_width(label, width_of(longer, Theme::scale_font(14)) + 2);
   Theme::fit_text(label);
   const auto font = [&] {
     lv_obj_update_layout(box);
@@ -377,8 +399,8 @@ static void test_fit_text() {
   const std::string endless(80, 'w');
   lv_label_set_text(label, endless.c_str());
   font();
-  assert(lv_label_get_long_mode(label) == LV_LABEL_LONG_DOT && lv_obj_get_height(label) == height);
-  lv_obj_set_width(label, lv_txt_get_width(endless.c_str(), endless.size(), base, 0, LV_TEXT_FLAG_NONE) + 2);
+  assert(lv_label_get_long_mode(label) == LV_LABEL_LONG_MODE_DOTS && lv_obj_get_height(label) == height);
+  lv_obj_set_width(label, width_of(endless, base) + 2);
   assert(font() == base && endless == lv_label_get_text(label));  // room again
   lv_obj_set_style_text_font(label, Theme::scale_font(14), 0);
   assert(font() == Theme::scale_font(14));
@@ -389,10 +411,10 @@ static void test_fit_text() {
   Theme::set_fit_font(label, shrunk);
   lv_obj_set_width(label, Theme::scale_w(300));
   assert(shrunk != Theme::scale_font(14) && font() == shrunk);
-  lv_obj_del(box);
+  lv_obj_delete(box);
 
   // a button's text fits the button, whichever order they are sized in
-  auto *button = Theme::create_text_btn(lv_scr_act(), "Restore everything", nullptr, nullptr);
+  auto *button = Theme::create_text_btn(lv_screen_active(), "Restore everything", nullptr, nullptr);
   lv_obj_update_layout(button);
   auto *text = lv_obj_get_child(button, 0);
   const auto *normal = lv_obj_get_style_text_font(text, LV_PART_MAIN);
@@ -400,7 +422,7 @@ static void test_fit_text() {
   lv_obj_update_layout(button);
   assert(lv_obj_get_style_text_font(text, LV_PART_MAIN)->line_height < normal->line_height ||
          normal == Theme::scale_font(1));
-  lv_obj_del(button);
+  lv_obj_delete(button);
 }
 
 static void test_ssid_names(std::mutex &lock) {
@@ -418,8 +440,8 @@ static void test_ssid_names(std::mutex &lock) {
     WifiPanel panel(lock);
     panel.foreground();
     event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
-    auto *name = visible(lv_scr_act(), u8"Хоризонт");
-    assert(name && visible(lv_scr_act(), "192.168.1.40") && row_of(u8"Café") && rows().size() == 2);
+    auto *name = visible(lv_screen_active(), u8"Хоризонт");
+    assert(name && visible(lv_screen_active(), "192.168.1.40") && row_of(u8"Café") && rows().size() == 2);
     assert_ssid_glyphs(lv_obj_get_style_text_font(name, LV_PART_MAIN));
 
     // A decoded label must still select/forget the original saved network.
@@ -525,25 +547,25 @@ static void test_ethernet_without_wifi(std::mutex &lock) {
   WifiPanel panel(lock);
   panel.foreground();
   panel.start_network();
-  lv_obj_update_layout(lv_scr_act());
-  assert(visible(lv_scr_act(), "Ethernet"));
-  auto *ethernet = lv_obj_get_parent(find_label(lv_scr_act(), "Ethernet"));
+  lv_obj_update_layout(lv_screen_active());
+  assert(visible(lv_screen_active(), "Ethernet"));
+  auto *ethernet = lv_obj_get_parent(find_label(lv_screen_active(), "Ethernet"));
   assert(text_of(ethernet, 1) == "192.168.1.10");
-  assert(!lv_obj_has_flag(ethernet, LV_OBJ_FLAG_CLICKABLE));
+  assert(!lv_obj_is_clickable(ethernet));
   assert(commands == commands_before); // Visible before any supplicant response.
 
   expire_scan(panel);
-  auto *error = find_label(lv_scr_act(), "Wi-Fi scan timed out. Please try again.");
+  auto *error = find_label(lv_screen_active(), "Wi-Fi scan timed out. Please try again.");
   assert(error && lv_obj_is_visible(error) && lv_obj_is_visible(ethernet));
   lv_area_t ethernet_bounds, error_bounds;
   lv_obj_get_coords(ethernet, &ethernet_bounds);
   lv_obj_get_coords(lv_obj_get_parent(error), &error_bounds);
   assert(ethernet_bounds.y2 < error_bounds.y1);
-  assert(error_bounds.y2 < lv_disp_get_ver_res(nullptr));
+  assert(error_bounds.y2 < lv_display_get_vertical_resolution(nullptr));
 
-  auto *retry = find_label(lv_scr_act(), "Retry");
+  auto *retry = find_label(lv_screen_active(), "Retry");
   assert(retry && lv_obj_is_visible(retry));
-  lv_event_send(lv_obj_get_parent(retry), LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(lv_obj_get_parent(retry), LV_EVENT_CLICKED, nullptr);
   results = normal_results;
   event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
   assert(lv_obj_is_visible(ethernet) && !lv_obj_is_visible(error));
@@ -553,13 +575,13 @@ static void test_ethernet_without_wifi(std::mutex &lock) {
   assert_wifi_cleared();
   assert(lv_obj_is_visible(ethernet));
   event(panel, "<3>CTRL-EVENT-SCAN-FAILED ret=-1");
-  error = find_label(lv_scr_act(), "Wi-Fi scan failed. Please try again.");
+  error = find_label(lv_screen_active(), "Wi-Fi scan failed. Please try again.");
   assert(error && lv_obj_is_visible(error) && lv_obj_is_visible(ethernet));
   assert_wifi_cleared();
   panel.foreground();
   results.clear();
   event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
-  error = find_label(lv_scr_act(), "Could not read Wi-Fi scan results. Please try again.");
+  error = find_label(lv_screen_active(), "Could not read Wi-Fi scan results. Please try again.");
   assert(error && lv_obj_is_visible(error) && lv_obj_is_visible(ethernet));
   assert_wifi_cleared();
 
@@ -584,25 +606,13 @@ int main(int argc, char **argv) {
   const bool small = argc > 1 && std::strcmp(argv[1], "--small") == 0;
   assert(Config::get_instance()->load("happyscreen.cfg"));
   lv_init();
-  static lv_color_t pixels[800];
-  lv_disp_draw_buf_t buffer;
-  lv_disp_draw_buf_init(&buffer, pixels, nullptr, 800);
-  lv_disp_drv_t driver;
-  lv_disp_drv_init(&driver);
-  driver.hor_res = small ? 480 : 800;
-  driver.ver_res = small ? 272 : 480;
-  driver.dpi = LV_DPI_DEF * driver.hor_res / 480;
-  driver.draw_buf = &buffer;
-  driver.flush_cb = [](lv_disp_drv_t *driver, const lv_area_t *, lv_color_t *) {
-    lv_disp_flush_ready(driver);
-  };
-  auto *display = lv_disp_drv_register(&driver);
+  auto *display = create_test_display(small ? 480 : 800, small ? 272 : 480);
   auto *theme = lv_theme_default_init(display, Theme::cfg_col("primary_colour"),
       Theme::cfg_col("secondary_colour"), true, Theme::scale_font(12));
   static lv_theme_t custom_theme = *theme;
   lv_theme_set_parent(&custom_theme, theme);
   lv_theme_set_apply_cb(&custom_theme, GuppyScreen::new_theme_apply_cb);
-  lv_disp_set_theme(display, &custom_theme);
+  lv_display_set_theme(display, &custom_theme);
   std::mutex lock;
 
   {
@@ -610,7 +620,7 @@ int main(int argc, char **argv) {
     panel.foreground();
     auto *timer = scan_timer(panel);
     assert(timer);
-    assert(find_object(lv_scr_act(), &lv_spinner_class));
+    assert(find_object(lv_screen_active(), &lv_spinner_class));
     panel.foreground();
     assert(scan_timer(panel) == timer); // Reopening must not postpone the deadline.
     assert(commands == 0);
@@ -619,20 +629,20 @@ int main(int argc, char **argv) {
 
     // Supplicant never attaches or never emits a completion event.
     expire_scan(panel);
-    auto *error = find_label(lv_scr_act(), "Wi-Fi scan timed out. Please try again.");
+    auto *error = find_label(lv_screen_active(), "Wi-Fi scan timed out. Please try again.");
     assert(error && lv_obj_is_visible(error));
-    auto *retry = find_label(lv_scr_act(), "Retry");
+    auto *retry = find_label(lv_screen_active(), "Retry");
     assert(retry && lv_obj_is_visible(retry));
-    lv_obj_update_layout(lv_scr_act());
+    lv_obj_update_layout(lv_screen_active());
     assert(lv_obj_get_scroll_bottom(lv_obj_get_parent(error)) == 0);
-    lv_event_send(lv_obj_get_parent(retry), LV_EVENT_CLICKED, nullptr);
+    lv_obj_send_event(lv_obj_get_parent(retry), LV_EVENT_CLICKED, nullptr);
     assert(scans == 1 && commands == 0); // Refresh queues work instead of blocking the UI.
     assert(scan_timer(panel) && !lv_obj_is_visible(error));
 
     results = normal_results + "00:11:22:33:44:66\t5180\t-55\t[WPA2-PSK-CCMP][ESS]\tWorkshop_5G\n";
     event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
     assert(rows().size() == 2 && text_of(rows()[0], 0) == "HomeNet");
-    assert(!scan_timer(panel) && !find_object(lv_scr_act(), &lv_spinner_class));
+    assert(!scan_timer(panel) && !find_object(lv_screen_active(), &lv_spinner_class));
     assert(!lv_obj_is_visible(error));
 
     panel.foreground();
@@ -647,7 +657,7 @@ int main(int argc, char **argv) {
     panel.foreground();
     assert_wifi_cleared();
     event(panel, "<3>CTRL-EVENT-SCAN-FAILED ret=-1");
-    error = find_label(lv_scr_act(), "Wi-Fi scan failed. Please try again.");
+    error = find_label(lv_screen_active(), "Wi-Fi scan failed. Please try again.");
     assert(error && lv_obj_is_visible(error) && !scan_timer(panel));
     assert_wifi_cleared();
 
@@ -655,7 +665,7 @@ int main(int argc, char **argv) {
       results = invalid;
       panel.foreground();
       event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
-      error = find_label(lv_scr_act(), "Could not read Wi-Fi scan results. Please try again.");
+      error = find_label(lv_screen_active(), "Could not read Wi-Fi scan results. Please try again.");
       assert(error && lv_obj_is_visible(error) && !scan_timer(panel));
       assert_wifi_cleared();
     }
@@ -663,7 +673,7 @@ int main(int argc, char **argv) {
     panel.foreground();
     event(panel, "<3>CTRL-EVENT-SCAN-RESULTS");
     assert(!scan_timer(panel) && !lv_obj_is_visible(error));
-    assert(visible(lv_scr_act(), "No networks found"));
+    assert(visible(lv_screen_active(), "No networks found"));
     panel.foreground(); // Destruction must remove a pending timeout and spinner.
   }
   test_ethernet_without_wifi(lock);
@@ -674,7 +684,7 @@ int main(int argc, char **argv) {
   test_update_changes();
 #endif
   test_fit_text();
-  assert(!find_object(lv_scr_act(), &lv_spinner_class));
+  assert(!find_object(lv_screen_active(), &lv_spinner_class));
   for (auto *timer = lv_timer_get_next(nullptr); timer != nullptr; timer = lv_timer_get_next(timer)) {
     assert(timer->timer_cb != WifiPanel::_handle_scan_timeout);
     assert(timer->timer_cb != WifiPanel::_handle_ethernet_poll_timer);

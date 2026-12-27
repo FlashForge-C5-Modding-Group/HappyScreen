@@ -14,7 +14,7 @@ using namespace Theme;
 
 // a colour as label recolour wants it: "#RRGGBB text#"
 static std::string hex(lv_color_t c) {
-  return fmt::format("{:06X}", lv_color_to32(c) & 0xFFFFFF);
+  return fmt::format("{:06X}", lv_color_to_u32(c) & 0xFFFFFF);
 }
 
 // uncomment for helper boxes
@@ -58,7 +58,7 @@ PromptPanel::PromptPanel(KWebSocketClient &websocket_client, std::mutex &lock, l
     : NotifyConsumer(lock)
     , ws(websocket_client)
     , print_status_panel(print_status_panel)
-    , prompt_cont(lv_obj_create(lv_scr_act()))
+    , prompt_cont(lv_obj_create(lv_screen_active()))
     , box(lv_obj_create(prompt_cont))
     , flex(create_row(box))
     , header(lv_label_create(box))
@@ -69,13 +69,13 @@ PromptPanel::PromptPanel(KWebSocketClient &websocket_client, std::mutex &lock, l
   // prompt, header over the body over the buttons
   lv_obj_set_size(prompt_cont, lv_pct(100), lv_pct(100));
   lv_obj_add_style(prompt_cont, &styles().popout, 0);
-  lv_obj_clear_flag(prompt_cont, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(prompt_cont, false);
 
   lv_obj_add_style(box, &styles().popout_box, 0);
   lv_obj_set_size(box, popout_w(), LV_SIZE_CONTENT);
   lv_obj_center(box);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(box, false);
   lv_obj_move_to_index(header, 0);
 
   lv_obj_set_width(header, lv_pct(100));
@@ -265,7 +265,7 @@ void PromptPanel::update_manual_probe(json &mp) {
     lv_obj_t *steps = create_table_row(table);
     // - and + get their own row if there is the height for it, as at 800x480;
     // at 480x272 they share this one, so it all fits without scrolling
-    const bool own_row = scale_r(288) <= lv_disp_get_physical_ver_res(NULL);
+    const bool own_row = scale_r(288) <= lv_display_get_physical_vertical_resolution(NULL);
     lv_obj_t *move = steps;
     if (!own_row) {
       add_button(move, LV_SYMBOL_MINUS, "TESTZ Z=-{step}", "primary");
@@ -306,11 +306,11 @@ void PromptPanel::fit_manual_probe(lv_obj_t *table) {
     return;
   }
   // Fit the control rows below the Z readout before resorting to scrolling.
-  const int rows = lv_obj_get_child_cnt(table) - 1;
+  const int rows = lv_obj_get_child_count(table) - 1;
   const int height = std::max(scale_r(32), touch_h() - (overflow + rows - 1) / rows);
-  for (uint32_t i = 1; i < lv_obj_get_child_cnt(table); ++i) {
+  for (uint32_t i = 1; i < lv_obj_get_child_count(table); ++i) {
     lv_obj_t *row = lv_obj_get_child(table, i);
-    for (uint32_t b = 0; b < lv_obj_get_child_cnt(row); ++b) {
+    for (uint32_t b = 0; b < lv_obj_get_child_count(row); ++b) {
       lv_obj_set_height(lv_obj_get_child(row, b), height);
     }
   }
@@ -395,7 +395,7 @@ void PromptPanel::show_screws_tilt(const json &st) {
 
 PromptPanel::~PromptPanel() {
   if (prompt_cont != NULL) {
-    lv_obj_del(prompt_cont);
+    lv_obj_delete(prompt_cont);
     prompt_cont = NULL;
   }
 
@@ -403,11 +403,11 @@ PromptPanel::~PromptPanel() {
 }
 
 void PromptPanel::foreground() {
-  lv_obj_move_foreground(prompt_cont);
+  lv_obj_move_to_index(prompt_cont, -1);
 }
 
 void PromptPanel::background() {
-  lv_obj_move_background(prompt_cont);
+  lv_obj_move_to_index(prompt_cont, 0);
 }
 
 // a prompt taller than the screen takes the full height and scrolls its body,
@@ -464,7 +464,7 @@ void PromptPanel::close() {
 lv_obj_t *PromptPanel::add_text(const std::string &text) {
   lv_obj_t *textfield = lv_label_create(flex);
   lv_obj_set_size(textfield, lv_pct(100), LV_SIZE_CONTENT);
-  lv_label_set_long_mode(textfield, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(textfield, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_text_line_space(textfield, scale_r(3), 0);
   lv_label_set_text(textfield, text.c_str());
 #ifdef DEBUG_LINES
@@ -479,7 +479,7 @@ lv_obj_t *PromptPanel::add_text(const std::string &text) {
 // button on its own in the body is 60% wide; buttons in a row (a button group,
 // a dialog row) share it evenly, like keys
 lv_obj_t *PromptPanel::add_button(lv_obj_t *parent, const std::string &text, const std::string &cmd, const std::string &type) {
-  lv_obj_t *btn = lv_btn_create(parent);
+  lv_obj_t *btn = lv_button_create(parent);
   if (parent == footer_cont) {
     lv_obj_set_size(btn, LV_SIZE_CONTENT, touch_h());
     lv_obj_set_style_min_width(btn, scale_w(96), 0);
@@ -499,7 +499,7 @@ lv_obj_t *PromptPanel::add_button(lv_obj_t *parent, const std::string &text, con
   // a hidden label is abused to transfer the command and auto-clean it
   lv_obj_t *command = lv_label_create(btn);
   lv_obj_set_size(command, 1, 1);
-  lv_obj_add_flag(command, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(command, true);
   lv_label_set_text(label, text.c_str());
   (lv_label_set_text)(command, cmd.c_str());
   if (cmd.find("=NUMPAD") != std::string::npos) {
@@ -512,7 +512,7 @@ lv_obj_t *PromptPanel::add_button(lv_obj_t *parent, const std::string &text, con
 }
 
 void PromptPanel::handle_callback(lv_event_t *event) {
-  lv_obj_t *btn = lv_event_get_current_target(event);
+  lv_obj_t *btn = lv_event_get_current_target_obj(event);
 
   lv_obj_t *label = lv_obj_get_child(btn, 0);
   lv_obj_t *command = lv_obj_get_child(btn, 1);
@@ -561,10 +561,10 @@ void PromptPanel::open_numpad(std::string cmd) {
 
 // a manual probe step: the one picked shows checked, the others not
 void PromptPanel::handle_step(lv_event_t *event) {
-  lv_obj_t *btn = lv_event_get_current_target(event);
+  lv_obj_t *btn = lv_event_get_current_target_obj(event);
   lv_obj_t *row = lv_obj_get_parent(btn);
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(row); i++) {
-    lv_obj_clear_state(lv_obj_get_child(row, i), LV_STATE_CHECKED);
+  for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+    lv_obj_remove_state(lv_obj_get_child(row, i), LV_STATE_CHECKED);
   }
   lv_obj_add_state(btn, LV_STATE_CHECKED);
   probe_step = lv_label_get_text(lv_obj_get_child(btn, 0));
@@ -590,7 +590,7 @@ void PromptPanel::handle_macro_response(json &j) {
       if (error_label == NULL) {
         error_label = lv_label_create(flex);
         lv_obj_set_size(error_label, lv_pct(100), LV_SIZE_CONTENT);
-        lv_label_set_long_mode(error_label, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(error_label, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_color(error_label, col(DANGER), 0);
       }
       lv_label_set_text(error_label, resp.substr(3).c_str());

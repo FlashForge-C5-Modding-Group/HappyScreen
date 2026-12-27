@@ -32,6 +32,7 @@ struct Glyph {
   bool present = false;
   lv_font_glyph_dsc_t dsc{};
   std::vector<uint8_t> bitmap;  // 8bpp coverage, box_w x box_h
+  lv_draw_buf_t picture{};      // the same, as LVGL takes it
 };
 
 // one font file, whatever size is asked of it
@@ -78,10 +79,15 @@ const Glyph &glyph(Face &f, uint32_t letter) {
   g.dsc.ofs_x = static_cast<int16_t>(slot->bitmap_left);
   // LVGL measures the box's bottom from the baseline
   g.dsc.ofs_y = static_cast<int16_t>(slot->bitmap_top - static_cast<int>(bm.rows));
-  g.dsc.bpp = 8;
+  g.dsc.format = LV_FONT_GLYPH_FORMAT_A8;
+  g.dsc.stride = g.dsc.box_w;
+  g.dsc.gid.index = letter;
   g.bitmap.resize(static_cast<size_t>(bm.width) * bm.rows);
   for (unsigned int y = 0; y < bm.rows; y++) {
     std::memcpy(&g.bitmap[static_cast<size_t>(y) * bm.width], bm.buffer + y * bm.pitch, bm.width);
+  }
+  if (!g.bitmap.empty()) {
+    lv_draw_buf_init(&g.picture, bm.width, bm.rows, LV_COLOR_FORMAT_A8, bm.width, g.bitmap.data(), g.bitmap.size());
   }
   return g;
 }
@@ -98,9 +104,9 @@ bool get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t let
   return true;
 }
 
-const uint8_t *get_glyph_bitmap(const lv_font_t *font, uint32_t letter) {
-  const Glyph &g = glyph(face_of(font), letter);
-  return g.present && !g.bitmap.empty() ? g.bitmap.data() : nullptr;
+const void *get_glyph_bitmap(lv_font_glyph_dsc_t *dsc, lv_draw_buf_t *) {
+  const Glyph &g = glyph(face_of(dsc->resolved_font), dsc->gid.index);
+  return g.present && !g.bitmap.empty() ? &g.picture : nullptr;
 }
 
 // nullptr when there is no such file
@@ -141,8 +147,8 @@ const lv_font_t *load(File *file, int px, const lv_font_t *fallback) {
   const int descender = static_cast<int>(-(m.descender >> 6));  // below the baseline, positive
   f->font.get_glyph_dsc = get_glyph_dsc;
   f->font.get_glyph_bitmap = get_glyph_bitmap;
-  f->font.line_height = static_cast<lv_coord_t>(ascender + descender);
-  f->font.base_line = static_cast<lv_coord_t>(descender);
+  f->font.line_height = static_cast<int32_t>(ascender + descender);
+  f->font.base_line = static_cast<int32_t>(descender);
   f->font.subpx = LV_FONT_SUBPX_NONE;
   f->font.underline_position = static_cast<int8_t>(FT_MulFix(face->underline_position, m.y_scale) >> 6);
   f->font.underline_thickness = static_cast<int8_t>(

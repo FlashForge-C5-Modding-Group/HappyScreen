@@ -1,4 +1,5 @@
 #include "background.h"
+#include "draw.h"
 
 #include "theme.h"
 #include "utils.h"
@@ -99,11 +100,11 @@ static lv_area_t area_of(const Particle &p) {
   const int half_w = current == RAIN ? 1 : half_h;
   const float sway = rises() ? 0.015f : current == SNOW ? 0.02f : 0;
   const float x = p.x + sway * std::sin(p.y * 12 + p.phase);
-  const int cx = static_cast<int>(x * lv_disp_get_hor_res(nullptr));
+  const int cx = static_cast<int>(x * lv_display_get_horizontal_resolution(nullptr));
   // from just outside one edge to just outside the other
-  const int cy = static_cast<int>(p.y * (lv_disp_get_ver_res(nullptr) + 2 * half_h)) - half_h;
-  return {static_cast<lv_coord_t>(cx - half_w), static_cast<lv_coord_t>(cy - half_h),
-          static_cast<lv_coord_t>(cx + half_w), static_cast<lv_coord_t>(cy + half_h)};
+  const int cy = static_cast<int>(p.y * (lv_display_get_vertical_resolution(nullptr) + 2 * half_h)) - half_h;
+  return {static_cast<int32_t>(cx - half_w), static_cast<int32_t>(cy - half_h),
+          static_cast<int32_t>(cx + half_w), static_cast<int32_t>(cy + half_h)};
 }
 
 // how much of its colour shows over the page's
@@ -126,14 +127,14 @@ static lv_opa_t strength(const Particle &p) {
 // the tap.
 static void burst_touched() {
   lv_indev_t *indev = lv_indev_get_next(nullptr);
-  if (indev == nullptr || lv_disp_get_inactive_time(nullptr) > static_cast<uint32_t>(STYLES[current].step_ms) + 30) {
+  if (indev == nullptr || lv_display_get_inactive_time(nullptr) > static_cast<uint32_t>(STYLES[current].step_ms) + 30) {
     return;
   }
   lv_point_t point;
   lv_indev_get_point(indev, &point);
   for (Particle &p : particles) {
     const lv_area_t area = area_of(p);
-    if (p.popped == 0 && _lv_area_is_point_on(&area, &point, 0)) {
+    if (p.popped == 0 && lv_area_is_point_on(&area, &point, 0)) {
       p.popped = 1;
     }
   }
@@ -152,28 +153,28 @@ static constexpr float CLIMB = 0.35f;
 
 static lv_point_t rocket_at(const Particle &p) {
   const float climbed = std::min(1.0f, p.phase / CLIMB);
-  return {static_cast<lv_coord_t>(p.x * lv_disp_get_hor_res(nullptr)),
-          static_cast<lv_coord_t>((1 - (1 - p.y) * climbed) * lv_disp_get_ver_res(nullptr))};
+  return {static_cast<int32_t>(p.x * lv_display_get_horizontal_resolution(nullptr)),
+          static_cast<int32_t>((1 - (1 - p.y) * climbed) * lv_display_get_vertical_resolution(nullptr))};
 }
 
 static lv_area_t rocket_area(const Particle &p) {
   const lv_point_t at = rocket_at(p);
-  const lv_coord_t reach = Theme::scale_r(p.phase < CLIMB ? 4 : p.size + 6);
-  return {static_cast<lv_coord_t>(at.x - reach), static_cast<lv_coord_t>(at.y - reach),
-          static_cast<lv_coord_t>(at.x + reach), static_cast<lv_coord_t>(at.y + reach)};
+  const int32_t reach = Theme::scale_r(p.phase < CLIMB ? 4 : p.size + 6);
+  return {static_cast<int32_t>(at.x - reach), static_cast<int32_t>(at.y - reach),
+          static_cast<int32_t>(at.x + reach), static_cast<int32_t>(at.y + reach)};
 }
 
 static void step_rocket(Particle &p) {
   lv_area_t area = rocket_area(p);
   p.phase += STYLES[current].step_ms / 1000.0f / p.seconds;
   if (p.phase >= 1) {
-    lv_obj_invalidate_area(lv_scr_act(), &area);  // its last sparks
+    lv_obj_invalidate_area(lv_screen_active(), &area);  // its last sparks
     p = create(0);
     return;
   }
   const lv_area_t now = rocket_area(p);
-  _lv_area_join(&area, &area, &now);
-  lv_obj_invalidate_area(lv_scr_act(), &area);
+  lv_area_join(&area, &area, &now);
+  lv_obj_invalidate_area(lv_screen_active(), &area);
 }
 
 static void step(lv_timer_t *) {
@@ -195,7 +196,7 @@ static void step(lv_timer_t *) {
       } else {
         burst = burst_area(p);  // the larger one
       }
-      lv_obj_invalidate_area(lv_scr_act(), &burst);
+      lv_obj_invalidate_area(lv_screen_active(), &burst);
       continue;
     }
     lv_area_t area = area_of(p);
@@ -203,7 +204,7 @@ static void step(lv_timer_t *) {
       const lv_opa_t before = strength(p);
       p.phase = std::fmod(p.phase + 6.28f * seconds / p.seconds, 6.28f);
       if (strength(p) != before) {
-        lv_obj_invalidate_area(lv_scr_act(), &area);
+        lv_obj_invalidate_area(lv_screen_active(), &area);
       }
       continue;
     }
@@ -213,9 +214,9 @@ static void step(lv_timer_t *) {
       p.x = any_x();
     } else {
       const lv_area_t now = area_of(p);
-      _lv_area_join(&area, &area, &now);
+      lv_area_join(&area, &area, &now);
     }
-    lv_obj_invalidate_area(lv_scr_act(), &area);
+    lv_obj_invalidate_area(lv_screen_active(), &area);
   }
 }
 
@@ -224,7 +225,7 @@ static void update() {
   if (move && timer == nullptr) {
     timer = lv_timer_create(&step, STYLES[current].step_ms, nullptr);
   } else if (!move && timer != nullptr) {
-    lv_timer_del(timer);
+    lv_timer_delete(timer);
     timer = nullptr;
   }
 }
@@ -260,7 +261,7 @@ static void show() {
     lv_style_set_bg_opa(card, current == NONE ? LV_OPA_COVER : current == FIREWORKS ? LV_OPA_50 : LV_OPA_80);
     lv_obj_report_style_change(card);
   }
-  lv_obj_invalidate(lv_scr_act());
+  lv_obj_invalidate(lv_screen_active());
   if (timer != nullptr && current != NONE) {
     lv_timer_set_period(timer, STYLES[current].step_ms);
   }
@@ -321,9 +322,9 @@ bool moving() {
 }
 
 // two eyes and a smile
-static void draw_face(lv_draw_ctx_t *ctx, const lv_area_t &face, lv_color_t colour) {
+static void draw_face(lv_layer_t *ctx, const lv_area_t &face, lv_color_t colour) {
   const int radius = lv_area_get_width(&face) / 2;
-  const lv_point_t middle = {static_cast<lv_coord_t>(face.x1 + radius), static_cast<lv_coord_t>(face.y1 + radius)};
+  const lv_point_t middle = {static_cast<int32_t>(face.x1 + radius), static_cast<int32_t>(face.y1 + radius)};
   lv_draw_rect_dsc_t eye;
   lv_draw_rect_dsc_init(&eye);
   eye.radius = LV_RADIUS_CIRCLE;
@@ -332,28 +333,28 @@ static void draw_face(lv_draw_ctx_t *ctx, const lv_area_t &face, lv_color_t colo
   for (const int side : {-1, 1}) {
     const int x = middle.x + side * radius * 2 / 5;
     const int y = middle.y - radius / 4;
-    const lv_area_t area = {static_cast<lv_coord_t>(x - size), static_cast<lv_coord_t>(y - size),
-                            static_cast<lv_coord_t>(x + size), static_cast<lv_coord_t>(y + size)};
+    const lv_area_t area = {static_cast<int32_t>(x - size), static_cast<int32_t>(y - size),
+                            static_cast<int32_t>(x + size), static_cast<int32_t>(y + size)};
     lv_draw_rect(ctx, &eye, &area);
   }
   lv_draw_arc_dsc_t smile;
   lv_draw_arc_dsc_init(&smile);
   smile.color = colour;
   smile.width = std::max(2, radius / 7);
-  lv_draw_arc(ctx, &smile, &middle, radius * 3 / 5, 25, 155);
+  Draw::arc(ctx, smile, middle, radius * 3 / 5, 25, 155);
 }
 
 static lv_area_t around(int x, int y, int reach_x, int reach_y) {
-  return {static_cast<lv_coord_t>(x - reach_x), static_cast<lv_coord_t>(y - reach_y),
-          static_cast<lv_coord_t>(x + reach_x), static_cast<lv_coord_t>(y + reach_y)};
+  return {static_cast<int32_t>(x - reach_x), static_cast<int32_t>(y - reach_y),
+          static_cast<int32_t>(x + reach_x), static_cast<int32_t>(y + reach_y)};
 }
 
 static lv_point_t point_at(float x, float y) {
-  return {static_cast<lv_coord_t>(std::lround(x)), static_cast<lv_coord_t>(std::lround(y))};
+  return {static_cast<int32_t>(std::lround(x)), static_cast<int32_t>(std::lround(y))};
 }
 
 // two circles over a point
-static void draw_heart(lv_draw_ctx_t *ctx, const lv_area_t &area, lv_draw_rect_dsc_t *dsc) {
+static void draw_heart(lv_layer_t *ctx, const lv_area_t &area, lv_draw_rect_dsc_t *dsc) {
   const float r = lv_area_get_width(&area) / 2.0f;
   const float x = area.x1 + r, y = area.y1 + r;
   for (const int side : {-1, 1}) {
@@ -363,11 +364,11 @@ static void draw_heart(lv_draw_ctx_t *ctx, const lv_area_t &area, lv_draw_rect_d
   }
   const lv_point_t point[] = {point_at(x - 0.88f * r, y + 0.08f * r), point_at(x, y - 0.35f * r),
                               point_at(x + 0.88f * r, y + 0.08f * r), point_at(x, y + r)};
-  lv_draw_polygon(ctx, dsc, point, 4);
+  Draw::quad(ctx, *dsc, point);
 }
 
 // a ribbed body with a stem, and a face cut out of it
-static void draw_pumpkin(lv_draw_ctx_t *ctx, const lv_area_t &area, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
+static void draw_pumpkin(lv_layer_t *ctx, const lv_area_t &area, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
   const int r = lv_area_get_width(&area) / 2;
   const int x = area.x1 + r, y = area.y1 + r;
   const lv_color_t body = dsc->bg_color;
@@ -389,18 +390,18 @@ static void draw_pumpkin(lv_draw_ctx_t *ctx, const lv_area_t &area, lv_draw_rect
     const float eye = x + side * 0.4f * r;
     const lv_point_t point[] = {point_at(eye - 0.2f * r, y + 0.1f * r), point_at(eye, y - 0.25f * r),
                                 point_at(eye + 0.2f * r, y + 0.1f * r)};
-    lv_draw_triangle(ctx, dsc, point);
+    Draw::triangle(ctx, *dsc, point[0], point[1], point[2]);
   }
   lv_draw_arc_dsc_t grin;
   lv_draw_arc_dsc_init(&grin);
   grin.color = page;
   grin.width = std::max(2, r / 5);
-  const lv_point_t centre = {static_cast<lv_coord_t>(x), static_cast<lv_coord_t>(y + r / 8)};
-  lv_draw_arc(ctx, &grin, &centre, r * 3 / 5, 25, 155);
+  const lv_point_t centre = {static_cast<int32_t>(x), static_cast<int32_t>(y + r / 8)};
+  Draw::arc(ctx, grin, centre, r * 3 / 5, 25, 155);
 }
 
 // round below and narrower above, with a painted band
-static void draw_egg(lv_draw_ctx_t *ctx, const lv_area_t &area, const Particle &p, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
+static void draw_egg(lv_layer_t *ctx, const lv_area_t &area, const Particle &p, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
   static constexpr uint32_t COLOURS[] = {0xF48FB1, 0x81D4FA, 0xFFF176, 0xA5D6A7, 0xCE93D8};
   const float r = lv_area_get_width(&area) / 2.0f;
   const float x = area.x1 + r, y = area.y1 + r;
@@ -411,7 +412,7 @@ static void draw_egg(lv_draw_ctx_t *ctx, const lv_area_t &area, const Particle &
   lv_draw_rect(ctx, dsc, &above);
   const lv_point_t sides[] = {point_at(x - 0.54f * r, y - 0.5f * r), point_at(x + 0.54f * r, y - 0.5f * r),
                               point_at(x + 0.75f * r, y + 0.25f * r), point_at(x - 0.75f * r, y + 0.25f * r)};
-  lv_draw_polygon(ctx, dsc, sides, 4);
+  Draw::quad(ctx, *dsc, sides);
   dsc->bg_color = lv_color_mix(lv_color_white(), dsc->bg_color, LV_OPA_60);
   dsc->radius = 0;
   const lv_area_t band = around(std::lround(x), std::lround(y + 0.1f * r), std::lround(0.7f * r), std::max(1, static_cast<int>(0.12f * r)));
@@ -419,7 +420,7 @@ static void draw_egg(lv_draw_ctx_t *ctx, const lv_area_t &area, const Particle &
   dsc->radius = LV_RADIUS_CIRCLE;
 }
 
-static void draw_rocket(lv_draw_ctx_t *ctx, const Particle &p, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
+static void draw_rocket(lv_layer_t *ctx, const Particle &p, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
   static constexpr uint32_t COLOURS[] = {0xFFC107, 0xE91E63, 0x4CAF50, 0x29B6F6, 0xAB47BC};
   const lv_color_t colour = lv_color_hex(COLOURS[p.popped]);
   const lv_point_t at = rocket_at(p);
@@ -445,7 +446,7 @@ static void draw_rocket(lv_draw_ctx_t *ctx, const Particle &p, lv_draw_rect_dsc_
     const float x = std::cos(angle), y = std::sin(angle);
     const lv_point_t from = point_at(at.x + out * 0.6f * x, at.y + out * 0.6f * y + fall);
     const lv_point_t to = point_at(at.x + out * x, at.y + out * y + fall);
-    lv_draw_line(ctx, &trail, &from, &to);
+    Draw::line(ctx, trail, from, to);
     const lv_area_t spark = around(to.x, to.y, size, size);
     lv_draw_rect(ctx, dsc, &spark);
   }
@@ -455,7 +456,7 @@ static void draw(lv_event_t *e) {
   if (current == NONE) {
     return;
   }
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_layer_t *ctx = lv_event_get_layer(e);
   const lv_color_t page = Theme::col(Theme::BG);
   // snow and stars are white, which would not show on a light page
   const bool white = (current == SNOW || current == STARS) && lv_color_brightness(page) < 128;
@@ -468,7 +469,7 @@ static void draw(lv_event_t *e) {
   for (const Particle &p : particles) {
     if (current == FIREWORKS) {
       const lv_area_t area = rocket_area(p);
-      if (_lv_area_is_on(&area, ctx->clip_area)) {
+      if (lv_area_is_on(&area, &ctx->_clip_area)) {
         draw_rocket(ctx, p, &dsc, page);
       }
       continue;
@@ -485,7 +486,7 @@ static void draw(lv_event_t *e) {
       continue;
     }
     const lv_area_t area = area_of(p);
-    if (_lv_area_is_on(&area, ctx->clip_area)) {
+    if (lv_area_is_on(&area, &ctx->_clip_area)) {
       dsc.bg_color = lv_color_mix(colour, page, strength(p));
       if (current == HEARTS) {
         draw_heart(ctx, area, &dsc);

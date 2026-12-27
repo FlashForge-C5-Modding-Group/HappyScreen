@@ -11,6 +11,7 @@ LV_FONT_DECLARE(dejavusans_mono_hh_14);
 #endif
 
 int main() {
+  lv_init();
   const lv_font_t *font = &dejavusans_mono_14;
   lv_font_glyph_dsc_t ascii;
   assert(lv_font_get_glyph_dsc(font, &ascii, 'A', 0));
@@ -38,7 +39,9 @@ int main() {
     assert(glyph.resolved_font == &dejavusans_mono_hh_14);
     assert(glyph.adv_w == ascii.adv_w);
     assert(glyph.box_w > 0 && glyph.box_h > 0);
-    assert(lv_font_get_glyph_bitmap(glyph.resolved_font, letter) != nullptr);
+    auto *drawn = lv_draw_buf_create(glyph.box_w, glyph.box_h, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO);
+    assert(lv_font_get_glyph_bitmap(&glyph, drawn) != nullptr);
+    lv_draw_buf_destroy(drawn);
 #endif
   }
   std::puts("console font tests passed");

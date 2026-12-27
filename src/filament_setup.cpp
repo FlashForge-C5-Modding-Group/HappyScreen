@@ -56,7 +56,7 @@ static int full_weight(const MmuSlot &slot) {
 FilamentSetup::~FilamentSetup() {
   numpad.reset();
   if (cont != NULL) {
-    lv_obj_del(cont);
+    lv_obj_delete(cont);
   }
 }
 
@@ -155,8 +155,8 @@ void FilamentSetup::open(MmuBackend *b, int slot, const std::vector<std::string>
   if (weight_chosen) {
     draft.weight = full_weight(s);
   }
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(cont);
+  lv_obj_set_hidden(cont, false);
+  lv_obj_move_to_index(cont, -1);
   show(is_new ? Step::Ask : Step::Material);
 }
 
@@ -167,8 +167,8 @@ void FilamentSetup::close(bool saved) {
   backend = NULL;
   close_typing();
   numpad->background();
-  lv_obj_add_flag(cont, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(cont);
+  lv_obj_set_hidden(cont, true);
+  lv_obj_move_to_index(cont, 0);
   if (closed) {
     closed(saved);
   }
@@ -231,8 +231,8 @@ static void add_dot(lv_obj_t *tile, const std::string &hex) {
   lv_obj_set_style_bg_color(dot, c, 0);
   lv_obj_set_style_border_width(dot, border_w(), 0);
   lv_obj_set_style_border_color(dot, col(TEXT_DIM), 0);
-  lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_clickable(dot, false);
+  lv_obj_set_scrollable(dot, false);
   lv_obj_align(dot, LV_ALIGN_LEFT_MID, gap(), 0);
   lv_obj_t *label = lv_obj_get_child(tile, 0);
   lv_obj_update_layout(tile);  // the tile has no width before this
@@ -258,8 +258,8 @@ void FilamentSetup::add_recent() {
     Theme::fit_text(brand);
     lv_obj_set_style_text_font(brand, scale_font(11), 0);
     lv_obj_add_style(brand, &styles().dim_label, 0);
-    lv_obj_set_style_text_align(brand, lv_obj_get_style_text_align(material, 0), 0);
-    lv_obj_set_width(brand, lv_obj_get_style_width(material, 0));
+    lv_obj_set_style_text_align(brand, lv_obj_get_style_text_align(material, LV_PART_MAIN), 0);
+    lv_obj_set_width(brand, lv_obj_get_style_width(material, LV_PART_MAIN));
     lv_obj_align(brand, LV_ALIGN_RIGHT_MID, 0, half);
     (lv_label_set_text)(brand, recent[i].vendor.c_str());
   }
@@ -269,10 +269,10 @@ void FilamentSetup::add_recent() {
 void FilamentSetup::show_progress() {
   lv_obj_clean(progress);
   if (step == Step::Ask) {
-    lv_obj_add_flag(progress, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(progress, true);
     return;
   }
-  lv_obj_clear_flag(progress, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(progress, false);
   for (const Step s : {Step::Material, Step::Vendor, Step::Colour, Step::Amount}) {
     if (s == Step::Vendor && !backend->can_set_vendor()) {
       continue;
@@ -404,7 +404,7 @@ void FilamentSetup::show(Step next) {
 }
 
 void FilamentSetup::handle_tile(lv_event_t *e) {
-  const int value = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  const int value = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target_obj(e));
   if (backend == NULL) {
     return;
   }
@@ -478,12 +478,12 @@ void FilamentSetup::handle_tile(lv_event_t *e) {
 void FilamentSetup::type_other() {
   close_typing();
   auto *box = create_popout(&typing, [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       static_cast<FilamentSetup *>(lv_event_get_user_data(e))->close_typing();
     }
   }, this);
   lv_obj_set_height(box, std::min(popout_max_h(), scale_r(266)));
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(box, false);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
   const bool material = step == Step::Material;
   auto *heading = lv_label_create(box);
@@ -532,7 +532,7 @@ void FilamentSetup::take_typed() {
 
 void FilamentSetup::close_typing() {
   if (typing != NULL) {
-    lv_obj_del_async(typing);
+    lv_obj_delete_async(typing);
     typing = NULL;
     typed = NULL;
   }
@@ -545,7 +545,7 @@ void FilamentSetup::set_weight(int grams) {
 }
 
 void FilamentSetup::handle_footer(lv_event_t *e) {
-  const int action = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  const int action = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target_obj(e));
   if (backend == NULL) {
     return;
   }

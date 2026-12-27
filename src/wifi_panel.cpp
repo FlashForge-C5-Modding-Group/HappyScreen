@@ -97,7 +97,7 @@ static void show_ssid(lv_obj_t *label, const std::string &encoded, int px) {
   const bool ascii = std::all_of(text.begin(), text.end(), [](unsigned char c) { return c < 0x80; });
   lv_obj_set_style_text_font(label, ascii ? Theme::scale_font(px) : Theme::scale_font(px), 0);
   (lv_label_set_text)(label, text.c_str());  // a name, never a word to translate
-  lv_event_send(label, LV_EVENT_REFRESH, nullptr);
+  lv_obj_send_event(label, LV_EVENT_REFRESH, nullptr);
 }
 
 static std::string wifi_address() {
@@ -111,7 +111,7 @@ static constexpr const char *WRONG_PASSWORD = "Wrong password";
 
 // Four bars, as many of them lit as the signal is worth.
 static void draw_signal(lv_event_t *e) {
-  auto *obj = lv_event_get_target(e);
+  auto *obj = lv_event_get_target_obj(e);
   const int dbm = static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(obj)));
   const int lit = dbm >= -55 ? 4 : dbm >= -65 ? 3 : dbm >= -75 ? 2 : 1;
   const int w = lv_obj_get_width(obj);
@@ -124,10 +124,10 @@ static void draw_signal(lv_event_t *e) {
   for (int i = 0; i < 4; i++) {
     dsc.bg_color = Theme::col(i < lit ? Theme::TEXT : Theme::DISABLED);
     dsc.bg_opa = i < lit ? LV_OPA_COVER : LV_OPA_50;
-    const lv_coord_t x = obj->coords.x1 + i * (bar + space);
-    const lv_area_t area = {x, static_cast<lv_coord_t>(obj->coords.y2 + 1 - h * (i + 1) / 4),
-                            static_cast<lv_coord_t>(x + bar - 1), obj->coords.y2};
-    lv_draw_rect(lv_event_get_draw_ctx(e), &dsc, &area);
+    const int32_t x = obj->coords.x1 + i * (bar + space);
+    const lv_area_t area = {x, static_cast<int32_t>(obj->coords.y2 + 1 - h * (i + 1) / 4),
+                            static_cast<int32_t>(x + bar - 1), obj->coords.y2};
+    lv_draw_rect(lv_event_get_layer(e), &dsc, &area);
   }
 }
 
@@ -165,14 +165,15 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
     lv_obj_set_style_pad_left(cont, Theme::tall() ? Theme::gap() : 0, LV_STATE_DEFAULT);
   }
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
-  lv_obj_add_flag(cont, LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_click_focusable(cont, true);
+  lv_obj_set_clickable(cont, true);
   if (options.parent != nullptr && options.flush) {
     lv_obj_set_style_pad_right(cont, Theme::gap(), 0);
   }
 
   // the connection: its name, address and the way to drop it
   lv_obj_add_style(hero, &Theme::styles().row_card, 0);
-  lv_obj_clear_flag(hero, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(hero, false);
   lv_obj_set_size(hero, LV_PCT(100), Theme::scale_r(38));
   lv_obj_set_style_pad_ver(hero, Theme::gap() / 2, 0);
   lv_obj_set_style_pad_hor(hero, 2 * Theme::gap(), 0);
@@ -184,10 +185,11 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_align(hero_status, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   lv_obj_set_size(hero_forget, LV_PCT(28), Theme::scale_r(28));
   lv_obj_align(hero_forget, LV_ALIGN_RIGHT_MID, 0, 0);
-  lv_obj_add_flag(hero, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(hero, true);
 
   lv_obj_add_style(ethernet, &Theme::styles().row_card, 0);
-  lv_obj_clear_flag(ethernet, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_scrollable(ethernet, false);
+  lv_obj_set_clickable(ethernet, false);
   lv_obj_set_size(ethernet, LV_PCT(100), Theme::scale_r(34));
   lv_obj_set_style_pad_hor(ethernet, 2 * Theme::gap(), 0);
   lv_obj_set_flex_flow(ethernet, LV_FLEX_FLOW_ROW);
@@ -195,7 +197,7 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_label_set_text(lv_label_create(ethernet), "Ethernet");
   ethernet_address = lv_label_create(ethernet);
   lv_label_set_text(ethernet_address, "");
-  lv_obj_add_flag(ethernet, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(ethernet, true);
 
   auto *heading = Theme::create_row(cont);
   lv_obj_set_size(heading, LV_PCT(100), Theme::scale_r(26));
@@ -218,11 +220,11 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_set_flex_flow(scan_error_box, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(scan_error_box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                        LV_FLEX_ALIGN_CENTER);
-  lv_obj_move_foreground(scan_error_box);
-  lv_obj_add_flag(scan_error_box, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_to_index(scan_error_box, -1);
+  lv_obj_set_hidden(scan_error_box, true);
   lv_obj_set_width(scan_error_label, 0);
   lv_obj_set_flex_grow(scan_error_label, 1);
-  lv_label_set_long_mode(scan_error_label, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(scan_error_label, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_text_color(scan_error_label, Theme::col(Theme::DANGER), 0);
   auto *retry = Theme::create_text_btn(scan_error_box, "Retry", [](lv_event_t *e) {
     static_cast<WifiPanel *>(lv_event_get_user_data(e))->foreground();
@@ -241,14 +243,15 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_remove_style_all(credential_overlay);
   lv_obj_set_size(credential_overlay, LV_PCT(100), LV_PCT(100));
   lv_obj_add_style(credential_overlay, &Theme::styles().popout, 0);
-  lv_obj_add_flag(credential_overlay, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
-  lv_obj_clear_flag(credential_overlay, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_clickable(credential_overlay, true);
+  lv_obj_set_hidden(credential_overlay, true);
+  lv_obj_set_scrollable(credential_overlay, false);
 
   lv_obj_add_style(credential_box, &Theme::styles().popout_box, 0);
   // keys no taller than on a wide screen
   lv_obj_set_size(credential_box, Theme::popout_w(), std::min(Theme::popout_max_h(), Theme::scale_r(266)));
   lv_obj_set_flex_flow(credential_box, LV_FLEX_FLOW_COLUMN);
-  lv_obj_clear_flag(credential_box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(credential_box, false);
   lv_obj_center(credential_box);
 
   lv_obj_set_width(credential_title, LV_PCT(100));
@@ -262,7 +265,7 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   auto *close = Theme::create_text_btn(credential_box, LV_SYMBOL_CLOSE, [](lv_event_t *e) {
     static_cast<WifiPanel *>(lv_event_get_user_data(e))->cancel_password_dialog();
   }, this);
-  lv_obj_add_flag(close, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_floating(close, true);
   lv_obj_set_size(close, Theme::scale_r(40), Theme::scale_r(34));
   lv_obj_align(close, LV_ALIGN_TOP_RIGHT, 0, 0);
 
@@ -283,7 +286,7 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_textarea_set_placeholder_text(password_input, "Password");
 
   lv_obj_set_size(password_visibility_btn, Theme::touch_h(), LV_PCT(100));
-  lv_obj_add_flag(password_visibility_btn, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_floating(password_visibility_btn, true);
   lv_obj_set_style_bg_opa(password_visibility_btn, LV_OPA_TRANSP, LV_STATE_DEFAULT);
   lv_obj_set_style_bg_opa(password_visibility_btn, LV_OPA_20, LV_STATE_PRESSED);
   lv_obj_align(password_visibility_btn, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -305,13 +308,13 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_add_event_cb(password_input, &WifiPanel::_handle_kb_input, LV_EVENT_READY, this);
   lv_obj_add_event_cb(password_input, &WifiPanel::_handle_kb_input, LV_EVENT_CANCEL, this);
   lv_obj_add_event_cb(kb, &WifiPanel::_handle_kb_input, LV_EVENT_VALUE_CHANGED, this);
-  lv_obj_move_background(cont);
+  lv_obj_move_to_index(cont, 0);
 
 #ifdef GUPPY_BOOTSTRAP
   if (footer_label != nullptr) {
     lv_label_set_text(footer_label, options.footer_text);
     lv_obj_set_style_text_color(footer_label, Theme::col(Theme::TEXT_DIM), 0);
-    lv_obj_move_foreground(footer_label);  // under the list
+    lv_obj_move_to_index(footer_label, -1);  // under the list
   }
 #endif
 
@@ -322,28 +325,28 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
 WifiPanel::~WifiPanel() {
   stop_scan();
   if (ethernet_poll_timer != nullptr) {
-    lv_timer_del(ethernet_poll_timer);
+    lv_timer_delete(ethernet_poll_timer);
     ethernet_poll_timer = nullptr;
   }
   if (network_start_timer != nullptr) {
-    lv_timer_del(network_start_timer);
+    lv_timer_delete(network_start_timer);
     network_start_timer = nullptr;
   }
   stop_ip_poll();
   end_attempt();
   if (credential_overlay != nullptr) {
-    lv_obj_del(credential_overlay);
+    lv_obj_delete(credential_overlay);
     credential_overlay = nullptr;
   }
   if (owns_cont && cont != NULL) {
-    lv_obj_del(cont);
+    lv_obj_delete(cont);
     cont = NULL;
   }
 }
 
 void WifiPanel::foreground() {
   LOG_TRACE("wifi panel fg");
-  lv_obj_move_foreground(cont);
+  lv_obj_move_to_index(cont, -1);
   update_ethernet_status();
   if (ethernet_poll_timer == nullptr) {
     ethernet_poll_timer = lv_timer_create(&WifiPanel::_handle_ethernet_poll_timer, 1000, this);
@@ -356,7 +359,7 @@ void WifiPanel::foreground() {
   failures.clear();
   lv_obj_clean(list);
   refresh();
-  lv_obj_add_flag(scan_error_box, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(scan_error_box, true);
   Theme::set_loading_spinner(cont, spinner, true);
   const auto timeout_sec = Config::get_instance()->get<int64_t>("/ui/wifi_scan_timeout_sec", 15);
   const uint32_t timeout_ms = timeout_sec > 0 && timeout_sec <= UINT32_MAX / 1000
@@ -378,7 +381,7 @@ void WifiPanel::foreground() {
 
 void WifiPanel::stop_scan() {
   if (scan_timeout_timer != nullptr) {
-    lv_timer_del(scan_timeout_timer);
+    lv_timer_delete(scan_timeout_timer);
     scan_timeout_timer = nullptr;
   }
   Theme::set_loading_spinner(cont, spinner, false);
@@ -387,7 +390,7 @@ void WifiPanel::stop_scan() {
 void WifiPanel::show_scan_error(const char *message) {
   stop_scan();
   lv_label_set_text(scan_error_label, message);
-  lv_obj_clear_flag(scan_error_box, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(scan_error_box, false);
 }
 
 void WifiPanel::handle_scan_timeout() {
@@ -402,7 +405,7 @@ void WifiPanel::start_network() {
   }
 
   if (network_start_timer != nullptr) {
-    lv_timer_del(network_start_timer);
+    lv_timer_delete(network_start_timer);
     network_start_timer = nullptr;
   }
   network_started = true;
@@ -503,7 +506,7 @@ void WifiPanel::choose(const std::string &ssid) {
 void WifiPanel::start_attempt() {
   connection_in_progress = true;
   if (connection_timeout_timer != nullptr) {
-    lv_timer_del(connection_timeout_timer);
+    lv_timer_delete(connection_timeout_timer);
   }
   connection_timeout_timer = lv_timer_create(&WifiPanel::_handle_connection_timeout, 15000, this);
   lv_timer_set_repeat_count(connection_timeout_timer, 1);
@@ -513,7 +516,7 @@ void WifiPanel::start_attempt() {
 void WifiPanel::end_attempt() {
   connection_in_progress = false;
   if (connection_timeout_timer != nullptr) {
-    lv_timer_del(connection_timeout_timer);
+    lv_timer_delete(connection_timeout_timer);
     connection_timeout_timer = nullptr;
   }
 }
@@ -535,7 +538,7 @@ void WifiPanel::fail_attempt(const char *message) {
 
 void WifiPanel::add_row(size_t index) {
   Network &network = networks[index];
-  auto *row = lv_btn_create(list);
+  auto *row = lv_button_create(list);
   network.row = row;
   lv_obj_set_size(row, LV_PCT(100), Theme::scale_r(40));
   lv_obj_set_style_pad_hor(row, 2 * Theme::gap(), 0);
@@ -552,12 +555,12 @@ void WifiPanel::add_row(size_t index) {
   lv_label_set_text(network.status, "");
   network.forget = Theme::create_text_btn(row, LV_SYMBOL_TRASH, [](lv_event_t *e) {
     auto *self = static_cast<WifiPanel *>(lv_event_get_user_data(e));
-    const auto index = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+    const auto index = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
     self->ask_forget(self->networks[index].ssid);
   }, this);
   lv_obj_set_size(network.forget, Theme::scale_r(34), Theme::scale_r(30));
   auto *signal = Theme::create_row(row);
-  lv_obj_clear_flag(signal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(signal, false);
   lv_obj_set_size(signal, Theme::scale_r(18), Theme::scale_r(14));
   lv_obj_set_user_data(signal, reinterpret_cast<void *>(static_cast<intptr_t>(network.signal)));
   lv_obj_add_event_cb(signal, draw_signal, LV_EVENT_DRAW_MAIN, nullptr);
@@ -566,7 +569,7 @@ void WifiPanel::add_row(size_t index) {
   }
   lv_obj_add_event_cb(row, [](lv_event_t *e) {
     auto *self = static_cast<WifiPanel *>(lv_event_get_user_data(e));
-    const auto index = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+    const auto index = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
     self->choose(self->networks[index].ssid);
   }, LV_EVENT_CLICKED, this);
 }
@@ -574,9 +577,9 @@ void WifiPanel::add_row(size_t index) {
 void WifiPanel::refresh() {
   const bool connecting = connection_in_progress;
   if (current_known || connecting) {
-    lv_obj_clear_flag(hero, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(hero, false);
   } else {
-    lv_obj_add_flag(hero, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(hero, true);
   }
   const std::string &shown = connecting ? selected_network : cur_network;
   const std::string address = connecting || shown.empty() ? "" : wifi_address();
@@ -590,23 +593,23 @@ void WifiPanel::refresh() {
   }
   Theme::paint(hero, address.empty() ? Theme::col(Theme::SURFACE) : Theme::theme_primary());
   if (connecting || shown.empty()) {
-    lv_obj_add_flag(hero_forget, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(hero_forget, true);
   } else {
-    lv_obj_clear_flag(hero_forget, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(hero_forget, false);
   }
 
   for (const auto &network : networks) {
     const bool trying = connecting && network.ssid == selected_network;
     if (trying || (!connecting && network.ssid == cur_network)) {
-      lv_obj_add_flag(network.row, LV_OBJ_FLAG_HIDDEN);  // it is the card above
+      lv_obj_set_hidden(network.row, true);  // it is the card above
       continue;
     }
-    lv_obj_clear_flag(network.row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(network.row, false);
     const bool saved = list_networks.count(network.ssid) != 0;
     if (saved) {
-      lv_obj_clear_flag(network.forget, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(network.forget, false);
     } else {
-      lv_obj_add_flag(network.forget, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(network.forget, true);
     }
     const auto failure = failures.find(network.ssid);
     const bool failed = failure != failures.end();
@@ -681,7 +684,7 @@ void WifiPanel::handle_wpa_event(const std::string &event) {
     }
     Theme::refresh_scroll(list);
     stop_scan();
-    lv_obj_add_flag(scan_error_box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(scan_error_box, true);
   } else if (event.rfind("<3>CTRL-EVENT-SCAN-FAILED", 0) == 0) {
     std::lock_guard<std::mutex> lock(lv_lock);
     if (scan_timeout_timer != nullptr) {
@@ -762,7 +765,7 @@ void WifiPanel::start_ip_poll() {
 void WifiPanel::stop_ip_poll() {
   waiting_for_ip = false;
   if (ip_poll_timer != nullptr) {
-    lv_timer_del(ip_poll_timer);
+    lv_timer_delete(ip_poll_timer);
     ip_poll_timer = nullptr;
   }
 }
@@ -781,11 +784,11 @@ void WifiPanel::update_ethernet_status() {
     }
   }
   if (!has_ethernet) {
-    lv_obj_add_flag(ethernet, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ethernet, true);
     return;
   }
   Theme::set_label_if_changed(ethernet_address, ip.empty() ? I18n::tr("Not connected") : ip.c_str());
-  lv_obj_clear_flag(ethernet, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(ethernet, false);
 }
 
 void WifiPanel::handle_kb_input(lv_event_t *e) {
@@ -812,7 +815,7 @@ void WifiPanel::update_password_submit_state() {
 }
 
 void WifiPanel::set_submit_enabled(bool enabled) {
-  const char **map = lv_btnmatrix_get_map(kb);
+  const char *const *map = lv_buttonmatrix_get_map(kb);
   uint16_t btn_id = 0;
   for (uint16_t map_id = 0; map[map_id][0] != '\0'; ++map_id) {
     if (std::strcmp(map[map_id], "\n") == 0) {
@@ -821,9 +824,9 @@ void WifiPanel::set_submit_enabled(bool enabled) {
 
     if (std::strcmp(map[map_id], LV_SYMBOL_OK) == 0) {
       if (enabled) {
-        lv_btnmatrix_clear_btn_ctrl(kb, btn_id, LV_BTNMATRIX_CTRL_DISABLED);
+        lv_buttonmatrix_clear_button_ctrl(kb, btn_id, LV_BUTTONMATRIX_CTRL_DISABLED);
       } else {
-        lv_btnmatrix_set_btn_ctrl(kb, btn_id, LV_BTNMATRIX_CTRL_DISABLED);
+        lv_buttonmatrix_set_button_ctrl(kb, btn_id, LV_BUTTONMATRIX_CTRL_DISABLED);
       }
       break;
     }
@@ -898,7 +901,7 @@ void WifiPanel::add_network() {
   lv_textarea_set_password_mode(password_input, false);
   lv_textarea_set_placeholder_text(password_input, "Network name");
   lv_textarea_set_max_length(password_input, 32);  // as long as a name can be
-  lv_obj_add_flag(password_visibility_btn, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(password_visibility_btn, true);
   update_password_submit_state();
 }
 
@@ -914,7 +917,7 @@ void WifiPanel::show_password_dialog() {
   entering_name = false;
   lv_textarea_set_placeholder_text(password_input, "Password");
   lv_textarea_set_max_length(password_input, 0);
-  lv_obj_clear_flag(password_visibility_btn, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(password_visibility_btn, false);
   credential_connecting = false;
   lv_label_set_text(credential_title, fmt::format(I18n::tr("Connect to {}"), ssid_label(selected_network)).c_str());
   lv_label_set_text(credential_status, typed_network == selected_network && !typed_network.empty()
@@ -924,11 +927,11 @@ void WifiPanel::show_password_dialog() {
   lv_textarea_set_text(password_input, "");
   lv_textarea_set_password_mode(password_input, true);
   Theme::set_btn_label(password_visibility_btn, LV_SYMBOL_EYE_OPEN);
-  lv_obj_clear_state(password_input, LV_STATE_DISABLED);
-  lv_obj_clear_state(kb, LV_STATE_DISABLED);
+  lv_obj_remove_state(password_input, LV_STATE_DISABLED);
+  lv_obj_remove_state(kb, LV_STATE_DISABLED);
   update_password_submit_state();
-  lv_obj_clear_flag(credential_overlay, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(credential_overlay);
+  lv_obj_set_hidden(credential_overlay, false);
+  lv_obj_move_to_index(credential_overlay, -1);
 }
 
 void WifiPanel::hide_password_dialog() {
@@ -936,8 +939,8 @@ void WifiPanel::hide_password_dialog() {
   entering_name = false;
   credential_connecting = false;
   lv_textarea_set_text(password_input, "");
-  lv_obj_add_flag(credential_overlay, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_background(credential_overlay);
+  lv_obj_set_hidden(credential_overlay, true);
+  lv_obj_move_to_index(credential_overlay, 0);
 }
 
 void WifiPanel::submit_password() {
@@ -989,8 +992,8 @@ void WifiPanel::show_connection_error(const char *message) {
   lv_label_set_text(credential_status, message);
   lv_obj_set_style_text_color(credential_status, Theme::col(Theme::DANGER), 0);
   // what was typed stays: one letter to correct, or only OK to try again
-  lv_obj_clear_state(password_input, LV_STATE_DISABLED);
-  lv_obj_clear_state(kb, LV_STATE_DISABLED);
+  lv_obj_remove_state(password_input, LV_STATE_DISABLED);
+  lv_obj_remove_state(kb, LV_STATE_DISABLED);
 }
 
 void WifiPanel::handle_connection_timeout() {

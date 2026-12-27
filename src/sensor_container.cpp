@@ -29,7 +29,7 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
   : ws(c)
   , sensor_cont(lv_obj_create(parent))
   , mark(lv_obj_create(sensor_cont))
-  , sensor_img(lv_img_create(sensor_cont))
+  , sensor_img(lv_image_create(sensor_cont))
   , sensor_label(lv_label_create(sensor_cont))
   , value_label(lv_label_create(sensor_cont))
   , value(0)
@@ -45,7 +45,7 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
     // A row card laid out with flex instead of seven hand-tuned offsets from
     // the right edge: the name takes the slack, so the row fills whatever
     // width it is given at any resolution and nothing collides.
-    lv_obj_clear_flag(sensor_cont, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(sensor_cont, false);
     lv_obj_add_style(sensor_cont, &styles().row_card, 0);
     lv_obj_set_width(sensor_cont, LV_PCT(100));
     // one line tall unless the panel says otherwise (the home column stretches
@@ -56,7 +56,7 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(sensor_cont, gap(), 0);
     // half the card gap top and bottom: a 30px row has no room for a full one
-    const lv_coord_t pad_v = gap() / 2;
+    const int32_t pad_v = gap() / 2;
     lv_obj_set_style_pad_ver(sensor_cont, pad_v, 0);
 
     // The sensor's colour, which is also its trace on the graph.
@@ -65,11 +65,11 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
     lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(mark, color, 0);
     lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
-    lv_obj_clear_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(mark, false);
 
     // The icon has a size of its own: fitting it to the row instead leaves it at whatever height the row happened to have when it was
     // first laid out, which is the minimum, not the height it ends up with.
-    lv_img_set_src(sensor_img, img);
+    lv_image_set_src(sensor_img, img);
     style_icon(sensor_img);
     fit_img(sensor_img, scale_r(26), scale_r(26));
 
@@ -86,8 +86,8 @@ SensorContainer::SensorContainer(KWebSocketClient &c,
       lv_label_set_text(target_label, "0");
       lv_obj_set_style_text_align(target_label, LV_TEXT_ALIGN_CENTER, 0);
     } else {
-      lv_obj_add_flag(target_label, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_add_flag(divider_label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(target_label, true);
+      lv_obj_set_hidden(divider_label, true);
     }
 
     if (can_edit) {
@@ -113,7 +113,7 @@ SensorContainer::~SensorContainer() {
   if (sensor_cont != NULL) {
     LOG_DEBUG("deleting sensor {}", id);
     numpad.release_if_target(highlight());
-    lv_obj_del(sensor_cont);
+    lv_obj_delete(sensor_cont);
     sensor_cont = NULL;
   }
 
@@ -153,7 +153,7 @@ void SensorContainer::card(bool upright) {
 
   const auto line = [this] {
     auto *row = create_row(sensor_cont);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);  // taps reach the card
+    lv_obj_set_clickable(row, false);  // taps reach the card
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -163,21 +163,21 @@ void SensorContainer::card(bool upright) {
   auto *temps = line();
 
   if (series == NULL) {
-    lv_obj_add_flag(mark, LV_OBJ_FLAG_HIDDEN);  // no trace for it to name
+    lv_obj_set_hidden(mark, true);  // no trace for it to name
   }
   lv_obj_set_parent(mark, head);
   lv_obj_set_parent(sensor_label, head);
   // LONG_DOT only shortens text that runs past the label's height
-  lv_obj_set_height(sensor_label, lv_font_get_line_height(lv_obj_get_style_text_font(sensor_label, 0)));
+  lv_obj_set_height(sensor_label, lv_font_get_line_height(lv_obj_get_style_text_font(sensor_label, LV_PART_MAIN)));
   time_left_label = lv_label_create(head);
   lv_label_set_text(time_left_label, "");
-  lv_obj_add_flag(sensor_img, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(sensor_img, true);
   // a card has no divider; its label says that the heater is cooling
-  lv_obj_add_flag(divider_label, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(divider_label, true);
   lv_label_set_text(divider_label, "Cooling");
   lv_obj_set_style_text_font(divider_label, scale_font(12), 0);
   if (upright) {
-    lv_obj_add_flag(divider_label, LV_OBJ_FLAG_FLOATING);
+    lv_obj_set_floating(divider_label, true);
     lv_obj_set_width(divider_label, LV_PCT(100));
     fit_text(divider_label);
     lv_obj_align(divider_label, LV_ALIGN_TOP_LEFT, 0, scale_r(16));
@@ -195,12 +195,12 @@ void SensorContainer::card(bool upright) {
   lv_obj_set_style_border_width(target_label, 0, 0);
   lv_obj_set_style_pad_all(target_label, 0, 0);
   lv_obj_set_style_min_width(target_label, 0, 0);
-  lv_obj_add_flag(target_label, LV_OBJ_FLAG_HIDDEN);  // until there is a target
+  lv_obj_set_hidden(target_label, true);  // until there is a target
 }
 
 void SensorContainer::set_enabled(bool enabled) {
   if (enabled) {
-    lv_obj_clear_state(sensor_cont, LV_STATE_DISABLED);
+    lv_obj_remove_state(sensor_cont, LV_STATE_DISABLED);
   }
   else {
     lv_obj_add_state(sensor_cont, LV_STATE_DISABLED);
@@ -217,11 +217,11 @@ void SensorContainer::show_cooling() {
   }
   cooling = now;
   if (cooling) {
-    lv_obj_clear_flag(divider_label, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(divider_label, false);
     lv_obj_add_state(sensor_cont, LV_STATE_USER_2);
   } else {
-    lv_obj_add_flag(divider_label, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_clear_state(sensor_cont, LV_STATE_USER_2);
+    lv_obj_set_hidden(divider_label, true);
+    lv_obj_remove_state(sensor_cont, LV_STATE_USER_2);
   }
 }
 
@@ -234,13 +234,13 @@ void SensorContainer::update_target(int new_target) {
     }
     lv_label_set_text(target_label, fmt::format("/ {}°", new_target).c_str());
     if (target > 0) {
-      lv_obj_clear_flag(target_label, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(target_label, false);
       if (id.rfind("temperature_fan", 0) != 0) {  // a fan's target cools
         lv_obj_add_state(sensor_cont, LV_STATE_USER_1);
       }
     } else {
-      lv_obj_add_flag(target_label, LV_OBJ_FLAG_HIDDEN);
-      lv_obj_clear_state(sensor_cont, LV_STATE_USER_1);
+      lv_obj_set_hidden(target_label, true);
+      lv_obj_remove_state(sensor_cont, LV_STATE_USER_1);
     }
     show_cooling();
     show_time_left();
@@ -282,7 +282,7 @@ void SensorContainer::update_series(int v) {
       // mode seeds its running min/max from the point before the first real
       // one, and an unset point there drew every trace as a spike from the top.
       if (!series_seeded) {
-        lv_chart_set_all_value(chart, series, v);
+        lv_chart_set_all_values(chart, series, v);
         series_seeded = true;
       }
       lv_chart_set_next_value(chart, series, v);

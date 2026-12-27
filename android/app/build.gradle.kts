@@ -31,7 +31,7 @@ val generatedAssets = layout.buildDirectory.dir("generated/happyAssets")
 val androidConfig by tasks.registering {
     val src = happyRoot.resolve("happyscreen.cfg")
     // the font LVGL's built-in fonts are generated from, for the app's dialogs
-    val font = happyRoot.resolve("lvgl/scripts/built_in_font/Montserrat-Medium.ttf")
+    val font = happyRoot.resolve("lvgl/scripts/generators/built_in_font/Montserrat-Medium.ttf")
     inputs.file(src)
     inputs.file(font)
     val languages = happyRoot.resolve("languages")

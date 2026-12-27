@@ -18,7 +18,7 @@ HomePages::HomePages(lv_obj_t *parent)
   : pager(create_row(parent))
   , shelf_(create_row(parent))
 {
-  lv_obj_add_flag(shelf_, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(shelf_, true);
   // One page wide and swiped a page at a time. The pages are ordinary boxes,
   // so nothing is drawn for the ones off screen.
   lv_obj_set_width(pager, LV_PCT(100));
@@ -26,8 +26,9 @@ HomePages::HomePages(lv_obj_t *parent)
   lv_obj_set_flex_flow(pager, LV_FLEX_FLOW_ROW);
   lv_obj_set_scroll_dir(pager, LV_DIR_HOR);
   lv_obj_set_scroll_snap_x(pager, LV_SCROLL_SNAP_START);
-  lv_obj_add_flag(pager, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ONE);
-  lv_obj_clear_flag(pager, LV_OBJ_FLAG_SCROLL_ELASTIC);
+  lv_obj_set_scrollable(pager, true);
+  lv_obj_set_scroll_one(pager, true);
+  lv_obj_set_scroll_elastic(pager, false);
   lv_obj_set_scrollbar_mode(pager, LV_SCROLLBAR_MODE_OFF);
   lv_obj_add_event_cb(pager, [](lv_event_t *e) {
     auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
@@ -46,7 +47,7 @@ HomePages::HomePages(lv_obj_t *parent)
   // LVGL takes up to 400 ms to slide to a page
   lv_obj_add_event_cb(pager, [](lv_event_t *e) {
     if (auto *slide = static_cast<lv_anim_t *>(lv_event_get_param(e))) {
-      slide->time = std::min<int32_t>(slide->time, 250);
+      slide->duration = std::min<int32_t>(slide->duration, 250);
     }
   }, LV_EVENT_SCROLL_BEGIN, nullptr);
 }
@@ -62,12 +63,12 @@ void HomePages::create(std::vector<HomeWidget> all, const std::string &text) {
     sizes.push_back({w.id, w.cols, w.rows, w.min_cols, w.min_rows});
     lv_obj_add_event_cb(w.obj, [](lv_event_t *e) {
       auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
-      const auto *obj = lv_event_get_current_target(e);
+      const auto *obj = lv_event_get_current_target_obj(e);
       const auto widget = std::find_if(self->widgets.begin(), self->widgets.end(),
                                        [obj](const HomeWidget &w) { return w.obj == obj; });
       if (!self->editing_ && !(self->held && self->held(widget->id))) {
         // or lifting the finger would also press the widget
-        lv_indev_wait_release(lv_indev_get_act());
+        lv_indev_wait_release(lv_indev_active());
         self->edit(true);
       }
     }, LV_EVENT_LONG_PRESSED, this);
@@ -114,7 +115,7 @@ int HomePages::page_count() const {
 }
 
 int HomePages::page_x(int page) const {
-  return page * (lv_obj_get_width(pager) + lv_obj_get_style_pad_column(pager, 0));
+  return page * (lv_obj_get_width(pager) + lv_obj_get_style_pad_column(pager, LV_PART_MAIN));
 }
 
 float HomePages::position() const {
@@ -176,7 +177,7 @@ void HomePages::remove_current() {
 void HomePages::rebuild() {
   const int page_shown = current_;  // emptying the pager scrolls it back
   lifted.clear();
-  lv_obj_add_flag(pager, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(pager, true);
   for (const auto &w : widgets) {
     lv_obj_set_parent(w.obj, shelf_);
   }
@@ -185,8 +186,8 @@ void HomePages::rebuild() {
   for (int i = 0; i < count; i++) {
     auto *page = create_row(pager);
     lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
-    static lv_coord_t four[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-    static lv_coord_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static int32_t four[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static int32_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     lv_obj_set_grid_dsc_array(page, layout->cols() == 4 ? four : two, layout->rows() == 4 ? four : two);
     if (i < static_cast<int>(layout->pages().size())) {
       build_page(page, i);
@@ -210,7 +211,7 @@ void HomePages::rebuild() {
 lv_obj_t *HomePages::place_editor(lv_obj_t *page, int col, int row, int cols, int rows) {
   auto *cover = lv_obj_create(page);
   lv_obj_add_style(cover, &styles().row, 0);
-  lv_obj_clear_flag(cover, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(cover, false);
   lv_obj_set_style_radius(cover, radius_md(), 0);
   lv_obj_set_grid_cell(cover, LV_GRID_ALIGN_STRETCH, col, cols, LV_GRID_ALIGN_STRETCH, row, rows);
   return cover;
@@ -227,14 +228,14 @@ static void place(const HomeWidget &w, const HomeLayout::Item &item) {
 void HomePages::place_dragged(const HomeLayout::Item &item, bool allowed) {
   const auto *w = widget(item.id);
   place(*w, item);
-  lv_obj_move_foreground(w->obj);
-  lv_obj_move_foreground(w->cover);
+  lv_obj_move_to_index(w->obj, -1);
+  lv_obj_move_to_index(w->cover, -1);
   lv_obj_set_style_border_color(w->cover, allowed ? theme_primary() : col(DANGER), 0);
 }
 
 HomeLayout::Cell HomePages::cell_at_finger(lv_obj_t *page) const {
   lv_point_t finger;
-  lv_indev_get_point(lv_indev_get_act(), &finger);
+  lv_indev_get_point(lv_indev_active(), &finger);
   return {std::clamp((finger.x - page->coords.x1) * layout->cols() / lv_obj_get_width(page), 0, layout->cols() - 1),
           std::clamp((finger.y - page->coords.y1) * layout->rows() / lv_obj_get_height(page), 0, layout->rows() - 1)};
 }
@@ -245,7 +246,7 @@ void HomePages::lift(lv_obj_t *cover) {
   const auto finger = cell_at_finger(lv_obj_get_parent(cover));
   dragged = {item->col, item->row};
   grip = {finger.col - item->col, finger.row - item->row};
-  lv_obj_clear_flag(pager, LV_OBJ_FLAG_SCROLLABLE);  // the finger moves the widget now, not the page
+  lv_obj_set_scrollable(pager, false);  // the finger moves the widget now, not the page
   lv_obj_set_style_bg_opa(cover, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(cover, scale_r(3), 0);
   place_dragged(*item, true);
@@ -279,14 +280,14 @@ void HomePages::drop_lifted() {
 
 void HomePages::drag_corner(lv_obj_t *cover) {
   lv_point_t finger;
-  lv_indev_get_point(lv_indev_get_act(), &finger);
+  lv_indev_get_point(lv_indev_active(), &finger);
   const char *id = static_cast<const char *>(lv_obj_get_user_data(cover));
   const auto *size = layout->size(id);
   auto *page = lv_obj_get_parent(cover);
-  const int col = lv_obj_get_style_grid_cell_column_pos(cover, 0);
-  const int row = lv_obj_get_style_grid_cell_row_pos(cover, 0);
-  const int cell_w = (lv_obj_get_content_width(page) + lv_obj_get_style_pad_column(page, 0)) / layout->cols();
-  const int cell_h = (lv_obj_get_content_height(page) + lv_obj_get_style_pad_row(page, 0)) / layout->rows();
+  const int col = lv_obj_get_style_grid_cell_column_pos(cover, LV_PART_MAIN);
+  const int row = lv_obj_get_style_grid_cell_row_pos(cover, LV_PART_MAIN);
+  const int cell_w = (lv_obj_get_content_width(page) + lv_obj_get_style_pad_column(page, LV_PART_MAIN)) / layout->cols();
+  const int cell_h = (lv_obj_get_content_height(page) + lv_obj_get_style_pad_row(page, LV_PART_MAIN)) / layout->rows();
   const HomeLayout::Cell wanted = {
     std::clamp((finger.x - cover->coords.x1 + cell_w / 2) / cell_w, size->min_cols, layout->cols() - col),
     std::clamp((finger.y - cover->coords.y1 + cell_h / 2) / cell_h, size->min_rows, layout->rows() - row)};
@@ -322,7 +323,7 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
     lv_obj_set_user_data(cover, const_cast<char *>(w->id));
     lv_obj_add_event_cb(cover, [](lv_event_t *e) {
       auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
-      const std::string id = static_cast<const char *>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      const std::string id = static_cast<const char *>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
       if (self->selected.empty()) {
         self->selected = id;
       } else {
@@ -336,7 +337,7 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
     for (const auto code : {LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) {
       lv_obj_add_event_cb(cover, [](lv_event_t *e) {
         auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
-        auto *cover = lv_event_get_current_target(e);
+        auto *cover = lv_event_get_current_target_obj(e);
         if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
           self->lift(cover);
         } else if (self->lifted.empty()) {
@@ -351,7 +352,7 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
 
     auto *remove = create_text_btn(cover, LV_SYMBOL_CLOSE, [](lv_event_t *e) {
       auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
-      auto *cover = lv_obj_get_parent(lv_event_get_current_target(e));
+      auto *cover = lv_obj_get_parent(lv_event_get_current_target_obj(e));
       self->layout->remove(static_cast<const char *>(lv_obj_get_user_data(cover)));
       self->selected.clear();
       lv_async_call([](void *p) { static_cast<HomePages *>(p)->rebuild(); }, self);
@@ -369,11 +370,12 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
     lv_obj_set_style_border_width(corner, scale_r(2), 0);
     lv_obj_set_ext_click_area(corner, 2 * gap());
     lv_obj_align(corner, LV_ALIGN_BOTTOM_RIGHT, -gap() / 2, -gap() / 2);
-    lv_obj_clear_flag(corner, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);  // it drags, not the page
+    lv_obj_set_scrollable(corner, false);
+    lv_obj_set_scroll_chain(corner, false);  // it drags, not the page
     for (const auto code : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) {
       lv_obj_add_event_cb(corner, [](lv_event_t *e) {
         auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
-        auto *cover = lv_obj_get_parent(lv_event_get_target(e));
+        auto *cover = lv_obj_get_parent(lv_event_get_target_obj(e));
         const char *id = static_cast<const char *>(lv_obj_get_user_data(cover));
         switch (lv_event_get_code(e)) {
           case LV_EVENT_PRESSED:
@@ -405,7 +407,7 @@ void HomePages::build_page(lv_obj_t *page, size_t index) {
     lv_obj_set_user_data(place, reinterpret_cast<void *>(where));
     lv_obj_add_event_cb(place, [](lv_event_t *e) {
       auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
-      const auto where = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      const auto where = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
       const HomeLayout::Cell cell = {static_cast<int>(where % self->layout->cols()),
                                      static_cast<int>(where / self->layout->cols() % self->layout->rows())};
       const size_t page = where / self->layout->cols() / self->layout->rows();
@@ -425,7 +427,7 @@ void HomePages::open_picker(size_t page, HomeLayout::Cell cell) {
   picker_page = page;
   picker_cell = cell;
   const auto close = [](lv_event_t *e) {
-    if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
       static_cast<HomePages *>(lv_event_get_user_data(e))->close_picker();
     }
   };
@@ -443,14 +445,14 @@ void HomePages::open_picker(size_t page, HomeLayout::Cell cell) {
       continue;
     }
     offered++;
-    auto *tile = lv_btn_create(box);
+    auto *tile = lv_button_create(box);
     lv_obj_add_style(tile, &styles().card_pressed, LV_STATE_PRESSED);
     lv_obj_set_size(tile, width, scale_r(66));
     lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(tile, scale_r(4), 0);
-    auto *icon = lv_img_create(tile);
-    lv_img_set_src(icon, w.icon);
+    auto *icon = lv_image_create(tile);
+    lv_image_set_src(icon, w.icon);
     style_icon(icon);
     fit_img(icon, scale_r(28), scale_r(28));
     auto *name = lv_label_create(tile);
@@ -465,7 +467,7 @@ void HomePages::open_picker(size_t page, HomeLayout::Cell cell) {
     lv_obj_add_event_cb(tile, [](lv_event_t *e) {
       auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
       self->layout->add(self->picker_page,
-                        static_cast<const char *>(lv_obj_get_user_data(lv_event_get_current_target(e))),
+                        static_cast<const char *>(lv_obj_get_user_data(lv_event_get_current_target_obj(e))),
                         self->picker_cell);
       self->close_picker();
       self->rebuild();
@@ -482,7 +484,7 @@ void HomePages::open_picker(size_t page, HomeLayout::Cell cell) {
 
 void HomePages::close_picker() {
   if (picker != nullptr) {
-    lv_obj_del_async(picker);  // called from its own tiles
+    lv_obj_delete_async(picker);  // called from its own tiles
     picker = nullptr;
   }
 }

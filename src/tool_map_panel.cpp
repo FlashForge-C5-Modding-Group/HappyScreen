@@ -30,8 +30,8 @@ void ToolMapPanel::close() {
   backend = NULL;
   print = nullptr;
   if (overlay != NULL) {
-    lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_del_async(overlay);  // one of its own buttons may be closing it
+    lv_obj_set_hidden(overlay, true);
+    lv_obj_delete_async(overlay);  // one of its own buttons may be closing it
     overlay = NULL;
   }
 }
@@ -76,7 +76,7 @@ void ToolMapPanel::build() {
   };
   const auto line = [](lv_obj_t *parent, int height) {
     lv_obj_t *row = create_row(parent);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(row, false);
     lv_obj_set_size(row, LV_PCT(100), height);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -84,7 +84,7 @@ void ToolMapPanel::build() {
   };
   const auto cell = [](lv_obj_t *row, int width) {
     lv_obj_t *obj = create_row(row);
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(obj, false);
     lv_obj_set_size(obj, width, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(obj, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(obj, 0, 0);
@@ -99,7 +99,7 @@ void ToolMapPanel::build() {
     lv_obj_t *names = cell(head, cell_w);
     text(names, s.name, 12, TEXT);
     text(names, s.material.empty() ? I18n::tr("Not set") : s.material, 10, TEXT_DIM);
-    for (uint32_t i = 0; i < lv_obj_get_child_cnt(names); i++) {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(names); i++) {
       lv_obj_set_style_text_align(lv_obj_get_child(names, i), LV_TEXT_ALIGN_CENTER, 0);
     }
   }
@@ -154,7 +154,7 @@ void ToolMapPanel::build() {
       lv_obj_add_style(obj, &styles().card_pressed, LV_STATE_PRESSED);
       lv_obj_set_style_pad_all(obj, 0, 0);
       lv_obj_set_style_border_width(obj, 0, 0);
-      lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+      lv_obj_set_scrollable(obj, false);
       lv_obj_set_size(obj, cell_w, LV_PCT(100));
       lv_color_t filament;
       const bool set = parse_colour(s.colour, &filament);
@@ -165,7 +165,7 @@ void ToolMapPanel::build() {
         lv_obj_set_user_data(obj, (void *)(intptr_t)(t << 16 | c));
         lv_obj_add_event_cb(obj, &ToolMapPanel::on_cell, LV_EVENT_CLICKED, this);
       } else {
-        lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(obj, false);
       }
       row.cells.push_back(obj);
     }
@@ -276,7 +276,7 @@ void ToolMapPanel::update() {
 
 void ToolMapPanel::on_cell(lv_event_t *e) {
   auto *self = static_cast<ToolMapPanel *>(lv_event_get_user_data(e));
-  const auto at = (intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+  const auto at = (intptr_t)lv_obj_get_user_data(lv_event_get_current_target_obj(e));
   const size_t t = at >> 16;
   const size_t c = at & 0xFFFF;
   if (self->backend != NULL && t < self->tools.size() && c < self->columns.size()) {
@@ -287,7 +287,7 @@ void ToolMapPanel::on_cell(lv_event_t *e) {
 
 void ToolMapPanel::on_action(lv_event_t *e) {
   auto *self = static_cast<ToolMapPanel *>(lv_event_get_user_data(e));
-  const lv_obj_t *target = lv_event_get_current_target(e);
+  const lv_obj_t *target = lv_event_get_current_target_obj(e);
   MmuBackend *backend = self->backend;
   if (backend == NULL) {
     return;

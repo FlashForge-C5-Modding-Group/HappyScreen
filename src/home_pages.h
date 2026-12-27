@@ -17,7 +17,7 @@ struct HomeWidget {
   lv_obj_t *obj;
   int cols;
   int rows;
-  const lv_img_dsc_t *icon;
+  const lv_image_dsc_t *icon;
   int min_cols = 1;
   int min_rows = 1;
   lv_obj_t *cover = nullptr;  // over it in the editor

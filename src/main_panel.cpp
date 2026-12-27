@@ -1,4 +1,6 @@
 #include "main_panel.h"
+#include "draw.h"
+#include "tabs.h"
 #include "easter_eggs.h"
 #include "party.h"
 #include "preview.h"
@@ -25,9 +27,9 @@ static const lv_color_t MACROS_TILE = lv_color_hex(0x56699A);
 
 static void show_if(lv_obj_t *obj, bool visible) {
   if (visible) {
-    lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(obj, false);
   } else {
-    lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(obj, true);
   }
 }
 
@@ -47,13 +49,17 @@ static int nav_icon_px() { return std::min(action_icon_size(), std::max(40, nav_
 // The graph keeps a reading every four seconds, and shows the last of them.
 static constexpr uint16_t CHART_POINTS = 2500;
 static constexpr uint16_t HOME_SPAN = 128;
+static constexpr int CHART_VALUES = 5;  // beside the graph
 static constexpr struct {
   const char *text;
   uint16_t points;
 } GRAPH_SPANS[] = {{"5 min", 75}, {"15 min", 225}, {"1 h", 900}, {"2.5 h", 2250}};
 
-static uint16_t zoom_for(uint16_t points) {
-  return static_cast<uint16_t>(LV_IMG_ZOOM_NONE * CHART_POINTS / points);
+// where a button of a matrix is on the screen
+static lv_area_t button_area(lv_obj_t *matrix, uint32_t index) {
+  lv_area_t area = reinterpret_cast<lv_buttonmatrix_t *>(matrix)->button_areas[index];
+  lv_area_move(&area, matrix->coords.x1, matrix->coords.y1);
+  return area;
 }
 
 MainPanel::MainPanel(KWebSocketClient &websocket,
@@ -65,14 +71,14 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , homing_panel(ws, lock)
   , fan_panel(ws, lock)
   , led_panel(ws, lock)    
-  , tabview(lv_tabview_create(lv_scr_act(), tall() ? LV_DIR_BOTTOM : LV_DIR_LEFT, nav_px()))
-  , main_tab(lv_tabview_add_tab(tabview, " "))
+  , tabview(Tabs::create(lv_screen_active(), tall() ? LV_DIR_BOTTOM : LV_DIR_LEFT, nav_px()))
+  , main_tab(Tabs::add(tabview, " "))
   , filament_tab(NULL)
-  , print_tab(lv_tabview_add_tab(tabview, " "))
-  , control_tab(lv_tabview_add_tab(tabview, " "))
+  , print_tab(Tabs::add(tabview, " "))
+  , control_tab(Tabs::add(tabview, " "))
   , move_page(create_screen(NULL))
   , move_back_btn(move_page, Icons::BACK, "Move", [](lv_event_t *e) {
-      lv_obj_add_flag(static_cast<MainPanel *>(lv_event_get_user_data(e))->move_page, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(static_cast<MainPanel *>(lv_event_get_user_data(e))->move_page, true);
     }, this)
   , move_body(create_row(move_page))
   , graph_page(create_screen(NULL))
@@ -84,19 +90,19 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , graph_spans(create_row(graph_body))
   , console_page(create_screen(NULL))
   , console_back_btn(console_page, Icons::BACK, "Console", [](lv_event_t *e) {
-      lv_obj_add_flag(static_cast<MainPanel *>(lv_event_get_user_data(e))->console_page, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(static_cast<MainPanel *>(lv_event_get_user_data(e))->console_page, true);
     }, this)
   , console_body(create_row(console_page))
   , console_panel(ws, lock, console_body)
   , macros_page(create_screen(NULL))
   , macros_back_btn(macros_page, Icons::BACK, "Macros", [](lv_event_t *e) {
-      lv_obj_add_flag(static_cast<MainPanel *>(lv_event_get_user_data(e))->macros_page, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(static_cast<MainPanel *>(lv_event_get_user_data(e))->macros_page, true);
     }, this)
   , macros_body(create_row(macros_page))
   , macro_panel(macros_body, [this](const std::string &gcode) { ws.gcode_script(gcode); })
   , history(websocket, lock)
   , dryers([this](const std::string &gcode) { ws.gcode_script(gcode); })
-  , setting_tab(lv_tabview_add_tab(tabview, " "))
+  , setting_tab(Tabs::add(tabview, " "))
   , setting_panel(websocket, lock, setting_tab)
   , main_cont(create_screen(main_tab))  // fills the tab: it is the page
   , print_status_panel(websocket, lock, main_cont)
@@ -131,7 +137,8 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , lower_row(create_row(temperatures))
   , heat_actions(create_row(lower_row))
   , temp_chart_box(lv_obj_create(lower_row))
-  , temp_chart(lv_chart_create(temp_chart_box))
+  , temp_chart_view(create_row(temp_chart_box))
+  , temp_chart(lv_chart_create(temp_chart_view))
   , temp_preheat_btn(heat_actions, Icons::BED, "Preheat", [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->open_preheat();
     }, this)
@@ -211,7 +218,7 @@ MainPanel::~MainPanel() {
     mmu_panel->slots_changed = nullptr;  // its card goes with this panel
   }
   if (clock_timer != nullptr) {
-    lv_timer_del(clock_timer);
+    lv_timer_delete(clock_timer);
   }
   nozzle_card.reset();
   bed_card.reset();
@@ -220,7 +227,7 @@ MainPanel::~MainPanel() {
     if (spoolman_panel != NULL) {
       spoolman_panel->detach();
     }
-    lv_obj_del(tabview);
+    lv_obj_delete(tabview);
     tabview = NULL;
   }
 
@@ -266,7 +273,7 @@ void MainPanel::set_klipper_ready(bool ready) {
   nozzle_card->set_enabled(ready);
   bed_card->set_enabled(ready);
   if (ready) {
-    lv_obj_clear_state(print_status_panel.get_mini_status(), LV_STATE_DISABLED);
+    lv_obj_remove_state(print_status_panel.get_mini_status(), LV_STATE_DISABLED);
   }
   else {
     lv_obj_add_state(print_status_panel.get_mini_status(), LV_STATE_DISABLED);
@@ -275,8 +282,8 @@ void MainPanel::set_klipper_ready(bool ready) {
     fan_panel.background();
     led_panel.background();
     print_panel.background();
-    lv_obj_add_flag(move_page, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(macros_page, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(move_page, true);
+    lv_obj_set_hidden(macros_page, true);
     close_graph();
     preheat.close();
     numpad.background();
@@ -287,19 +294,19 @@ void MainPanel::set_klipper_ready(bool ready) {
 void MainPanel::open_filament_tab() {
   if (filament_tab != NULL && mmu_available) {
     dryers.show_filament();
-    lv_tabview_set_act(tabview, lv_obj_get_index(filament_tab), LV_ANIM_OFF);
-    lv_event_send(tabview, LV_EVENT_VALUE_CHANGED, NULL);
+    Tabs::select(tabview, lv_obj_get_index(filament_tab));
+    lv_obj_send_event(tabview, LV_EVENT_VALUE_CHANGED, NULL);
   }
 }
 
 void MainPanel::open_console() {
-  lv_obj_clear_flag(console_page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(console_page);
+  lv_obj_set_hidden(console_page, false);
+  lv_obj_move_to_index(console_page, -1);
 }
 
 void MainPanel::open_macros() {
-  lv_obj_clear_flag(macros_page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(macros_page);
+  lv_obj_set_hidden(macros_page, false);
+  lv_obj_move_to_index(macros_page, -1);
 }
 
 void MainPanel::update_actions(const std::string &state) {
@@ -373,21 +380,21 @@ void MainPanel::update_status_bar() {
   }
 
   const int pages = home.page_count();
-  while (static_cast<int>(lv_obj_get_child_cnt(dots)) > pages) {
-    lv_obj_del(lv_obj_get_child(dots, -1));
+  while (static_cast<int>(lv_obj_get_child_count(dots)) > pages) {
+    lv_obj_delete(lv_obj_get_child(dots, -1));
   }
-  while (static_cast<int>(lv_obj_get_child_cnt(dots)) < pages) {
+  while (static_cast<int>(lv_obj_get_child_count(dots)) < pages) {
     // a finger's worth of room round each, which takes one to its page
     auto *room = create_row(dots);
-    lv_obj_add_flag(room, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(room, LV_OBJ_FLAG_EVENT_BUBBLE);  // held, it is the bar that is
+    lv_obj_set_clickable(room, true);
+    lv_obj_set_event_bubble(room, true);  // held, it is the bar that is
     lv_obj_set_height(room, LV_PCT(100));
     lv_obj_set_ext_click_area(room, gap());
     lv_obj_add_event_cb(room, [](lv_event_t *e) {
-      static_cast<MainPanel *>(lv_event_get_user_data(e))->home.slide_to(lv_obj_get_index(lv_event_get_current_target(e)));
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->home.slide_to(lv_obj_get_index(lv_event_get_current_target_obj(e)));
     }, LV_EVENT_SHORT_CLICKED, this);
     auto *dot = lv_obj_create(room);
-    lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(dot, false);
     lv_obj_center(dot);
     lv_obj_add_style(dot, &styles().row, 0);
     lv_obj_set_style_radius(dot, scale_r(2), 0);
@@ -404,15 +411,15 @@ void MainPanel::update_status_bar() {
 // with the swipe itself.
 void MainPanel::update_dots() {
   const float position = home.position();
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(dots); i++) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(dots); i++) {
     auto *dot = lv_obj_get_child(lv_obj_get_child(dots, i), 0);
     const float near = std::max(0.0f, 1.0f - std::fabs(position - static_cast<float>(i)));
-    const lv_coord_t size = std::lround(scale_r(7) + near * static_cast<float>(scale_r(9) - scale_r(7)));
+    const int32_t size = std::lround(scale_r(7) + near * static_cast<float>(scale_r(9) - scale_r(7)));
     const lv_color_t colour = lv_color_mix(col(TEXT), col(RAISED), static_cast<uint8_t>(std::lround(near * 255)));
     if (lv_obj_get_style_width(dot, LV_PART_MAIN) != size) {
       lv_obj_set_size(dot, size, size);
     }
-    if (lv_obj_get_style_bg_color(dot, LV_PART_MAIN).full != colour.full) {
+    if (!lv_color_eq(lv_obj_get_style_bg_color(dot, LV_PART_MAIN), colour)) {
       lv_obj_set_style_bg_color(dot, colour, 0);
     }
   }
@@ -543,18 +550,18 @@ void MainPanel::update_overview() {
 }
 
 void MainPanel::update_print_tab() {
-  auto *buttons = lv_tabview_get_tab_btns(tabview);
+  auto *buttons = Tabs::buttons(tabview);
   const auto index = lv_obj_get_index(print_tab);
   const bool busy = klipper_ready && PrintPanel::printer_busy();
   if (klipper_ready) {
-    lv_btnmatrix_clear_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);
+    lv_buttonmatrix_clear_button_ctrl(buttons, index, LV_BUTTONMATRIX_CTRL_DISABLED);
   } else {
-    lv_btnmatrix_set_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);
+    lv_buttonmatrix_set_button_ctrl(buttons, index, LV_BUTTONMATRIX_CTRL_DISABLED);
   }
   const json &progress = State::get_instance()->get_data("/printer_state/virtual_sdcard/progress"_json_pointer);
   print_percent = !busy ? -1 : progress.is_number() ? static_cast<int>(progress.template get<double>() * 100) : 0;
   lv_obj_invalidate(buttons);
-  if (lv_tabview_get_tab_act(tabview) != index || (klipper_ready && print_status_panel.is_foreground())) {
+  if (Tabs::selected(tabview) != index || (klipper_ready && print_status_panel.is_foreground())) {
     return;
   }
   if (busy || !klipper_ready) {
@@ -565,8 +572,8 @@ void MainPanel::update_print_tab() {
 }
 
 void MainPanel::show_home() {
-  lv_tabview_set_act(tabview, lv_obj_get_index(main_tab), LV_ANIM_OFF);
-  lv_event_send(tabview, LV_EVENT_VALUE_CHANGED, NULL);
+  Tabs::select(tabview, lv_obj_get_index(main_tab));
+  lv_obj_send_event(tabview, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
 void MainPanel::moonraker_connected() {
@@ -588,7 +595,7 @@ void MainPanel::append_console_output(const std::string &text) {
 }
 
 bool MainPanel::home_active() const {
-  return lv_tabview_get_tab_act(tabview) == lv_obj_get_index(main_tab);
+  return Tabs::selected(tabview) == lv_obj_get_index(main_tab);
 }
 
 
@@ -609,11 +616,11 @@ void MainPanel::fit_chart_range() {
   }
   chart_range_ts = now;
 
-  lv_coord_t highest = 0;
+  int32_t highest = 0;
   const uint16_t points = lv_chart_get_point_count(temp_chart);
   lv_chart_series_t *series = lv_chart_get_series_next(temp_chart, NULL);
   for (; series != NULL; series = lv_chart_get_series_next(temp_chart, series)) {
-    const lv_coord_t *values = lv_chart_get_y_array(temp_chart, series);
+    const int32_t *values = lv_chart_get_series_y_array(temp_chart, series);
     for (uint16_t i = 0; i < points; i++) {
       if (values[i] != LV_CHART_POINT_NONE && values[i] > highest) {
         highest = values[i];
@@ -624,7 +631,7 @@ void MainPanel::fit_chart_range() {
   const int top = (highest / 20 + 1) * 20;
   if (top != chart_top) {
     chart_top = top;
-    lv_chart_set_range(temp_chart, LV_CHART_AXIS_PRIMARY_Y, 0, top);
+    lv_chart_set_axis_range(temp_chart, LV_CHART_AXIS_PRIMARY_Y, 0, top);
   }
 }
 
@@ -710,9 +717,8 @@ void MainPanel::consume(json &j) {
     if (progress.is_number() && static_cast<int>(progress.template get<double>() * 100) != print_percent) {
       print_percent = static_cast<int>(progress.template get<double>() * 100);
       // its own button, not the whole sidebar
-      auto *buttons = lv_tabview_get_tab_btns(tabview);
-      lv_area_t area = reinterpret_cast<lv_btnmatrix_t *>(buttons)->button_areas[lv_obj_get_index(print_tab)];
-      lv_area_move(&area, buttons->coords.x1, buttons->coords.y1);
+      auto *buttons = Tabs::buttons(tabview);
+      const lv_area_t area = button_area(buttons, lv_obj_get_index(print_tab));
       lv_obj_invalidate_area(buttons, &area);
     }
   }
@@ -734,17 +740,7 @@ void MainPanel::update_led() {
   }
 }
 
-static void scroll_begin_event(lv_event_t * e) {
-  /*Disable the scroll animations. Triggered when a tab button is clicked */
-  if (lv_event_get_code(e) == LV_EVENT_SCROLL_BEGIN) {
-    lv_anim_t * a = (lv_anim_t*)lv_event_get_param(e);
-    if(a) {
-      a->time = 0;
-    }
-  }
-}
-
-const lv_img_dsc_t *MainPanel::tab_icon(uint16_t id) const {
+const lv_image_dsc_t *MainPanel::tab_icon(uint16_t id) const {
   auto is = [id](lv_obj_t *tab) { return tab != NULL && lv_obj_get_index(tab) == id; };
   if (is(main_tab)) {
     return Icons::NAV_HOME;
@@ -764,82 +760,78 @@ const lv_img_dsc_t *MainPanel::tab_icon(uint16_t id) const {
   return NULL;
 }
 
-void MainPanel::draw_print_ring(lv_draw_ctx_t *ctx, const lv_area_t &slot, bool selected) const {
+void MainPanel::draw_print_ring(lv_layer_t *ctx, const lv_area_t &slot, bool selected) const {
   const lv_color_t accent = selected ? col(ON_PRIMARY) : print_state == "paused" ? col(WARNING) : theme_primary();
-  const lv_point_t middle = {static_cast<lv_coord_t>((slot.x1 + slot.x2) / 2),
-                             static_cast<lv_coord_t>((slot.y1 + slot.y2) / 2)};
+  const lv_point_t middle = {static_cast<int32_t>((slot.x1 + slot.x2) / 2),
+                             static_cast<int32_t>((slot.y1 + slot.y2) / 2)};
   const int radius = std::min(lv_area_get_width(&slot), lv_area_get_height(&slot)) / 2 - gap() / 2;
   lv_draw_arc_dsc_t arc;
   lv_draw_arc_dsc_init(&arc);
   arc.width = scale_r(4);
   arc.color = selected ? accent : col(RAISED);
   arc.opa = selected ? LV_OPA_30 : LV_OPA_COVER;
-  lv_draw_arc(ctx, &arc, &middle, radius, 0, 360);
+  Draw::arc(ctx, arc, middle, radius, 0, 360);
   if (print_percent > 0) {
     arc.color = accent;
     arc.opa = LV_OPA_COVER;
     // from the top; LVGL's zero is at the right
     const int end = std::min(print_percent, 100) * 360 / 100;
-    lv_draw_arc(ctx, &arc, &middle, radius, end == 360 ? 0 : 270, end == 360 ? 360 : (270 + end) % 360);
+    Draw::arc(ctx, arc, middle, radius, end == 360 ? 0 : 270, end == 360 ? 360 : (270 + end) % 360);
   }
   const lv_font_t *font = scale_font(12);
   const int inside = radius - arc.width - 1;
-  const lv_coord_t top = middle.y - lv_font_get_line_height(font) / 2;
-  draw_text(ctx, {static_cast<lv_coord_t>(middle.x - inside), top, static_cast<lv_coord_t>(middle.x + inside), slot.y2},
+  const int32_t top = middle.y - lv_font_get_line_height(font) / 2;
+  draw_text(ctx, {static_cast<int32_t>(middle.x - inside), top, static_cast<int32_t>(middle.x + inside), slot.y2},
             fmt::format("{}%", print_percent), font, selected ? accent : col(TEXT), LV_TEXT_ALIGN_CENTER);
 }
 
-void MainPanel::_draw_tab_icon(lv_event_t *e) {
-  auto *self = static_cast<MainPanel*>(lv_event_get_user_data(e));
-  auto *part = static_cast<lv_obj_draw_part_dsc_t*>(lv_event_get_param(e));
-  if (part->part != LV_PART_ITEMS) {
-    return;
+void MainPanel::_draw_tab_icons(lv_event_t *e) {
+  auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
+  auto *buttons = lv_event_get_target_obj(e);
+  for (uint32_t i = 0; i < reinterpret_cast<lv_buttonmatrix_t *>(buttons)->btn_cnt; i++) {
+    if (!lv_buttonmatrix_has_button_ctrl(buttons, i, LV_BUTTONMATRIX_CTRL_HIDDEN)) {
+      self->draw_tab_icon(lv_event_get_layer(e), buttons, i);
+    }
   }
-  const auto *icon = self->tab_icon(part->id);
+}
+
+void MainPanel::draw_tab_icon(lv_layer_t *ctx, lv_obj_t *buttons, uint32_t index) {
+  const auto *icon = tab_icon(index);
   if (icon == NULL) {
     return;
   }
-  // LVGL changes draw_area to the label bounds before DRAW_PART_END.
-  // Each button's BEGIN/END pair finishes before the next button is drawn.
-  if (lv_event_get_code(e) == LV_EVENT_DRAW_PART_BEGIN) {
-    self->tab_icon_area = *part->draw_area;
-    // The image replaces the tab's placeholder label.
-    part->label_dsc->opa = LV_OPA_TRANSP;
-    return;
-  }
-
-  const auto &slot = self->tab_icon_area;
-  if (self->print_percent >= 0 && lv_obj_get_index(self->print_tab) == part->id) {
-    self->draw_print_ring(part->draw_ctx, slot, lv_tabview_get_tab_act(self->tabview) == part->id);
+  const bool selected = Tabs::selected(tabview) == index;
+  const lv_area_t slot = button_area(buttons, index);
+  if (print_percent >= 0 && lv_obj_get_index(print_tab) == static_cast<int32_t>(index)) {
+    draw_print_ring(ctx, slot, selected);
     return;
   }
   // Ask the decoder so this also works with encoded image sources.
-  lv_img_header_t header;
-  if (lv_img_decoder_get_info(icon, &header) != LV_RES_OK || header.w == 0 || header.h == 0) {
+  lv_image_header_t header;
+  if (lv_image_decoder_get_info(icon, &header) != LV_RESULT_OK || header.w == 0 || header.h == 0) {
     return;
   }
-  const int icon_px = lv_obj_get_content_width(self->emergency_btn.get_container());
-  const int size = std::max(1, std::min({icon_px, lv_area_get_width(&slot) - 2 * gap(),
-                                      lv_area_get_height(&slot)}));
-  const int zoom = size * LV_IMG_ZOOM_NONE / std::max(header.w, header.h);
-  const int width = header.w * zoom / LV_IMG_ZOOM_NONE;
-  const int height = header.h * zoom / LV_IMG_ZOOM_NONE;
+  const int icon_px = lv_obj_get_content_width(emergency_btn.get_container());
+  const int size = std::max<int>(1, std::min<int>({icon_px, lv_area_get_width(&slot) - 2 * gap(),
+                                                   lv_area_get_height(&slot)}));
+  const int zoom = size * LV_SCALE_NONE / std::max<int>(header.w, header.h);
+  const int width = header.w * zoom / LV_SCALE_NONE;
+  const int height = header.h * zoom / LV_SCALE_NONE;
   lv_area_t area;
   area.x1 = slot.x1 + (lv_area_get_width(&slot) - width) / 2;
   area.y1 = slot.y1 + (lv_area_get_height(&slot) - height) / 2;
   area.x2 = area.x1 + header.w - 1;
   area.y2 = area.y1 + header.h - 1;
 
-  lv_draw_img_dsc_t image;
-  lv_draw_img_dsc_init(&image);
-  image.zoom = zoom;
+  lv_draw_image_dsc_t image;
+  lv_draw_image_dsc_init(&image);
+  image.src = icon;
+  image.scale_x = image.scale_y = zoom;
   image.pivot = {0, 0};
   image.recolor_opa = LV_OPA_COVER;
-  const bool disabled = lv_btnmatrix_has_btn_ctrl(lv_event_get_target(e), part->id,
-                                                 LV_BTNMATRIX_CTRL_DISABLED);
-  image.recolor = disabled ? col(DISABLED)
-                          : lv_tabview_get_tab_act(self->tabview) == part->id ? col(ON_PRIMARY) : col(TEXT);
-  lv_draw_img(part->draw_ctx, &image, &area, icon);
+  image.recolor = lv_buttonmatrix_has_button_ctrl(buttons, index, LV_BUTTONMATRIX_CTRL_DISABLED) ? col(DISABLED)
+                  : selected ? col(ON_PRIMARY) : col(TEXT);
+  lv_draw_image(ctx, &image, &area);
 }
 
 void MainPanel::_tabview_event_cb(lv_event_t *e) {
@@ -850,20 +842,20 @@ void MainPanel::_tabview_event_cb(lv_event_t *e) {
     auto *self = static_cast<MainPanel*>(lv_event_get_user_data(e));
     // Navigation button events bubble up with the button matrix as their
     // target. Read the tabview receiving the event, and ignore page controls.
-    lv_obj_t *tv = lv_event_get_current_target(e);
-    auto *target = lv_event_get_target(e);
-    if (target != tv && target != lv_tabview_get_tab_btns(tv)) {
+    lv_obj_t *tv = lv_event_get_current_target_obj(e);
+    auto *target = lv_event_get_target_obj(e);
+    if (target != tv && target != Tabs::buttons(tv)) {
       return;
     }
 
-    const uint16_t idx = lv_tabview_get_tab_act(tv);
+    const uint16_t idx = Tabs::selected(tv);
 
     // Button-matrix events also arrive when Home is already selected, so it
     // returns from a home action panel as well as switching from another tab.
-    lv_obj_add_flag(self->console_page, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(self->macros_page, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(self->console_page, true);
+    lv_obj_set_hidden(self->macros_page, true);
     hide_popout(self->sidebar_editor);
-    lv_obj_add_flag(self->move_page, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(self->move_page, true);
     self->close_graph();
     self->home.edit(false);
     self->preheat.close();
@@ -906,11 +898,10 @@ void MainPanel::_tabview_event_cb(lv_event_t *e) {
 }
 
 void MainPanel::create_panel() {
-  lv_obj_t *tv_content = lv_tabview_get_content(tabview);
-  lv_obj_clear_flag(tv_content, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_event_cb(lv_tabview_get_content(tabview), scroll_begin_event, LV_EVENT_SCROLL_BEGIN, NULL);
+  lv_obj_t *tv_content = Tabs::pages(tabview);
+  lv_obj_set_scrollable(tv_content, false);
   
-  lv_obj_t * tab_btns = lv_tabview_get_tab_btns(tabview);
+  lv_obj_t * tab_btns = Tabs::buttons(tabview);
   lv_obj_set_style_bg_color(tab_btns, col(SURFACE), 0);
   lv_obj_set_style_bg_opa(tab_btns, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(tab_btns, 0, 0);
@@ -918,7 +909,7 @@ void MainPanel::create_panel() {
   emergency_btn.use_plain();
   emergency_btn.hide_label();
   auto *stop = emergency_btn.get_container();
-  lv_obj_add_flag(stop, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_floating(stop, true);
   emergency_btn.tint(lv_color_mix(col(DANGER), col(BG), LV_OPA_60));
   // The page that is open sits on an accent tile the size of its touch target.
   lv_obj_set_style_radius(tab_btns, radius_md(), LV_PART_ITEMS);
@@ -926,16 +917,15 @@ void MainPanel::create_panel() {
   lv_obj_set_style_bg_opa(tab_btns, LV_OPA_COVER, LV_STATE_CHECKED | LV_PART_ITEMS);
   paint(tab_btns, theme_primary(), LV_STATE_CHECKED | LV_PART_ITEMS);
   lv_obj_set_style_outline_width(tab_btns, 0, LV_PART_ITEMS | LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_border_side(tab_btns, 0, LV_PART_ITEMS | LV_STATE_CHECKED);
-  lv_obj_add_event_cb(tab_btns, &MainPanel::_draw_tab_icon, LV_EVENT_DRAW_PART_BEGIN, this);
-  lv_obj_add_event_cb(tab_btns, &MainPanel::_draw_tab_icon, LV_EVENT_DRAW_PART_END, this);
+  lv_obj_set_style_border_side(tab_btns, LV_BORDER_SIDE_NONE, LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_add_event_cb(tab_btns, &MainPanel::_draw_tab_icons, LV_EVENT_DRAW_MAIN_END, this);
 
   layout_navigation();
 
   // The page is the theme's background everywhere: the screen, the tabview and
   // each tab. Left alone they paint LVGL's own dark card grey, which only
   // happened to match the stock background_colour.
-  lv_obj_set_style_bg_color(lv_scr_act(), col(BG), 0);
+  lv_obj_set_style_bg_color(lv_screen_active(), col(BG), 0);
   lv_obj_set_style_bg_color(tabview, col(BG), 0);
   lv_obj_set_style_bg_opa(tabview, LV_OPA_COVER, 0);
   for (lv_obj_t *tab : {main_tab, print_tab, control_tab, setting_tab, filament_tab}) {
@@ -959,14 +949,14 @@ void MainPanel::create_panel() {
   macros_back_btn.use_header("Macros");
   style_subpage(macros_page, macros_body);
   lv_obj_set_style_pad_all(macros_body, 0, 0);
-  lv_obj_add_flag(macros_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(macros_page, true);
   move_back_btn.use_header("Move");
   style_subpage(move_page, move_body);
   graph_back_btn.use_header("Temperatures");
   style_subpage(graph_page, graph_body);
-  lv_obj_add_flag(graph_page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(move_page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(console_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(graph_page, true);
+  lv_obj_set_hidden(move_page, true);
+  lv_obj_set_hidden(console_page, true);
   for (auto *panel : {extruder_panel.get_container(), fan_panel.get_container(), led_panel.get_container(),
                       print_status_panel.get_container(),
                       print_status_panel.get_finetune_panel().get_container(), console_page, macros_page, move_page,
@@ -979,20 +969,20 @@ void MainPanel::create_panel() {
   create_control();
   order_tabs();
   if (setting_panel.reopen()) {
-    lv_tabview_set_act(tabview, lv_obj_get_index(setting_tab), LV_ANIM_OFF);
-    lv_event_send(tabview, LV_EVENT_VALUE_CHANGED, NULL);
+    Tabs::select(tabview, lv_obj_get_index(setting_tab));
+    lv_obj_send_event(tabview, LV_EVENT_VALUE_CHANGED, NULL);
   }
 }
 
 void MainPanel::layout_navigation() {
-  auto *tab_btns = lv_tabview_get_tab_btns(tabview);
+  auto *tab_btns = Tabs::buttons(tabview);
   auto *stop = emergency_btn.get_container();
   // Give tabs and Stop the same square target, limited by the room available on
   // compact screens. Distribute any spare room between and around them. Stop has
   // a place of its own after the tabs, or over the one that is its place.
   const bool across = tall();
-  const int count = lv_obj_get_child_cnt(lv_tabview_get_content(tabview)) + (stop_tab == nullptr ? 1 : 0);
-  const int available = across ? lv_disp_get_hor_res(NULL) : lv_disp_get_ver_res(NULL);
+  const int count = lv_obj_get_child_count(Tabs::pages(tabview)) + (stop_tab == nullptr ? 1 : 0);
+  const int available = across ? lv_display_get_horizontal_resolution(NULL) : lv_display_get_vertical_resolution(NULL);
   // the page shows round every tile
   const int inset = std::max(2, gap() / 2);
   const int thick = nav_px() - 2 * inset;
@@ -1067,7 +1057,7 @@ bool MainPanel::open_led_page() {
   if (!led_panel.has_page()) {
     return false;
   }
-  lv_indev_wait_release(lv_indev_get_act());  // or letting go would also switch them
+  lv_indev_wait_release(lv_indev_active());  // or letting go would also switch them
   led_panel.foreground();
   return true;
 }
@@ -1085,7 +1075,7 @@ void MainPanel::create_main(lv_obj_t * parent) {
 
   // the printer's state | which page | its address and the time
   lv_obj_set_width(status_bar, LV_PCT(100));
-  lv_obj_add_flag(status_bar, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(status_bar, true);
   lv_obj_add_event_cb(status_bar, [](lv_event_t *e) {
     static_cast<MainPanel *>(lv_event_get_user_data(e))->home.edit(true);
   }, LV_EVENT_LONG_PRESSED, this);
@@ -1111,7 +1101,7 @@ void MainPanel::create_main(lv_obj_t * parent) {
   lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_PCT(100));
   lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(dots, 0, 0);
-  lv_obj_add_flag(dots, LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_set_event_bubble(dots, true);
   for (auto *part : {status_bar, dots}) {
     lv_obj_set_ext_click_area(part, gap());  // or the dots' own would end at theirs
   }
@@ -1153,7 +1143,7 @@ std::vector<HomeWidget> MainPanel::tile_widgets() {
   struct Tile {
     const char *id;
     const char *name;
-    const lv_img_dsc_t *icon;
+    const lv_image_dsc_t *icon;
     lv_color_t colour;
     lv_event_cb_t cb;
   };
@@ -1209,8 +1199,8 @@ void MainPanel::open_move() {
   lv_obj_set_parent(pad, move_body);
   leave_grid(pad);
   lv_obj_set_size(pad, LV_PCT(100), LV_PCT(100));
-  lv_obj_clear_flag(move_page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(move_page);
+  lv_obj_set_hidden(move_page, false);
+  lv_obj_move_to_index(move_page, -1);
 }
 
 // A printer that has not reached a time server yet is in 1970, on New Year's Day.
@@ -1258,11 +1248,11 @@ void MainPanel::giggle() {
   lv_anim_init(&shake);
   lv_anim_set_var(&shake, home.get_container());
   lv_anim_set_values(&shake, 0, 1000);
-  lv_anim_set_time(&shake, 1000);
+  lv_anim_set_duration(&shake, 1000);
   lv_anim_set_exec_cb(&shake, [](void *obj, int32_t v) {
     const float left = (1000 - v) / 1000.0f;
     lv_obj_set_style_translate_x(static_cast<lv_obj_t *>(obj),
-                                 static_cast<lv_coord_t>(scale_r(8) * left * std::sin(v * 0.05f)), 0);
+                                 static_cast<int32_t>(scale_r(8) * left * std::sin(v * 0.05f)), 0);
   });
   lv_anim_start(&shake);
 }
@@ -1303,14 +1293,14 @@ void MainPanel::load_last_print() {
 }
 
 void MainPanel::show_last_print() {
-  lv_obj_clear_state(again_btn, LV_STATE_DISABLED);
+  lv_obj_remove_state(again_btn, LV_STATE_DISABLED);
   show_if(again_btn, !last_print.empty());
   show_if(forget_btn, !last_print.empty());
   show_if(print_icon, last_print.empty());
   auto *preview = lv_obj_get_child(preview_box, 0);
   const std::string picture = last_print.empty() ? "" : last_preview;
   Preview::forget(Preview::path(preview));  // sliced again under the same name, or no longer needed
-  lv_img_set_src(preview, nullptr);
+  lv_image_set_src(preview, nullptr);
   show_if(preview_box, !picture.empty());
   if (!picture.empty()) {
     lv_obj_update_layout(preview_box);
@@ -1378,7 +1368,7 @@ void MainPanel::create_home_widgets() {
   lv_obj_set_style_pad_all(card, 2 * gap(), 0);
   lv_obj_set_style_pad_column(card, 2 * gap(), 0);
   lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(card, false);
   preview_box = create_preview_box(card);
   auto *ready = create_row(card);
   lv_obj_set_size(ready, 0, LV_PCT(100));
@@ -1389,7 +1379,7 @@ void MainPanel::create_home_widgets() {
   lv_obj_set_style_text_font(greeting, scale_font(18), 0);
   fit_text(greeting);
   lv_obj_align(greeting, LV_ALIGN_TOP_LEFT, 0, 0);
-  lv_obj_add_flag(greeting, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(greeting, true);
   lv_obj_add_event_cb(greeting, [](lv_event_t *e) {
     static_cast<MainPanel *>(lv_event_get_user_data(e))->poke_greeting();
   }, LV_EVENT_CLICKED, this);
@@ -1404,7 +1394,7 @@ void MainPanel::create_home_widgets() {
     lv_obj_set_width(greeting_hint, LV_PCT(100));  // under the button at the right
     lv_obj_add_event_cb(ready, [](lv_event_t *e) {
       auto *hint = static_cast<lv_obj_t *>(lv_event_get_user_data(e));
-      const int room = lv_obj_get_content_height(lv_event_get_target(e)) - touch_h();
+      const int room = lv_obj_get_content_height(lv_event_get_target_obj(e)) - touch_h();
       show_if(hint, room >= scale_r(26) + lv_font_get_line_height(scale_font(14)));
     }, LV_EVENT_SIZE_CHANGED, greeting_hint);
   }
@@ -1414,8 +1404,8 @@ void MainPanel::create_home_widgets() {
   lv_obj_align(buttons, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   auto *start = create_text_btn(buttons, "Choose a file", [](lv_event_t *e) {
     auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
-    lv_tabview_set_act(self->tabview, lv_obj_get_index(self->print_tab), LV_ANIM_OFF);
-    lv_event_send(self->tabview, LV_EVENT_VALUE_CHANGED, NULL);
+    Tabs::select(self->tabview, lv_obj_get_index(self->print_tab));
+    lv_obj_send_event(self->tabview, LV_EVENT_VALUE_CHANGED, NULL);
   }, this);
   paint(start, theme_primary());
   again_btn = create_text_btn(buttons, "Print again", [](lv_event_t *e) {
@@ -1436,10 +1426,10 @@ void MainPanel::create_home_widgets() {
   lv_obj_set_size(forget_btn, scale_r(tall() ? 24 : 30), scale_r(tall() ? 24 : 30));
   lv_obj_set_ext_click_area(forget_btn, tall() ? gap() / 3 : 2 * gap());
   lv_obj_align(forget_btn, LV_ALIGN_TOP_RIGHT, 0, 0);
-  auto *picture = print_icon = lv_img_create(ready);
-  lv_img_set_src(picture, Icons::PRINT);
-  lv_obj_set_style_img_recolor_opa(picture, LV_OPA_COVER, 0);
-  lv_obj_set_style_img_recolor(picture, col(RAISED), 0);
+  auto *picture = print_icon = lv_image_create(ready);
+  lv_image_set_src(picture, Icons::PRINT);
+  lv_obj_set_style_image_recolor_opa(picture, LV_OPA_COVER, 0);
+  lv_obj_set_style_image_recolor(picture, col(RAISED), 0);
   fit_img(picture, scale_r(tall() ? 24 : 42), scale_r(tall() ? 24 : 42));
   lv_obj_align(picture, LV_ALIGN_TOP_RIGHT, -gap(), 0);  // clear of the buttons
   print_status_panel.set_idle_card(card);
@@ -1457,9 +1447,9 @@ void MainPanel::create_home_widgets() {
 
 void MainPanel::create_control() {
   lv_obj_set_style_pad_all(control_tab, gap(), 0);
-  lv_obj_clear_flag(control_tab, LV_OBJ_FLAG_SCROLLABLE);
-  static lv_coord_t four[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  lv_obj_set_scrollable(control_tab, false);
+  static int32_t four[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   const int across = tall() ? 2 : 4;
   lv_obj_set_grid_dsc_array(control_tab, tall() ? two : four, tall() ? four : two);
   // the light is last: a printer without one leaves no hole
@@ -1485,9 +1475,9 @@ void MainPanel::create_control() {
     }
     lv_obj_add_event_cb(button->get_container(), [](lv_event_t *e) {
       auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
-      lv_indev_wait_release(lv_indev_get_act());  // or letting go would also open it
+      lv_indev_wait_release(lv_indev_active());  // or letting go would also open it
       for (const auto &tile : self->tile_colours.tiles) {
-        if (self->control_tile(tile.id)->get_container() == lv_event_get_current_target(e)) {
+        if (self->control_tile(tile.id)->get_container() == lv_event_get_current_target_obj(e)) {
           self->tile_colours.open(tile.id);
           break;
         }
@@ -1525,7 +1515,7 @@ void MainPanel::paint_tile(const TileColours::Tile &tile) {
 
 void MainPanel::create_temperatures() {
   lv_obj_set_flex_flow(temperatures, LV_FLEX_FLOW_COLUMN);
-  lv_obj_clear_flag(temp_cont, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(temp_cont, false);
   lv_obj_add_style(temp_cont, &styles().row, 0);
 
   lv_obj_set_flex_flow(temp_cont, LV_FLEX_FLOW_COLUMN);
@@ -1540,68 +1530,64 @@ void MainPanel::create_temperatures() {
   lv_obj_set_flex_flow(lower_row, LV_FLEX_FLOW_ROW);
   lv_obj_set_size(heat_actions, scale_w(84), LV_PCT(100));
   lv_obj_set_flex_flow(heat_actions, LV_FLEX_FLOW_COLUMN);
-  lv_obj_move_foreground(heat_actions);  // right of the graph
+  lv_obj_move_to_index(heat_actions, -1);  // right of the graph
   for (ButtonContainer *b : {&temp_preheat_btn, &cooldown_btn}) {
     b->use_plain();
     lv_obj_set_size(b->get_container(), LV_PCT(100), 0);
     lv_obj_set_flex_grow(b->get_container(), 1);
   }
 
-  // lv_chart places primary-Y tick labels at obj->coords.x1 minus the label
-  // width -- outside the widget, not inside its padding (lv_chart.c:1414). So
-  // styling the chart itself threw the labels onto whatever sat to its left,
-  // which is how they ended up over the nav bar. The box carries the panel
-  // look and a left gutter; the chart is transparent inside it, and the labels
-  // land in that gutter.
+  // The box carries the panel look and a left gutter with the values; the view
+  // and the graph in it are transparent.
   lv_obj_add_style(temp_chart_box, &styles().panel, 0);
-  lv_obj_clear_flag(temp_chart_box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(temp_chart_box, false);
   lv_obj_set_size(temp_chart_box, 0, LV_PCT(100));
   lv_obj_set_flex_grow(temp_chart_box, 1);
-  // room for the tick labels, which lv_chart draws to the left of the plot
-  const lv_coord_t tick_gutter = scale_w(30);
+  // room for the values, see draw_chart_values
+  const int32_t tick_gutter = scale_w(30);
   lv_obj_set_style_pad_left(temp_chart_box, tick_gutter, 0);
   lv_obj_set_style_pad_right(temp_chart_box, gap(), 0);
-  // the tick labels centre on the top and bottom lines, so leave half a line of
+  // the values centre on the top and bottom lines, so leave half a line of
   // room above and below the plot for them
   lv_obj_set_style_pad_ver(temp_chart_box, gap() + scale_font(12)->line_height / 2, 0);
 
+  lv_obj_set_size(temp_chart_view, LV_PCT(100), LV_PCT(100));
+  // the history scrolls under a finger, but a bar over the trace only clutters
+  lv_obj_set_scrollable(temp_chart_view, true);
+  lv_obj_set_scroll_dir(temp_chart_view, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(temp_chart_view, LV_SCROLLBAR_MODE_OFF);
   lv_obj_add_style(temp_chart, &styles().row, 0);
-  lv_obj_set_size(temp_chart, LV_PCT(100), LV_PCT(100));
+  lv_obj_set_height(temp_chart, LV_PCT(100));
   // lv_chart skips the top and bottom guides when it thinks it has a border
   // there (it checks the side, not the width), so the 0 line went undrawn
   lv_obj_set_style_border_side(temp_chart, LV_BORDER_SIDE_NONE, 0);
-  lv_obj_set_style_text_font(temp_chart, scale_font(12), LV_PART_TICKS);
-  lv_obj_set_style_text_color(temp_chart, col(TEXT_DIM), LV_PART_TICKS);
-  lv_obj_set_style_size(temp_chart, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_size(temp_chart, 0, 0, LV_PART_INDICATOR);
   // hairline guides in the raised grey (the stock border grey, but a theme
   // that hides its borders keeps its graph lines); a 2px trace on top
   lv_obj_set_style_line_width(temp_chart, 1, LV_PART_MAIN);
   lv_obj_set_style_line_color(temp_chart, col(RAISED), LV_PART_MAIN);
   lv_obj_set_style_line_width(temp_chart, 2, LV_PART_ITEMS);
 
-  lv_chart_set_range(temp_chart, LV_CHART_AXIS_PRIMARY_Y, 0, chart_top);
-  // minor_cnt must stay non-zero: lv_chart derives its tick count as
-  // (major_cnt - 1) * minor_cnt and draws nothing at all when that is 0
-  lv_chart_set_axis_tick(temp_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 0, 5, 1, true, tick_gutter);
-
-  // one guide per labelled value
-  lv_chart_set_div_line_count(temp_chart, 5, 0);
+  lv_chart_set_axis_range(temp_chart, LV_CHART_AXIS_PRIMARY_Y, 0, chart_top);
+  // one guide per value
+  lv_chart_set_div_line_count(temp_chart, CHART_VALUES, 0);
+  lv_obj_add_event_cb(temp_chart_box, [](lv_event_t *e) {
+    static_cast<MainPanel *>(lv_event_get_user_data(e))->draw_chart_values(lv_event_get_layer(e));
+  }, LV_EVENT_DRAW_MAIN_END, this);
   lv_chart_set_point_count(temp_chart, CHART_POINTS);
-  lv_chart_set_zoom_x(temp_chart, zoom_for(HOME_SPAN));
-  // the history scrolls under a finger, but a bar over the trace only clutters
-  lv_obj_set_scrollbar_mode(temp_chart, LV_SCROLLBAR_MODE_OFF);
+  chart_span = HOME_SPAN;
   // the newest at the right, which there is only once it has a size
-  lv_obj_add_event_cb(temp_chart, [](lv_event_t *e) {
-    lv_obj_scroll_to_x(lv_event_get_target(e), LV_COORD_MAX, LV_ANIM_OFF);
-  }, LV_EVENT_SIZE_CHANGED, nullptr);
+  lv_obj_add_event_cb(temp_chart_view, [](lv_event_t *e) {
+    static_cast<MainPanel *>(lv_event_get_user_data(e))->fit_chart_span();
+  }, LV_EVENT_SIZE_CHANGED, this);
   lv_obj_add_event_cb(temp_chart, [](lv_event_t *e) {
     static_cast<MainPanel *>(lv_event_get_user_data(e))->open_graph();
   }, LV_EVENT_CLICKED, this);
 
   // the graph's own page: the chart joins it when it is opened
-  static lv_coord_t cols[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t rows[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t tall_rows[] = {LV_GRID_FR(3), LV_GRID_CONTENT, LV_GRID_FR(2), LV_GRID_TEMPLATE_LAST};
+  static int32_t cols[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  static int32_t rows[] = {LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  static int32_t tall_rows[] = {LV_GRID_FR(3), LV_GRID_CONTENT, LV_GRID_FR(2), LV_GRID_TEMPLATE_LAST};
   lv_obj_set_grid_dsc_array(graph_body, cols, tall() ? tall_rows : rows);
   if (tall()) {
     lv_obj_set_flex_flow(graph_legend, LV_FLEX_FLOW_ROW_WRAP);
@@ -1617,7 +1603,7 @@ void MainPanel::create_temperatures() {
   lv_obj_set_grid_cell(graph_spans, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_START, 1, 1);
   for (const auto &span : GRAPH_SPANS) {
     auto *button = create_text_btn(graph_spans, span.text, [](lv_event_t *e) {
-      const auto points = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      const auto points = reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
       static_cast<MainPanel *>(lv_event_get_user_data(e))->set_graph_span(static_cast<uint16_t>(points));
     }, this);
     lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<uintptr_t>(span.points)));
@@ -1628,7 +1614,7 @@ void MainPanel::create_temperatures() {
 }
 
 void MainPanel::open_graph() {
-  if (!lv_obj_has_flag(graph_page, LV_OBJ_FLAG_HIDDEN)) {
+  if (!lv_obj_is_hidden(graph_page)) {
     return;  // tapped on its own page
   }
   lv_obj_set_parent(temp_chart_box, graph_body);
@@ -1637,7 +1623,7 @@ void MainPanel::open_graph() {
   graph_values.clear();
   for (const auto &entry : sensors) {
     lv_chart_series_t *series = entry.second->get_series();
-    auto *item = lv_btn_create(graph_legend);
+    auto *item = lv_button_create(graph_legend);
     if (tall()) {
       lv_obj_set_size(item, LV_PCT(48), scale_r(38));
     } else {
@@ -1657,7 +1643,7 @@ void MainPanel::open_graph() {
     lv_obj_set_style_pad_ver(item, 0, 0);
     paint(item, col(RAISED), LV_STATE_CHECKED);
     lv_obj_set_style_opa(item, LV_OPA_40, LV_STATE_CHECKED);  // its line is hidden
-    lv_obj_add_flag(item, LV_OBJ_FLAG_CHECKABLE);
+    lv_obj_set_checkable(item, true);
     auto *name = lv_label_create(item);
     lv_label_set_text(name, entry.second->get_name());
     lv_obj_set_width(name, 0);
@@ -1665,7 +1651,7 @@ void MainPanel::open_graph() {
     lv_obj_add_style(name, &styles().dim_label, 0);  // a long one takes two lines, all are one size
     // the reading, and what it is heating to under it
     auto *numbers = create_row(item);
-    lv_obj_clear_flag(numbers, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(numbers, false);
     lv_obj_set_size(numbers, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(numbers, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(numbers, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
@@ -1680,27 +1666,27 @@ void MainPanel::open_graph() {
     graph_values[entry.first] = value;
     lv_obj_set_user_data(item, series);
     lv_obj_add_event_cb(item, [](lv_event_t *e) {
-      auto *item = lv_event_get_current_target(e);
+      auto *item = lv_event_get_current_target_obj(e);
       lv_chart_hide_series(static_cast<MainPanel *>(lv_event_get_user_data(e))->temp_chart,
                            static_cast<lv_chart_series_t *>(lv_obj_get_user_data(item)),
                            lv_obj_has_state(item, LV_STATE_CHECKED));
     }, LV_EVENT_VALUE_CHANGED, this);
   }
-  lv_obj_clear_flag(graph_page, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_move_foreground(graph_page);
+  lv_obj_set_hidden(graph_page, false);
+  lv_obj_move_to_index(graph_page, -1);
   refresh_scroll(graph_legend);
   update_graph();
   set_graph_span(GRAPH_SPANS[1].points);
 }
 
 void MainPanel::close_graph() {
-  if (lv_obj_has_flag(graph_page, LV_OBJ_FLAG_HIDDEN)) {
+  if (lv_obj_is_hidden(graph_page)) {
     return;
   }
   for (const auto &entry : sensors) {
     lv_chart_hide_series(temp_chart, entry.second->get_series(), false);
   }
-  lv_obj_add_flag(graph_page, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(graph_page, true);
   lv_obj_set_parent(temp_chart_box, lower_row);
   lv_obj_move_to_index(temp_chart_box, 0);
   leave_grid(temp_chart_box);
@@ -1710,7 +1696,7 @@ void MainPanel::close_graph() {
 }
 
 void MainPanel::update_graph() {
-  if (lv_obj_has_flag(graph_page, LV_OBJ_FLAG_HIDDEN)) {
+  if (lv_obj_is_hidden(graph_page)) {
     return;
   }
   for (const auto &entry : graph_values) {
@@ -1721,24 +1707,40 @@ void MainPanel::update_graph() {
     if (heating) {
       set_label_if_changed(target, fmt::format("/ {}°", sensor->get_target()).c_str());
     }
-    if (heating == lv_obj_has_flag(target, LV_OBJ_FLAG_HIDDEN)) {
+    if (heating == lv_obj_is_hidden(target)) {
       show_if(target, heating);  // showing it again would draw it again
     }
   }
 }
 
 void MainPanel::set_graph_span(uint16_t points) {
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(graph_spans); i++) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(graph_spans); i++) {
     auto *button = lv_obj_get_child(graph_spans, i);
     if (reinterpret_cast<uintptr_t>(lv_obj_get_user_data(button)) == points) {
       lv_obj_add_state(button, LV_STATE_CHECKED);
     } else {
-      lv_obj_clear_state(button, LV_STATE_CHECKED);
+      lv_obj_remove_state(button, LV_STATE_CHECKED);
     }
   }
-  lv_chart_set_zoom_x(temp_chart, zoom_for(points));
-  lv_obj_update_layout(temp_chart);
-  lv_obj_scroll_to_x(temp_chart, LV_COORD_MAX, LV_ANIM_OFF);  // the newest at the right
+  chart_span = points;
+  fit_chart_span();
+}
+
+void MainPanel::fit_chart_span() {
+  lv_obj_set_width(temp_chart, lv_obj_get_content_width(temp_chart_view) * CHART_POINTS / chart_span);
+  lv_obj_update_layout(temp_chart_view);
+  lv_obj_scroll_to_x(temp_chart_view, LV_COORD_MAX, LV_ANIM_OFF);  // the newest at the right
+}
+
+void MainPanel::draw_chart_values(lv_layer_t *ctx) const {
+  const lv_font_t *font = scale_font(12);
+  const lv_area_t &plot = temp_chart_view->coords;
+  const int32_t line = lv_font_get_line_height(font);
+  for (int i = 0; i < CHART_VALUES; i++) {
+    const int32_t top = plot.y1 + (lv_area_get_height(&plot) - 1) * i / (CHART_VALUES - 1) - line / 2;
+    draw_text(ctx, {temp_chart_box->coords.x1, top, plot.x1 - scale_r(3), top + line - 1},
+              std::to_string(chart_top * (CHART_VALUES - 1 - i) / (CHART_VALUES - 1)), font, col(TEXT_DIM), LV_TEXT_ALIGN_RIGHT);
+  }
 }
 
 void MainPanel::create_sensors(json &temp_sensors) {
@@ -1746,7 +1748,7 @@ void MainPanel::create_sensors(json &temp_sensors) {
   close_graph();  // its legend names the old ones
   sensors.clear();  // before their rows, which hold the sensors' widgets
   for (auto *row : sensor_rows) {
-    lv_obj_del(row);
+    lv_obj_delete(row);
   }
   sensor_rows.clear();
   // Three cards a row, or two rows of two. Two rows fit the page; more are
@@ -1754,17 +1756,17 @@ void MainPanel::create_sensors(json &temp_sensors) {
   const size_t columns = temp_sensors.size() == 4 ? 2 : std::clamp<size_t>(temp_sensors.size(), 1, 3);
   const bool many_sensors = temp_sensors.size() > 2 * columns;
   if (many_sensors) {
-    lv_obj_add_flag(temp_cont, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(temp_cont, true);
     lv_obj_set_scroll_dir(temp_cont, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(temp_cont, LV_SCROLLBAR_MODE_AUTO);
   } else {
-    lv_obj_clear_flag(temp_cont, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(temp_cont, false);
   }
   const auto add_cell = [&](lv_obj_t *row) {
     auto *cell = lv_obj_create(row);
     lv_obj_add_style(cell, &styles().row, 0);
-    lv_obj_clear_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(cell, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(cell, false);
+    lv_obj_set_clickable(cell, false);
     lv_obj_set_size(cell, 0, LV_PCT(100));
     lv_obj_set_flex_grow(cell, 1);
   };
@@ -1867,7 +1869,7 @@ void MainPanel::set_spoolman_available(bool available) {
     if (!available) {
       spoolman_panel->background();
       if (!filament_is_mmu && filament_tab != NULL &&
-          lv_tabview_get_tab_act(tabview) == lv_obj_get_index(filament_tab)) {
+          Tabs::selected(tabview) == lv_obj_get_index(filament_tab)) {
         show_home();
       }
     }
@@ -1884,15 +1886,15 @@ void MainPanel::ensure_filament_tab() {
   }
   // Preserve the selected page while inserting the detected panel after Home.
   // All labels are placeholders; navigation icons follow the page indices.
-  auto *pages = lv_tabview_get_content(tabview);
-  auto *active = lv_obj_get_child(pages, lv_tabview_get_tab_act(tabview));
-  filament_tab = lv_tabview_add_tab(tabview, " ");
+  auto *pages = Tabs::pages(tabview);
+  auto *active = lv_obj_get_child(pages, Tabs::selected(tabview));
+  filament_tab = Tabs::add(tabview, " ");
   order_tabs();
   lv_obj_add_style(filament_tab, &styles().screen, 0);
   Background::add_page(filament_tab);
   lv_obj_set_style_pad_all(filament_tab, 0, 0);
   layout_navigation();
-  lv_tabview_set_act(tabview, lv_obj_get_index(active), LV_ANIM_OFF);
+  Tabs::select(tabview, lv_obj_get_index(active));
   update_print_tab();
 }
 
@@ -1917,23 +1919,23 @@ std::vector<std::pair<std::string, lv_obj_t *>> MainPanel::tabs() const {
 // Icons, pages and buttons all go by the page's index, so moving the page moves
 // its button.
 void MainPanel::order_tabs() {
-  auto *pages = lv_tabview_get_content(tabview);
-  auto *active = lv_obj_get_child(pages, lv_tabview_get_tab_act(tabview));
+  auto *pages = Tabs::pages(tabview);
+  auto *active = lv_obj_get_child(pages, Tabs::selected(tabview));
   int index = 0;
   if (stop_tab == nullptr && tabs().back().first != "stop") {
-    stop_tab = lv_tabview_add_tab(tabview, " ");
+    stop_tab = Tabs::add(tabview, " ");
   }
   for (const auto &tab : tabs()) {
     if (tab.second != NULL) {
       lv_obj_move_to_index(tab.second, index++);
     }
   }
-  auto *buttons = lv_tabview_get_tab_btns(tabview);
-  lv_btnmatrix_clear_btn_ctrl_all(buttons, LV_BTNMATRIX_CTRL_DISABLED | LV_BTNMATRIX_CTRL_HIDDEN);
+  auto *buttons = Tabs::buttons(tabview);
+  lv_buttonmatrix_clear_button_ctrl_all(buttons, static_cast<lv_buttonmatrix_ctrl_t>(LV_BUTTONMATRIX_CTRL_DISABLED | LV_BUTTONMATRIX_CTRL_HIDDEN));
   if (stop_tab != nullptr) {
-    lv_btnmatrix_set_btn_ctrl(buttons, lv_obj_get_index(stop_tab), LV_BTNMATRIX_CTRL_HIDDEN);
+    lv_buttonmatrix_set_button_ctrl(buttons, lv_obj_get_index(stop_tab), LV_BUTTONMATRIX_CTRL_HIDDEN);
   }
-  lv_tabview_set_act(tabview, lv_obj_get_index(active), LV_ANIM_OFF);
+  Tabs::select(tabview, lv_obj_get_index(active));
   update_print_tab();
   update_filament_tab();
   layout_navigation();
@@ -1943,7 +1945,7 @@ void MainPanel::order_tabs() {
 void MainPanel::open_sidebar_editor() {
   if (sidebar_editor == nullptr) {
     sidebar_list = create_popout(&sidebar_editor, [](lv_event_t *e) {
-      if (lv_event_get_target(e) == lv_event_get_current_target(e)) {
+      if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
         hide_popout(static_cast<MainPanel *>(lv_event_get_user_data(e))->sidebar_editor);
       }
     }, this);
@@ -1956,7 +1958,7 @@ void MainPanel::open_sidebar_editor() {
 // A line per button with arrows that move it up and down.
 void MainPanel::build_sidebar_editor() {
   lv_obj_clean(sidebar_list);
-  const std::map<std::string, std::pair<const char *, const lv_img_dsc_t *>> shown = {
+  const std::map<std::string, std::pair<const char *, const lv_image_dsc_t *>> shown = {
     {"home", {"Home", Icons::NAV_HOME}},
     {"filament", {"Filament", filament_is_mmu ? Icons::NAV_SPOOL : Icons::NAV_SPOOLMAN}},
     {"print", {"Print", Icons::PRINT}},
@@ -1974,8 +1976,8 @@ void MainPanel::build_sidebar_editor() {
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(row, 2 * gap(), 0);
     const auto &look = shown.at(order[i].first);
-    auto *icon = lv_img_create(row);
-    lv_img_set_src(icon, look.second);
+    auto *icon = lv_image_create(row);
+    lv_image_set_src(icon, look.second);
     style_icon(icon);
     fit_img(icon, scale_r(26), scale_r(26));
     auto *name = lv_label_create(row);
@@ -1984,7 +1986,7 @@ void MainPanel::build_sidebar_editor() {
     for (const int step : {-1, 1}) {
       auto *arrow = create_text_btn(row, step < 0 ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, [](lv_event_t *e) {
         auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
-        const auto code = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+        const auto code = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
         const size_t from = code / 2;
         const int step = code % 2 ? 1 : -1;
         auto order = self->tabs();
@@ -2047,12 +2049,12 @@ void MainPanel::update_filament_tab() {
   if (filament_tab == NULL) {
     return;
   }
-  auto *buttons = lv_tabview_get_tab_btns(tabview);
+  auto *buttons = Tabs::buttons(tabview);
   const auto index = lv_obj_get_index(filament_tab);
   if ((filament_is_mmu ? mmu_available : spoolman_available) || dryers.available()) {
-    lv_btnmatrix_clear_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);
+    lv_buttonmatrix_clear_button_ctrl(buttons, index, LV_BUTTONMATRIX_CTRL_DISABLED);
   } else {
-    lv_btnmatrix_set_btn_ctrl(buttons, index, LV_BTNMATRIX_CTRL_DISABLED);
+    lv_buttonmatrix_set_button_ctrl(buttons, index, LV_BUTTONMATRIX_CTRL_DISABLED);
   }
   lv_obj_invalidate(buttons);
 }
@@ -2093,7 +2095,7 @@ void MainPanel::disable_mmu() {
   if (spoolman_panel != NULL) {
     spoolman_panel->background();
   }
-  if (was_available && lv_tabview_get_tab_act(tabview) == lv_obj_get_index(filament_tab)) {
+  if (was_available && Tabs::selected(tabview) == lv_obj_get_index(filament_tab)) {
     show_home();
   }
   update_filament_tab();

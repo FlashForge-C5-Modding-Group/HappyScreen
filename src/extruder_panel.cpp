@@ -140,11 +140,11 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   style_subpage(panel_cont, body);
 
   // heads over: the heat at the left, loading and moving filament at the right
-  static lv_coord_t cols[] = {LV_GRID_FR(4), LV_GRID_FR(6), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t rows[] = {LV_GRID_CONTENT, LV_GRID_FR(2), LV_GRID_FR(5), LV_GRID_TEMPLATE_LAST};
+  static int32_t cols[] = {LV_GRID_FR(4), LV_GRID_FR(6), LV_GRID_TEMPLATE_LAST};
+  static int32_t rows[] = {LV_GRID_CONTENT, LV_GRID_FR(2), LV_GRID_FR(5), LV_GRID_TEMPLATE_LAST};
   // or all of it in one column
-  static lv_coord_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t tall_rows[] = {LV_GRID_CONTENT, LV_GRID_FR(6), LV_GRID_FR(2), LV_GRID_FR(5), LV_GRID_TEMPLATE_LAST};
+  static int32_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t tall_rows[] = {LV_GRID_CONTENT, LV_GRID_FR(6), LV_GRID_FR(2), LV_GRID_FR(5), LV_GRID_TEMPLATE_LAST};
   if (tall()) {
     lv_obj_set_grid_dsc_array(body, one_col, tall_rows);
     int row = 0;
@@ -161,17 +161,17 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   }
   lv_obj_set_height(heads, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(heads, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_add_flag(heads, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(heads, true);
 
   for (lv_obj_t *card : {heat_card, move_card}) {
     lv_obj_add_style(card, &styles().row_card, 0);
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
     lv_obj_set_style_pad_all(card, gap(), 0);
   }
 
   // The ring fills towards the head's maximum; under it the presets, four a
   // row, with Off.
-  lv_obj_clear_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(ring, false);
   lv_obj_remove_style(ring, NULL, LV_PART_KNOB);
   lv_arc_set_rotation(ring, 135);
   lv_arc_set_bg_angles(ring, 0, 270);
@@ -191,9 +191,9 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   lv_obj_set_style_pad_hor(material_label, gap(), 0);
   lv_obj_set_style_pad_ver(material_label, scale_r(1), 0);
   lv_obj_set_style_max_width(material_label, LV_PCT(60), 0);
-  lv_label_set_long_mode(material_label, LV_LABEL_LONG_DOT);
-  lv_obj_set_height(material_label, lv_font_get_line_height(lv_obj_get_style_text_font(material_label, 0)) + 2 * scale_r(1));
-  lv_obj_add_flag(material_label, LV_OBJ_FLAG_HIDDEN);
+  lv_label_set_long_mode(material_label, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_set_height(material_label, lv_font_get_line_height(lv_obj_get_style_text_font(material_label, LV_PART_MAIN)) + 2 * scale_r(1));
+  lv_obj_set_hidden(material_label, true);
   lv_obj_set_width(presets, LV_PCT(100));
   lv_obj_set_flex_flow(presets, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_style_pad_all(presets, 0, 0);
@@ -201,7 +201,7 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   const auto add_preset = [this](const char *text, intptr_t index) {
     auto *button = create_text_btn(presets, text, [](lv_event_t *e) {
       auto *self = static_cast<ExtruderPanel *>(lv_event_get_user_data(e));
-      const auto index = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      const auto index = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
       if (index == CUSTOM_TEMP) {
         self->ask_temperature();
         return;
@@ -227,14 +227,14 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   lv_obj_align(presets, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_add_event_cb(heat_card, [](lv_event_t *e) {
     auto *self = static_cast<ExtruderPanel *>(lv_event_get_user_data(e));
-    const lv_coord_t room = lv_obj_get_content_height(self->heat_card) - lv_obj_get_height(self->presets) - gap();
-    const lv_coord_t size = std::max<lv_coord_t>(scale_r(60), std::min(room, lv_obj_get_content_width(self->heat_card)));
+    const int32_t room = lv_obj_get_content_height(self->heat_card) - lv_obj_get_height(self->presets) - gap();
+    const int32_t size = std::max<int32_t>(scale_r(60), std::min(room, lv_obj_get_content_width(self->heat_card)));
     lv_obj_set_size(self->ring, size, size);
     lv_obj_align(self->ring, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_align(self->temp_label, LV_ALIGN_TOP_MID, 0, size / 2 - lv_font_get_line_height(figure_font()) * 2 / 3);
     lv_obj_align(self->target_label, LV_ALIGN_TOP_MID, 0, size / 2 + lv_font_get_line_height(figure_font()) / 3);
     // in the ring's opening
-    lv_obj_align(self->material_label, LV_ALIGN_TOP_MID, 0, size * 9 / 10 - lv_obj_get_style_height(self->material_label, 0) / 2);
+    lv_obj_align(self->material_label, LV_ALIGN_TOP_MID, 0, size * 9 / 10 - lv_obj_get_style_height(self->material_label, LV_PART_MAIN) / 2);
   }, LV_EVENT_SIZE_CHANGED, this);
 
   lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
@@ -274,7 +274,7 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
   lv_label_set_text(why, "Too cold to move filament");
   lv_obj_set_style_text_font(why, scale_font(11), 0);
   lv_obj_set_style_text_opa(why, LV_OPA_80, 0);
-  lv_obj_add_flag(heat_btn, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(heat_btn, true);
   show_heat();
 
   ws.register_notify_update(this);
@@ -283,7 +283,7 @@ ExtruderPanel::ExtruderPanel(KWebSocketClient &websocket_client,
 ExtruderPanel::~ExtruderPanel() {
   numpad.reset();
   if (panel_cont != NULL) {
-    lv_obj_del(panel_cont);
+    lv_obj_delete(panel_cont);
     panel_cont = NULL;
   }
 }
@@ -356,9 +356,9 @@ void ExtruderPanel::show_move() {
   shown_heat = now;
   for (lv_obj_t *button : {retract_btn, extrude_btn, heat_btn}) {
     if (now.empty() == (button == heat_btn)) {
-      lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(button, true);
     } else {
-      lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(button, false);
     }
   }
   if (now.empty()) {
@@ -367,10 +367,10 @@ void ExtruderPanel::show_move() {
   set_btn_label(heat_btn, now.c_str());
   if (heating) {
     lv_obj_add_state(heat_btn, LV_STATE_USER_1);
-    lv_obj_clear_flag(heat_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(heat_btn, false);
   } else {
-    lv_obj_clear_state(heat_btn, LV_STATE_USER_1);
-    lv_obj_add_flag(heat_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_state(heat_btn, LV_STATE_USER_1);
+    lv_obj_set_clickable(heat_btn, true);
   }
 }
 
@@ -383,7 +383,7 @@ void ExtruderPanel::show_material() {
   }
   shown_material = now;
   if (now.empty()) {
-    lv_obj_add_flag(material_label, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(material_label, true);
     return;
   }
   lv_color_t colour;
@@ -398,7 +398,7 @@ void ExtruderPanel::show_material() {
   } else {
     lv_label_set_text(material_label, filled ? "Loaded" : "Empty");
   }
-  lv_obj_clear_flag(material_label, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(material_label, false);
 }
 
 const char *ExtruderPanel::chosen_temp() const {
@@ -414,7 +414,7 @@ void ExtruderPanel::show_heat() {
   eta.update(temperature, target, lv_tick_get());
   set_label_if_changed(temp_label, fmt::format("{}°", temperature).c_str());
   // a small ring has no room for it
-  const bool roomy = lv_obj_get_width(ring) >= 9 * lv_font_get_line_height(lv_obj_get_style_text_font(target_label, 0));
+  const bool roomy = lv_obj_get_width(ring) >= 9 * lv_font_get_line_height(lv_obj_get_style_text_font(target_label, LV_PART_MAIN));
   const std::string left = roomy ? heat_eta_text(eta) : "";
   set_label_if_changed(target_label, target > 0
       ? fmt::format("/ {}°{}{}", target, left.empty() ? "" : "   ", left).c_str() : I18n::tr("Off"));
@@ -423,7 +423,7 @@ void ExtruderPanel::show_heat() {
   lv_obj_set_style_arc_color(ring, target > 0 || temperature >= 50 ? heat_colour() : theme_primary(), LV_PART_INDICATOR);
   show_move();
   const bool preset = std::find(temp_options.begin(), temp_options.end(), std::to_string(target)) != temp_options.end();
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(presets); i++) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(presets); i++) {
     auto *button = lv_obj_get_child(presets, i);
     const auto index = reinterpret_cast<intptr_t>(lv_obj_get_user_data(button));
     const bool on = target > 0 && (index == CUSTOM_TEMP ? !preset
@@ -431,7 +431,7 @@ void ExtruderPanel::show_heat() {
     if (on) {
       lv_obj_add_state(button, LV_STATE_CHECKED);
     } else {
-      lv_obj_clear_state(button, LV_STATE_CHECKED);
+      lv_obj_remove_state(button, LV_STATE_CHECKED);
     }
   }
 }
@@ -461,7 +461,7 @@ void ExtruderPanel::refresh_extruders() {
 
 void ExtruderPanel::set_slots(const std::vector<MmuSlot> &now) {
   slots = now;
-  if (!lv_obj_has_flag(panel_cont, LV_OBJ_FLAG_HIDDEN)) {
+  if (!lv_obj_is_hidden(panel_cont)) {
     build_tools();  // or when the page opens
   } else {
     tools.clear();  // they point into the old ones
@@ -530,7 +530,7 @@ void ExtruderPanel::build_tools() {
       if (i < tools.size()) {
         button = create_text_btn(heads, tools[i].label.c_str(), [](lv_event_t *e) {
           static_cast<ExtruderPanel *>(lv_event_get_user_data(e))->select_tool(
-              reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_current_target(e))));
+              reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e))));
         }, this);
         lv_obj_set_user_data(button, reinterpret_cast<void *>(i));
         lv_obj_set_style_pad_hor(button, gap() / 2, 0);
@@ -541,13 +541,13 @@ void ExtruderPanel::build_tools() {
       lv_obj_set_size(button, 0, scale_r(rows > 1 ? 28 : 34));
       lv_obj_set_flex_grow(button, 1);
       if (i > 0 && i % per_row == 0) {
-        lv_obj_add_flag(button, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
+        lv_obj_set_flex_in_new_track(button, true);
       }
     }
     if (tools.size() > 1) {
-      lv_obj_clear_flag(heads, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(heads, false);
     } else {
-      lv_obj_add_flag(heads, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(heads, true);
     }
   }
   show_tools();
@@ -584,7 +584,7 @@ void ExtruderPanel::show_tools() {
     if (static_cast<int>(i) == current) {
       lv_obj_add_state(button, LV_STATE_CHECKED);
     } else {
-      lv_obj_clear_state(button, LV_STATE_CHECKED);
+      lv_obj_remove_state(button, LV_STATE_CHECKED);
     }
     // its filament, along the bottom
     const std::string hex = tools[i].holds < 0 ? "" : slots[tools[i].holds].colour;
@@ -699,8 +699,8 @@ void ExtruderPanel::consume(json& j) {
 
 void ExtruderPanel::handle_callback(lv_event_t *e) {
   if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED) {
-    lv_obj_t *selector = lv_event_get_target(e);
-    const uint32_t idx = lv_btnmatrix_get_selected_btn(selector);
+    lv_obj_t *selector = lv_event_get_target_obj(e);
+    const uint32_t idx = lv_buttonmatrix_get_selected_button(selector);
     for (Selector *sel : {&speed_selector, &length_selector}) {
       if (selector == sel->get_selector()) {
         sel->set_selected_idx(idx);
@@ -711,7 +711,7 @@ void ExtruderPanel::handle_callback(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_CLICKED) {
     return;
   }
-  lv_obj_t *btn = lv_event_get_current_target(e);
+  lv_obj_t *btn = lv_event_get_current_target_obj(e);
   Config *conf = Config::get_instance();
   const std::string heat = std::to_string(moving_heat());
   const int current = current_tool();
@@ -745,7 +745,7 @@ void ExtruderPanel::handle_callback(lv_event_t *e) {
     }
     moved_at = lv_tick_get();
     const auto selected = [](Selector &sel) {
-      return lv_btnmatrix_get_btn_text(sel.get_selector(), sel.get_selected_idx());
+      return lv_buttonmatrix_get_button_text(sel.get_selector(), sel.get_selected_idx());
     };
     const std::string macro = conf->get<std::string>(btn == extrude_btn ? "/default_macros/extrude"
                                                                        : "/default_macros/retract");

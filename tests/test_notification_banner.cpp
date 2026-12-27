@@ -1,3 +1,4 @@
+#include "test_display.h"
 #include "error_help.h"
 #include "message_log.h"
 #include "message_sheet.h"
@@ -7,7 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
-extern "C" uint32_t custom_tick_get() { return 0; }
+uint32_t custom_tick_get() { return 0; }
 namespace Theme {
 int scale_r(int px) { return px; }
 // Use a font distinct from LV_FONT_DEFAULT to catch unscaled overlay text.
@@ -58,18 +59,18 @@ static void test_tap(NotificationBanner &banner, lv_obj_t *overlay, lv_obj_t *te
   // What was said stays readable below the explanation, and messages that are
   // no problem are not kept.
   banner.show(Source::Display, "Heating", Level::Info);
-  assert(!lv_obj_has_flag(overlay, LV_OBJ_FLAG_CLICKABLE));
+  assert(!lv_obj_is_clickable(overlay));
   assert(MessageLog::size() == 0);
   banner.show(Source::Klipper, "Must home axis first: 0 0 5 [0]", Level::Error);
   assert(std::strcmp(lv_label_get_text(text), "Home the printer first.\nMust home axis first: 0 0 5 [0]") == 0);
   assert(MessageLog::recent(0).text == "Must home axis first: 0 0 5 [0]");
 
   // Reading an error puts it away; a fault that has to be acknowledged stays.
-  lv_event_send(overlay, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(overlay, LV_EVENT_CLICKED, nullptr);
   assert(sheets_opened == 1);
   assert(!banner.visible(Source::Klipper));
   banner.show(Source::Mmu, "Filament jam", Level::Error, [&]() { ++acknowledgements; });
-  lv_event_send(overlay, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(overlay, LV_EVENT_CLICKED, nullptr);
   assert(sheets_opened == 2);
   assert(banner.visible(Source::Mmu));
   assert(acknowledgements == 0);
@@ -82,15 +83,7 @@ static void test_tap(NotificationBanner &banner, lv_obj_t *overlay, lv_obj_t *te
 int main(int argc, char **argv) {
   const bool small = argc > 1 && std::strcmp(argv[1], "--small") == 0;
   lv_init();
-  static lv_color_t pixels[800];
-  lv_disp_draw_buf_t buffer;
-  lv_disp_draw_buf_init(&buffer, pixels, nullptr, 800);
-  lv_disp_drv_t driver;
-  lv_disp_drv_init(&driver);
-  driver.hor_res = small ? 480 : 800;
-  driver.ver_res = small ? 272 : 480;
-  driver.draw_buf = &buffer;
-  lv_disp_drv_register(&driver);
+  create_test_display(small ? 480 : 800, small ? 272 : 480);
 
   using Source = NotificationBanner::Source;
   using Level = NotificationBanner::Level;
@@ -100,7 +93,7 @@ int main(int argc, char **argv) {
   lv_obj_t *overlay = lv_obj_get_child(lv_layer_top(), 0);
   lv_obj_t *text = lv_obj_get_child(overlay, 0);
   lv_obj_t *close = lv_obj_get_child(overlay, 1);
-  assert(lv_obj_get_child_cnt(overlay) == 2); // message and close button only
+  assert(lv_obj_get_child_count(overlay) == 2); // message and close button only
   lv_obj_update_layout(overlay);
   const auto font = Theme::scale_font(12);
   assert(lv_obj_get_style_text_font(text, LV_PART_MAIN) == font);
@@ -112,9 +105,9 @@ int main(int argc, char **argv) {
 
   banner.show(Source::Mmu, "Filament jam", Level::Error,
               [&]() { ++acknowledgements; });
-  assert(lv_obj_get_child_cnt(lv_layer_top()) == 1);
+  assert(lv_obj_get_child_count(lv_layer_top()) == 1);
   assert(std::strcmp(lv_label_get_text(text), "Filament jam") == 0);
-  assert(lv_obj_get_child_cnt(overlay) == 2);
+  assert(lv_obj_get_child_count(overlay) == 2);
   assert(acknowledgements == 0);
   lv_obj_update_layout(overlay);
   assert(lv_obj_get_height(overlay) == line_height + 16);
@@ -122,9 +115,9 @@ int main(int argc, char **argv) {
   // A later Klipper error takes the overlay; dismissal restores the MMU fault.
   banner.show(Source::Klipper, "Move out of range", Level::Error);
   assert(std::strcmp(lv_label_get_text(text), "Move out of range") == 0);
-  lv_event_send(close, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(close, LV_EVENT_CLICKED, nullptr);
   assert(std::strcmp(lv_label_get_text(text), "Filament jam") == 0);
-  lv_event_send(close, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(close, LV_EVENT_CLICKED, nullptr);
   assert(acknowledgements == 1);
   assert(std::strcmp(lv_label_get_text(text), "Ready") == 0);
   banner.show(Source::Mmu, "Filament jam", Level::Error);
@@ -150,9 +143,9 @@ int main(int argc, char **argv) {
   assert(!banner.visible(Source::Display));
   assert(!banner.visible(Source::Klipper));
   assert(!banner.visible(Source::Mmu));
-  assert(lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN));
+  assert(lv_obj_is_hidden(overlay));
   assert(acknowledgements == 1);
-  lv_event_send(close, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(close, LV_EVENT_CLICKED, nullptr);
   assert(acknowledgements == 1);
 
   // Identical messages from a new session can appear again, including ones
@@ -163,11 +156,11 @@ int main(int argc, char **argv) {
   assert(std::strcmp(lv_label_get_text(text), "Move out of range") == 0);
   banner.show(Source::Mmu, "Filament jam", Level::Error);
   assert(std::strcmp(lv_label_get_text(text), "Filament jam") == 0);
-  lv_event_send(close, LV_EVENT_CLICKED, nullptr);
+  lv_obj_send_event(close, LV_EVENT_CLICKED, nullptr);
   assert(acknowledgements == 1); // the old session's callback was discarded
   banner.clear_all();
   banner.clear_all(); // repeated disconnect/shutdown events are harmless
-  assert(lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN));
+  assert(lv_obj_is_hidden(overlay));
   test_message_log();
   test_tap(banner, overlay, text);
   std::puts("notification banner tests passed");

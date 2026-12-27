@@ -57,11 +57,11 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
   back_btn.use_header("Fine Tune");
   style_subpage(panel_cont, body);
 
-  static lv_coord_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+  static int32_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
   // upright: the four under each other, each pair over the steps it takes
-  static lv_coord_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static lv_coord_t tall_rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_FR(1), LV_GRID_FR(1),
+  static int32_t one_col[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t tall_rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_CONTENT, LV_GRID_FR(1), LV_GRID_FR(1),
                                    LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
   lv_obj_set_grid_dsc_array(body, tall() ? one_col : col_dsc, tall() ? tall_rows : row_dsc);
   make_card(speed, 0, Icons::SPEED_UP_IMG, "Speed", "100%");
@@ -70,12 +70,12 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
   make_card(pa, 3, Icons::PA_PLUS_IMG, "Pressure adv.", "0.0 s");
   for (Row *r : {&speed, &flow}) {
     // a tap on the figure takes it back to 100%; Z would move, so not there
-    lv_obj_add_flag(r->value, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(r->value, true);
     lv_obj_set_ext_click_area(r->value, gap());
     lv_obj_add_event_cb(r->value, &FineTunePanel::_handle_btn, LV_EVENT_CLICKED, this);
   }
   for (Row *r : {&z, &pa}) {
-    if (!tall() && lv_disp_get_hor_res(NULL) < 640) {
+    if (!tall() && lv_display_get_horizontal_resolution(NULL) < 640) {
       break;  // no room for one
     }
     // upright the cards are too low for a second line: beside the name there
@@ -89,7 +89,7 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
       lv_obj_set_width(r->note, LV_PCT(100));
       fit_text(r->note);
     }
-    lv_obj_add_flag(r->note, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(r->note, true);
   }
 
   // each selector under the cards it is for would need two rows of them, so
@@ -106,7 +106,7 @@ FineTunePanel::FineTunePanel(KWebSocketClient &websocket_client, std::mutex &l)
 
 FineTunePanel::~FineTunePanel() {
   if (panel_cont != NULL) {
-    lv_obj_del(panel_cont);
+    lv_obj_delete(panel_cont);
     panel_cont = NULL;
   }
   ws.unregister_notify_update(this);
@@ -115,7 +115,7 @@ FineTunePanel::~FineTunePanel() {
 void FineTunePanel::make_card(Row &r, int cell, const void *icon, const char *name, const char *initial) {
   r.card = lv_obj_create(body);
   lv_obj_add_style(r.card, &styles().row_card, 0);
-  lv_obj_clear_flag(r.card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(r.card, false);
   lv_obj_set_style_pad_all(r.card, tall() ? gap() : gap() + gap() / 2, 0);
   lv_obj_set_style_pad_row(r.card, tall() ? gap() / 2 : gap(), 0);
   lv_obj_set_flex_flow(r.card, LV_FLEX_FLOW_COLUMN);
@@ -132,8 +132,8 @@ void FineTunePanel::make_card(Row &r, int cell, const void *icon, const char *na
 
   auto *head = line();
   lv_obj_set_height(head, scale_r(tall() ? 21 : 26));
-  auto *image = lv_img_create(head);
-  lv_img_set_src(image, icon);
+  auto *image = lv_image_create(head);
+  lv_image_set_src(image, icon);
   style_icon(image);
   fit_img(image, scale_r(tall() ? 18 : 22), scale_r(tall() ? 18 : 22));
   auto *label = lv_label_create(head);
@@ -177,7 +177,7 @@ void FineTunePanel::foreground() {
 
 void FineTunePanel::consume(json &j) {
   std::lock_guard<std::mutex> lock(lv_lock);
-  if (!lv_obj_has_flag(panel_cont, LV_OBJ_FLAG_HIDDEN)) {  // it opens with all of them
+  if (!lv_obj_is_hidden(panel_cont)) {  // it opens with all of them
     update_values(changed_status(j));
   }
 }
@@ -212,7 +212,7 @@ void FineTunePanel::show(Row &r, const std::string &text, bool changed, const st
   set_label_if_changed(r.value, text.c_str());
   if (changed == lv_obj_has_state(r.reset, LV_STATE_DISABLED)) {
     if (changed) {
-      lv_obj_clear_state(r.reset, LV_STATE_DISABLED);
+      lv_obj_remove_state(r.reset, LV_STATE_DISABLED);
     } else {
       lv_obj_add_state(r.reset, LV_STATE_DISABLED);
     }
@@ -222,9 +222,9 @@ void FineTunePanel::show(Row &r, const std::string &text, bool changed, const st
   if (r.note != NULL) {
     set_label_if_changed(r.note, note.c_str());
     if (note.empty()) {
-      lv_obj_add_flag(r.note, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(r.note, true);
     } else {
-      lv_obj_clear_flag(r.note, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_set_hidden(r.note, false);
     }
   }
 }
@@ -271,8 +271,8 @@ void FineTunePanel::send(Row &r, double target, const std::string &gcode) {
 }
 
 void FineTunePanel::handle_selector(lv_event_t *e) {
-  lv_obj_t *selector = lv_event_get_target(e);
-  uint32_t idx = lv_btnmatrix_get_selected_btn(selector);
+  lv_obj_t *selector = lv_event_get_target_obj(e);
+  uint32_t idx = lv_buttonmatrix_get_selected_button(selector);
   for (Selector *s : {&step_selector, &multiplier_selector}) {
     if (selector == s->get_selector()) {
       s->set_selected_idx(idx);
@@ -281,8 +281,8 @@ void FineTunePanel::handle_selector(lv_event_t *e) {
 }
 
 void FineTunePanel::handle_btn(lv_obj_t *btn) {
-  const std::string step = lv_btnmatrix_get_btn_text(step_selector.get_selector(), step_selector.get_selected_idx());
-  const int percent = std::stoi(lv_btnmatrix_get_btn_text(multiplier_selector.get_selector(),
+  const std::string step = lv_buttonmatrix_get_button_text(step_selector.get_selector(), step_selector.get_selected_idx());
+  const int percent = std::stoi(lv_buttonmatrix_get_button_text(multiplier_selector.get_selector(),
                                                           multiplier_selector.get_selected_idx()));
   for (Row *r : {&speed, &flow}) {
     const char *command = r == &speed ? "M220" : "M221";

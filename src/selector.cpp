@@ -10,7 +10,7 @@ using namespace Theme;
 namespace {
 // the height a row of keys has always had: a share of the screen, floored so a
 // short screen still gets a finger-sized key
-int key_row_h() { return std::max(std::min(lv_disp_get_physical_hor_res(NULL), lv_disp_get_physical_ver_res(NULL)) * (Theme::tall() ? 12 : 15) / 100, 50); }
+int key_row_h() { return std::max(std::min(lv_display_get_physical_horizontal_resolution(NULL), lv_display_get_physical_vertical_resolution(NULL)) * (Theme::tall() ? 12 : 15) / 100, 50); }
 }  // namespace
 
 Selector::Selector(lv_obj_t *parent,
@@ -23,14 +23,15 @@ Selector::Selector(lv_obj_t *parent,
 		   void *cb_data)
   : cont(lv_obj_create(parent))
   , label(lv_label_create(cont))
-  , btnm(lv_btnmatrix_create(cont))
+  , btnm(lv_buttonmatrix_create(cont))
   , map(m)
   , selector_idx(default_idx)
 {
+  lv_obj_null_on_delete(&cont);
   lv_obj_set_size(cont, LV_PCT(width_pct), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(cont, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(cont, false);
   lv_obj_add_style(cont, &styles().panel, 0);
   lv_obj_set_style_pad_row(cont, gap() / 2, 0);
 
@@ -55,15 +56,15 @@ Selector::Selector(lv_obj_t *parent,
   // what makes a key the size it is, so it is always added. Whether it is also
   // the visible box is the theme's business, not this widget's.
   lv_obj_add_style(btnm, &styles().key_tray, 0);
-  lv_btnmatrix_set_map(btnm, &map[0]);
+  lv_buttonmatrix_set_map(btnm, &map[0]);
   // the key look (checked = the chosen value) comes from the theme callback
   lv_obj_add_event_cb(btnm, cb, LV_EVENT_VALUE_CHANGED, cb_data);
 
   // select one only
-  lv_btnmatrix_set_btn_ctrl_all(btnm, LV_BTNMATRIX_CTRL_CHECKABLE);
-  lv_btnmatrix_set_one_checked(btnm, true);
+  lv_buttonmatrix_set_button_ctrl_all(btnm, LV_BUTTONMATRIX_CTRL_CHECKABLE);
+  lv_buttonmatrix_set_one_checked(btnm, true);
   if (selector_idx != std::numeric_limits<uint32_t>::max()) {
-    lv_btnmatrix_set_btn_ctrl(btnm, selector_idx, LV_BTNMATRIX_CTRL_CHECKED);
+    lv_buttonmatrix_set_button_ctrl(btnm, selector_idx, LV_BUTTONMATRIX_CTRL_CHECKED);
   }
 }
 
@@ -78,8 +79,8 @@ Selector::Selector(lv_obj_t *parent,
 }
 
 Selector::~Selector() {
-  if (cont != NULL && lv_obj_is_valid(cont)) {  // its page may have gone first
-    lv_obj_del(cont);
+  if (cont != NULL) {  // its page may have gone first
+    lv_obj_delete(cont);
     cont = NULL;
   }
 }

@@ -42,11 +42,12 @@ file(COPY ${HAPPY_ROOT}/libhv/ DESTINATION ${LIBHV_COPY}
 add_subdirectory(${LIBHV_COPY} ${CMAKE_CURRENT_BINARY_DIR}/libhv)
 
 # --- LVGL --------------------------------------------------------------------
-# lvgl.mk compiles everything under lvgl/src; lv_conf.h at the repo root is
-# found the same way (lvgl/src/lv_conf_internal.h looks two levels up).
+# Everything under lvgl/src, with lv_conf.h at the repo root, as in the
+# Makefile. fast_draw.c is written for GCC: here LVGL draws every pixel itself.
 file(GLOB_RECURSE LVGL_SRC ${HAPPY_ROOT}/lvgl/src/*.c)
 add_library(lvgl STATIC ${LVGL_SRC})
 target_include_directories(lvgl PUBLIC ${HAPPY_ROOT} ${HAPPY_ROOT}/lvgl)
+target_compile_definitions(lvgl PUBLIC FAST_DRAW_OFF)
 
 # --- FreeType -----------------------------------------------------------------
 # Draws the text at whatever size the screen needs (happy_fonts.cpp). Only
@@ -64,8 +65,8 @@ FetchContent_MakeAvailable(freetype)
 
 # Montserrat Medium, the face of LVGL's built-in fonts, and the FontAwesome
 # file their LV_SYMBOL_* glyphs come from
-set(HAPPY_FONT_TEXT ${HAPPY_ROOT}/lvgl/scripts/built_in_font/Montserrat-Medium.ttf)
-set(HAPPY_FONT_SYMBOLS ${HAPPY_ROOT}/lvgl/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff)
+set(HAPPY_FONT_TEXT ${HAPPY_ROOT}/lvgl/scripts/generators/built_in_font/Montserrat-Medium.ttf)
+set(HAPPY_FONT_SYMBOLS ${HAPPY_ROOT}/lvgl/scripts/generators/built_in_font/FontAwesome5-Solid+Brands+Regular.woff)
 set(FONTS_S ${CMAKE_CURRENT_BINARY_DIR}/happy_fonts_data.S)
 configure_file(happy_fonts_data.S.in ${FONTS_S} @ONLY)
 set_source_files_properties(${FONTS_S} PROPERTIES

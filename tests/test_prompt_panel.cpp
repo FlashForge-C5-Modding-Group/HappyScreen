@@ -1,3 +1,4 @@
+#include "test_display.h"
 #include "config.h"
 #include "guppyscreen.h"
 #include "notification_banner.h"
@@ -13,7 +14,7 @@ static lv_obj_t *find_label(lv_obj_t *parent, const char *text) {
       std::strcmp(lv_label_get_text(parent), text) == 0) {
     return parent;
   }
-  for (uint32_t i = 0; i < lv_obj_get_child_cnt(parent); ++i) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
     if (auto *found = find_label(lv_obj_get_child(parent, i), text)) {
       return found;
     }
@@ -49,12 +50,12 @@ static void test_prompt_errors(PromptPanel &prompt, lv_obj_t *box) {
     }
     assert(banner.visible(Source::Klipper));
     auto *overlay = lv_obj_get_parent(find_label(lv_layer_top(), "Filament not detected"));
-    assert(!lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN));
+    assert(!lv_obj_is_hidden(overlay));
 
     action(prompt, "prompt_show");
     assert(find_label(box, "Please load filament."));
     assert(!banner.visible(Source::Klipper));
-    assert(lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_is_hidden(overlay));
     assert(!find_label(box, "Filament not detected"));
 
     // A failed prompt button still needs feedback inside the prompt.
@@ -63,7 +64,7 @@ static void test_prompt_errors(PromptPanel &prompt, lv_obj_t *box) {
     assert(!banner.visible(Source::Klipper));
     action(prompt, "prompt_end");
     assert(!find_label(box, "Printer not homed"));
-    assert(lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_is_hidden(overlay));
   }
 
   // Standalone command errors still appear, and opening a prompt only clears
@@ -85,16 +86,7 @@ static void test_prompt_errors(PromptPanel &prompt, lv_obj_t *box) {
 int main() {
   assert(Config::get_instance()->load("happyscreen.cfg"));
   lv_init();
-  static lv_color_t pixels[800];
-  lv_disp_draw_buf_t buffer;
-  lv_disp_draw_buf_init(&buffer, pixels, nullptr, 800);
-  lv_disp_drv_t driver;
-  lv_disp_drv_init(&driver);
-  driver.hor_res = 800;
-  driver.ver_res = 480;
-  driver.dpi = LV_DPI_DEF * driver.hor_res / 480;
-  driver.draw_buf = &buffer;
-  auto *display = lv_disp_drv_register(&driver);
+  auto *display = create_test_display(800, 480);
   // Text as tall as its size asks for: the built-in fonts stop at 28px.
   lv_font_t body_font = *Theme::scale_font(12);
   body_font.line_height = Theme::scale_r(12) * 5 / 4;
@@ -102,17 +94,17 @@ int main() {
   header_font.line_height = Theme::scale_r(18) * 5 / 4;
   auto *theme = lv_theme_default_init(display, Theme::cfg_col("primary_colour"),
                                      Theme::cfg_col("secondary_colour"), true, &body_font);
-  lv_disp_set_theme(display, theme);
+  lv_display_set_theme(display, theme);
   static lv_theme_t custom_theme = *theme;
   lv_theme_set_parent(&custom_theme, theme);
   lv_theme_set_apply_cb(&custom_theme, GuppyScreen::new_theme_apply_cb);
-  lv_disp_set_theme(display, &custom_theme);
+  lv_display_set_theme(display, &custom_theme);
 
   KWebSocketClient ws(nullptr);
   std::mutex lock;
-  auto &status = *new PrintStatusPanel(ws, lock, lv_scr_act());
-  auto &prompt = *new PromptPanel(ws, lock, lv_scr_act(), status);
-  auto *header = find_label(lv_scr_act(), "HEADER");
+  auto &status = *new PrintStatusPanel(ws, lock, lv_screen_active());
+  auto &prompt = *new PromptPanel(ws, lock, lv_screen_active(), status);
+  auto *header = find_label(lv_screen_active(), "HEADER");
   assert(header);
   lv_obj_set_style_text_font(header, &header_font, 0);
 
@@ -135,7 +127,7 @@ int main() {
   auto *footer = lv_obj_get_parent(lv_obj_get_parent(find_label(box, "Abort")));
   lv_obj_get_coords(footer, &footer_bounds);
   assert(footer_bounds.y1 > body_bounds.y2);
-  assert(footer_bounds.y2 < driver.ver_res);
+  assert(footer_bounds.y2 < 480);
 
   action(prompt, "prompt_begin Long prompt");
   for (int i = 0; i < 30; ++i) {
@@ -143,16 +135,16 @@ int main() {
   }
   action(prompt, "prompt_footer_button Abort|ABORT");
   action(prompt, "prompt_show");
-  auto *label = find_label(lv_scr_act(), "Long prompt");
+  auto *label = find_label(lv_screen_active(), "Long prompt");
   assert(label);
   assert(lv_obj_get_parent(label) == box);
   footer = lv_obj_get_parent(lv_obj_get_parent(find_label(box, "Abort")));
   lv_obj_update_layout(box);
   lv_obj_get_coords(footer, &footer_bounds);
-  assert(footer_bounds.y2 < driver.ver_res);
+  assert(footer_bounds.y2 < 480);
   assert(lv_obj_get_height(box) <= Theme::popout_max_h());
   assert(lv_obj_get_scroll_bottom(body) > 0);
-  assert(lv_obj_has_flag(body, LV_OBJ_FLAG_SCROLLABLE));
+  assert(lv_obj_is_scrollable(body));
   lv_obj_scroll_to_y(body, LV_COORD_MAX, LV_ANIM_OFF);
   assert(lv_obj_get_scroll_bottom(body) == 0);
   lv_area_t scrolled_footer_bounds;

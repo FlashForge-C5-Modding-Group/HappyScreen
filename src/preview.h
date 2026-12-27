@@ -5,8 +5,9 @@
 
 #include <string>
 
-// The pictures of prints. They take 4 bytes a pixel once decoded, so one that is
-// larger than its place is made as small as that right away, and kept like this.
+// The pictures of prints. One gets the size of its place when it is read, and is
+// kept like that: a larger one would take more memory, 4 bytes a pixel, and LVGL
+// would enlarge a smaller one again each time it draws it.
 namespace Preview {
 
 // The PNG file in an image, as large as w x h allows, enlarged 2x at most.

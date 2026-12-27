@@ -12,16 +12,16 @@ static lv_obj_t *create_note(lv_obj_t *parent) {
   lv_label_set_text(note, "");
   lv_obj_set_style_text_font(note, scale_font(10), 0);
   lv_obj_set_style_text_color(note, col(TEXT_DIM), 0);
-  lv_obj_add_flag(note, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(note, true);
   return note;
 }
 
 static void set_note(lv_obj_t *note, const char *text) {
   set_label_if_changed(note, text);
   if (*text == '\0') {
-    lv_obj_add_flag(note, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(note, true);
   } else {
-    lv_obj_clear_flag(note, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(note, false);
   }
 }
 
@@ -66,7 +66,7 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   }
 
   lv_obj_add_style(card, &styles().row_card, 0);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(card, false);
   lv_obj_set_size(card, tall() ? LV_PCT(100) : 0, tall() ? 0 : LV_PCT(100));
   lv_obj_set_flex_grow(card, 1);
   lv_obj_set_style_pad_all(card, 2 * gap(), 0);
@@ -74,7 +74,7 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   lv_obj_set_style_pad_row(card, gap(), 0);
   lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_width(name_label, LV_PCT(100));
-  lv_obj_set_height(name_label, lv_font_get_line_height(lv_obj_get_style_text_font(name_label, 0)));
+  lv_obj_set_height(name_label, lv_font_get_line_height(lv_obj_get_style_text_font(name_label, LV_PART_MAIN)));
   Theme::fit_text(name_label);
   lv_obj_set_style_text_align(name_label, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_text(name_label, "");
@@ -92,7 +92,7 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   for (const auto &preset : PRESETS) {
     auto *button = create_text_btn(presets, preset.text, [](lv_event_t *e) {
       auto *self = static_cast<DialList *>(lv_event_get_user_data(e));
-      const auto percent = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target(e)));
+      const auto percent = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
       self->change(self->selected, static_cast<int>(percent));
     }, this);
     lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(preset.percent)));
@@ -118,8 +118,8 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   lv_obj_set_style_bg_color(dial, lv_color_white(), LV_PART_KNOB);
   lv_obj_set_style_pad_all(dial, scale_r(3), LV_PART_KNOB);
   lv_obj_add_event_cb(space, [](lv_event_t *e) {
-    auto *space = lv_event_get_target(e);
-    const lv_coord_t size = std::min(lv_obj_get_content_width(space), lv_obj_get_content_height(space)) - scale_r(18);
+    auto *space = lv_event_get_target_obj(e);
+    const int32_t size = std::min(lv_obj_get_content_width(space), lv_obj_get_content_height(space)) - scale_r(18);
     if (size > 0) {
       lv_obj_set_size(lv_obj_get_child(space, 0), size, size);
     }
@@ -143,13 +143,13 @@ DialList::DialList(lv_obj_t *body, const void *image, lv_color_t colour,
   lv_obj_add_event_cb(dial, released, LV_EVENT_PRESS_LOST, this);
 
   auto *middle = create_row(space);
-  lv_obj_clear_flag(middle, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(middle, false);
   lv_obj_set_size(middle, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(middle, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(middle, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_center(middle);
-  auto *icon = lv_img_create(middle);
-  lv_img_set_src(icon, image);
+  auto *icon = lv_image_create(middle);
+  lv_image_set_src(icon, image);
   style_icon(icon);
   fit_img(icon, scale_r(28), scale_r(28));
   value_label = lv_label_create(middle);
@@ -167,7 +167,7 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
   if (items.count(key) != 0) {
     return;
   }
-  auto *row = lv_btn_create(list);
+  auto *row = lv_button_create(list);
   lv_obj_set_size(row, LV_PCT(100), scale_r(42));
   paint(row, theme_primary(), LV_STATE_CHECKED);
   lv_obj_set_style_pad_hor(row, 2 * gap(), 0);
@@ -178,12 +178,12 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
   lv_label_set_text(label, name.c_str());
   lv_obj_set_flex_grow(label, 1);
   // a long name takes two lines before it gets hard to read
-  lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+  lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_max_height(label, 2 * lv_font_get_line_height(scale_font(12)), 0);
   lv_obj_add_event_cb(label, [](lv_event_t *e) {
-    auto *name = lv_event_get_target(e);
+    auto *name = lv_event_get_target_obj(e);
     const std::string text = lv_label_get_text(name);
-    const lv_coord_t width = lv_obj_get_content_width(name);
+    const int32_t width = lv_obj_get_content_width(name);
     const auto *font = fit_font(text.c_str(), scale_font(14), width);
     if (font->line_height < scale_font(12)->line_height) {
       font = scale_font(12);
@@ -197,7 +197,7 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
     }
   }, LV_EVENT_SIZE_CHANGED, nullptr);
   auto *figures = create_row(row);
-  lv_obj_clear_flag(figures, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(figures, false);
   lv_obj_set_size(figures, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(figures, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(figures, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
@@ -209,14 +209,14 @@ void DialList::add(const std::string &key, const std::string &name, Control cont
   lv_obj_add_event_cb(row, [](lv_event_t *e) {
     auto *self = static_cast<DialList *>(lv_event_get_user_data(e));
     for (const auto &item : self->items) {
-      if (item.second.row == lv_event_get_current_target(e)) {
+      if (item.second.row == lv_event_get_current_target_obj(e)) {
         self->select(item.first);
         break;
       }
     }
   }, LV_EVENT_CLICKED, this);
   if (control == Control::None) {
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(row, false);
     lv_obj_add_style(row, &styles().tile_disabled, 0);
     lv_obj_set_style_text_color(row, col(TEXT_DIM), 0);
   }
@@ -228,22 +228,22 @@ void DialList::finish() {
     show(item.first, 0);
   }
   if (items.size() > 1) {
-    lv_obj_clear_flag(side, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(side, false);
   } else {
-    lv_obj_add_flag(side, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(side, true);
   }
   // those with nothing to set come last, and the dial is never for them
   const auto settable = [](const auto &item) { return item.second.control != Control::None; };
   for (const auto &item : items) {
     if (!settable(item)) {
-      lv_obj_move_foreground(item.second.row);
+      lv_obj_move_to_index(item.second.row, -1);
     }
   }
   const auto first = std::find_if(items.begin(), items.end(), settable);
   if (first == items.end()) {
-    lv_obj_add_flag(card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(card, true);
   } else {
-    lv_obj_clear_flag(card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(card, false);
     const auto before = items.find(selected);
     select(before != items.end() && settable(*before) ? selected : first->first);
   }
@@ -255,20 +255,20 @@ void DialList::select(const std::string &key) {
   for (const auto &entry : items) {
     const Item &item = entry.second;
     if (entry.first != key) {
-      lv_obj_clear_state(item.row, LV_STATE_CHECKED);
+      lv_obj_remove_state(item.row, LV_STATE_CHECKED);
       continue;
     }
     lv_obj_add_state(item.row, LV_STATE_CHECKED);
     set_label_if_changed(name_label, item.name.c_str());
     show_dial(item.percent);
     set_note(note_label, lv_label_get_text(item.note));
-    for (uint32_t i = 0; i < lv_obj_get_child_cnt(presets); i++) {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(presets); i++) {
       auto *button = lv_obj_get_child(presets, i);
       const auto percent = reinterpret_cast<intptr_t>(lv_obj_get_user_data(button));
       if (item.control == Control::Percent || (item.control == Control::Switch && (percent == 0 || percent == 100))) {
-        lv_obj_clear_flag(button, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(button, false);
       } else {
-        lv_obj_add_flag(button, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(button, true);
       }
       if (percent == 100) {
         set_btn_label(button, item.control == Control::Percent ? "Max" : "On");
@@ -276,9 +276,9 @@ void DialList::select(const std::string &key) {
     }
     // a switch has nothing to turn
     if (item.control == Control::Percent) {
-      lv_obj_add_flag(dial, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_clickable(dial, true);
     } else {
-      lv_obj_clear_flag(dial, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_clickable(dial, false);
     }
   }
   if (chosen) {

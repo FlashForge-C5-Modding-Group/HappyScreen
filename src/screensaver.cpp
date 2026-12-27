@@ -16,10 +16,10 @@ bool Screensaver::testing = false;
 
 static void say(lv_obj_t *label, const std::string &text) {
   if (text.empty()) {
-    lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(label, true);
     return;
   }
-  lv_obj_clear_flag(label, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(label, false);
   if (text != lv_label_get_text(label)) {
     (lv_label_set_text)(label, text.c_str());  // names, numbers, and what is translated already
   }
@@ -32,12 +32,12 @@ Screensaver::Screensaver() : cover(lv_obj_create(lv_layer_sys())), box(create_ro
   lv_obj_set_style_pad_all(cover, 0, 0);
   lv_obj_set_style_bg_color(cover, lv_color_black(), 0);
   lv_obj_set_style_bg_opa(cover, LV_OPA_COVER, 0);
-  lv_obj_clear_flag(cover, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(cover, false);
   Background::add_page(cover);
-  lv_obj_add_flag(cover, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(cover, true);
   lv_obj_add_event_cb(cover, [](lv_event_t *) { testing = false; }, LV_EVENT_PRESSED, nullptr);
 
-  lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(box, false);
   lv_obj_set_size(box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -51,7 +51,7 @@ Screensaver::Screensaver() : cover(lv_obj_create(lv_layer_sys())), box(create_ro
   };
   name = line(box, scale_font(18), 0xC8CCD0);
   auto *clock = create_row(box);
-  lv_obj_clear_flag(clock, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(clock, false);
   lv_obj_set_size(clock, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(clock, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(clock, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
@@ -73,15 +73,15 @@ Screensaver::Screensaver() : cover(lv_obj_create(lv_layer_sys())), box(create_ro
 }
 
 Screensaver::~Screensaver() {
-  lv_timer_del(timer);
+  lv_timer_delete(timer);
 }
 
 bool Screensaver::shown() const {
-  return !lv_obj_has_flag(cover, LV_OBJ_FLAG_HIDDEN);
+  return !lv_obj_is_hidden(cover);
 }
 
 void Screensaver::show(const Info &info) {
-  lv_obj_clear_flag(cover, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(cover, false);
   update(info);
   lv_obj_update_layout(cover);
   lv_obj_set_pos(box, lv_rand(0, std::max(1, lv_obj_get_width(cover) - lv_obj_get_width(box))),
@@ -90,7 +90,7 @@ void Screensaver::show(const Info &info) {
 }
 
 void Screensaver::hide() {
-  lv_obj_add_flag(cover, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_hidden(cover, true);
   lv_timer_pause(timer);
 }
 
@@ -110,9 +110,9 @@ void Screensaver::update(const Info &info) {
   say(ip, info.ip);
   say(percent, info.percent < 0 ? "" : fmt::format("{}%", info.percent));
   if (info.percent < 0) {
-    lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(bar, true);
   } else {
-    lv_obj_clear_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(bar, false);
     lv_bar_set_value(bar, info.percent, LV_ANIM_OFF);
   }
   say(print, info.percent < 0 ? "" : info.print);

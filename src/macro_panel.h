@@ -106,7 +106,7 @@ class MacroPanel {
   std::vector<lv_obj_t *> fields;
   size_t dialog_idx = 0;
   // LVGL keeps this pointer for later layout passes
-  std::vector<lv_coord_t> row_dsc;
+  std::vector<int32_t> row_dsc;
 };
 
 #endif // __MACRO_PANEL_H__
