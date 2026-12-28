@@ -588,5 +588,7 @@
   "Asks before it runs: turn it on to see what it uses": "Питає перед запуском: увімкніть, щоб побачити, що він використовує",
   "{} asks before it runs. See Settings, HappyPlugins.": "{} питає перед запуском. Див. Налаштування, HappyPlugins.",
   "{} is installed. Turn it on in Settings, HappyPlugins.": "{} встановлено. Увімкніть його в Налаштуваннях, HappyPlugins.",
-  "It only has tiles and pages of its own: nothing risky was found in its code.": "Має лише власні плитки та сторінки: у його коді не знайдено нічого небезпечного."
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Має лише власні плитки та сторінки: у його коді не знайдено нічого небезпечного.",
+  "Show the time in the console": "Показувати час у консолі",
+  "In UTC when there is no time zone": "В UTC, якщо немає часового поясу"
 }

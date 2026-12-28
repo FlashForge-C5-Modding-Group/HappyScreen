@@ -588,5 +588,7 @@
   "Asks before it runs: turn it on to see what it uses": "Vraagt eerst toestemming: schakel het in om te zien wat het gebruikt",
   "{} asks before it runs. See Settings, HappyPlugins.": "{} vraagt eerst toestemming. Zie Instellingen, HappyPlugins.",
   "{} is installed. Turn it on in Settings, HappyPlugins.": "{} is geïnstalleerd. Schakel het in bij Instellingen, HappyPlugins.",
-  "It only has tiles and pages of its own: nothing risky was found in its code.": "Het heeft alleen eigen tegels en pagina's: er is niets riskants in de code gevonden."
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Het heeft alleen eigen tegels en pagina's: er is niets riskants in de code gevonden.",
+  "Show the time in the console": "Tijd in de console tonen",
+  "In UTC when there is no time zone": "In UTC als er geen tijdzone is"
 }

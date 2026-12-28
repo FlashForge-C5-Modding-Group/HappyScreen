@@ -588,5 +588,7 @@
   "Asks before it runs: turn it on to see what it uses": "Întreabă înainte să ruleze: pornește-l ca să vezi ce folosește",
   "{} asks before it runs. See Settings, HappyPlugins.": "{} întreabă înainte să ruleze. Vezi Setări, HappyPlugins.",
   "{} is installed. Turn it on in Settings, HappyPlugins.": "{} este instalat. Pornește-l în Setări, HappyPlugins.",
-  "It only has tiles and pages of its own: nothing risky was found in its code.": "Are doar plăci și pagini proprii: nu s-a găsit nimic riscant în codul său."
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Are doar plăci și pagini proprii: nu s-a găsit nimic riscant în codul său.",
+  "Show the time in the console": "Afișează ora în consolă",
+  "In UTC when there is no time zone": "În UTC dacă nu există fus orar"
 }

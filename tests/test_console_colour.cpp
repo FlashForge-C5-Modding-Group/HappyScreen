@@ -175,6 +175,8 @@ int main() {
   check_wrap("> SET_LED COLOR=#ff00ff and ## more #", 8);
   check_wrap("!! \xc3\xa4\xc3\xb6\xc3\xbc\xc3\xa4\xc3\xb6\xc3\xbc", 4);  // not through a letter
   CHECK(wrap_console("#ff0000 !! ab#\nabcdef", 5) == "#ff0000 !! ab#\nabcde\nf");
+  CHECK(stamp_console("a\n#ff0000 b#", "9:05", "808080") == "#808080 9:05# a\n     #ff0000 b#");
+  CHECK(stamp_console("a\nb", "9:05", "") == "9:05 a\n     b");
 
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);

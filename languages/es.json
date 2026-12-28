@@ -588,5 +588,7 @@
   "Asks before it runs: turn it on to see what it uses": "Pregunta antes de ejecutarse: actívalo para ver qué usa",
   "{} asks before it runs. See Settings, HappyPlugins.": "{} pregunta antes de ejecutarse. Mira Ajustes, HappyPlugins.",
   "{} is installed. Turn it on in Settings, HappyPlugins.": "{} está instalado. Actívalo en Ajustes, HappyPlugins.",
-  "It only has tiles and pages of its own: nothing risky was found in its code.": "Solo tiene mosaicos y páginas propios: no se encontró nada arriesgado en su código."
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Solo tiene mosaicos y páginas propios: no se encontró nada arriesgado en su código.",
+  "Show the time in the console": "Mostrar la hora en la consola",
+  "In UTC when there is no time zone": "En UTC si no hay zona horaria"
 }

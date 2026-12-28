@@ -297,3 +297,15 @@ std::string wrap_console(const std::string &text, size_t columns) {
   }
   return out;
 }
+
+std::string stamp_console(const std::string &text, const std::string &stamp, const std::string &colour) {
+  const std::string indent(stamp.size() + 1, ' ');
+  std::string out = colour.empty() ? stamp + " " : "#" + colour + " " + stamp + "# ";
+  for (const char c : text) {
+    out += c;
+    if (c == '\n') {
+      out += indent;
+    }
+  }
+  return out;
+}

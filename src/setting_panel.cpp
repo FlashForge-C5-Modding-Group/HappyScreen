@@ -472,6 +472,8 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     }
   }, LV_EVENT_VALUE_CHANGED, this);
   add_switch(language_cont, "24-hour clock", "clock_24h");
+  add_switch(language_cont, "Show the time in the console", "console_times", true,
+             "In UTC when there is no time zone");
   if (!tall()) {  // there is no room for it
     add_switch(home_cont, "Show the IP address on the home screen", "show_ip");
   }

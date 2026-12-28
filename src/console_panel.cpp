@@ -13,12 +13,14 @@
 #include "sheet.h"
 #include "icons.h"
 #include "theme.h"
+#include "utils.h"
 
 using namespace Theme;
 
 #include <algorithm>
 #include <cstdio>
 #include <cctype>
+#include <ctime>
 
 LV_FONT_DECLARE(dejavusans_mono_14);
 static const lv_font_t *mono_font() {
@@ -244,17 +246,36 @@ std::string ConsolePanel::colourize(const std::string &text) const {
   }, colours);
 }
 
+// "14:05:32", in UTC without a time zone, or "" when it is not wanted
+static std::string time_now() {
+  const auto *conf = Config::get_instance();
+  if (!conf->get<bool>("/ui/console_times", true)) {
+    return "";
+  }
+  const int offset = KUtils::clock_offset();
+  const std::time_t local = std::time(nullptr) + (offset == KUtils::CLOCK_OFF ? 0 : offset * 60);
+  std::tm at = {};
+  gmtime_r(&local, &at);
+  char text[16];
+  std::strftime(text, sizeof(text), conf->get<bool>("/ui/clock_24h", true) ? "%H:%M:%S" : "%I:%M:%S %p", &at);
+  return text;
+}
+
 void ConsolePanel::append_output(const std::string &text) {
   if (text.empty()) {
     return;
   }
-  if (!colours) {
-    add_line(colourize(text));
-    return;
+  const std::string stamp = time_now();
+  std::string line = colourize(text);
+  if (colours) {
+    lv_obj_update_layout(output);
+    int columns = lv_obj_get_content_width(output) / lv_font_get_glyph_width(mono_font(), 'M', 0);
+    if (!stamp.empty()) {
+      columns -= static_cast<int>(stamp.size()) + 1;
+    }
+    line = wrap_console(line, std::max(20, columns));
   }
-  lv_obj_update_layout(output);
-  const int columns = lv_obj_get_content_width(output) / lv_font_get_glyph_width(mono_font(), 'M', 0);
-  add_line(wrap_console(colourize(text), std::max(20, columns)));
+  add_line(stamp.empty() ? line : stamp_console(line, stamp, colours ? hex_colour(col(TEXT_DIM)) : ""));
 }
 
 void ConsolePanel::handle_macro_response(json &j) {

@@ -25,4 +25,7 @@ std::string colourize_console(const std::string &text,
 // it wraps a line itself, and then shows the rest of the commands as text.
 std::string wrap_console(const std::string &text, size_t columns);
 
+// STAMP before the first line, and the others as far in. COLOUR is "" for none.
+std::string stamp_console(const std::string &text, const std::string &stamp, const std::string &colour);
+
 #endif
