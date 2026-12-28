@@ -51,7 +51,7 @@ static void drop_unused_settings(json &reply) {
   json kept = json::object();
   for (auto &section : reply[ptr].items()) {
     const std::string &name = section.key();
-    const bool read = name == "afc" || std::any_of(std::begin(READ), std::end(READ),
+    const bool read = name == "afc" || name == "idle_timeout" || std::any_of(std::begin(READ), std::end(READ),
                                   [&](const char *prefix) { return name.rfind(prefix, 0) == 0; });
     if (read) {
       kept[name] = std::move(section.value());
@@ -84,6 +84,7 @@ static json fields_of(const std::string &object) {
     {"gcode_move", {"speed_factor", "extrude_factor", "homing_origin", "gcode_position"}},
     {"motion_report", {"live_velocity", "live_extruder_velocity"}},
     {"virtual_sdcard", {"progress"}},
+    {"idle_timeout", {"idle_timeout"}},
     {"heater_bed", {"temperature", "target"}},
     {"heater_generic ", {"temperature", "target"}},
     {"temperature_sensor ", {"temperature"}},
@@ -261,7 +262,7 @@ void InitPanel::start_initialization(KWebSocketClient &ws) {
       auto objs = d[objects_ptr];
       json sub_objs;
       const char *skip_prefixes[] = {"gcode_macro ", "mcu ", "tmc"};
-      const char *skip_names[] = {"mcu", "system_stats", "gcode", "stepper_enable", "bed_mesh", "idle_timeout", "c5_board_fans"};
+      const char *skip_names[] = {"mcu", "system_stats", "gcode", "stepper_enable", "bed_mesh", "c5_board_fans"};
       for (auto &obj : objs) {
         std::string obj_name = obj.template get<std::string>();
         bool skip = false;

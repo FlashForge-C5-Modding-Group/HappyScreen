@@ -285,7 +285,7 @@ void MainPanel::set_klipper_ready(bool ready) {
     lv_obj_set_hidden(move_page, true);
     lv_obj_set_hidden(macros_page, true);
     close_graph();
-    preheat.close();
+    preheat.reset();
     numpad.background();
     print_status_panel.get_finetune_panel().background();
   }

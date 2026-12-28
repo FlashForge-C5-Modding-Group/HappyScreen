@@ -300,9 +300,9 @@ std::vector<std::pair<std::string, int>> SensorContainer::pad_presets(double max
     return out;
   }
   const bool nozzle = id.rfind("extruder", 0) == 0;
-  if (nozzle || id == "heater_bed") {
+  if (nozzle || id == "heater_bed" || id == chamber_heater()) {
     for (const auto &preset : preheat_presets()) {
-      const int temperature = nozzle ? preset.nozzle : preset.bed;
+      const int temperature = nozzle ? preset.nozzle : id == "heater_bed" ? preset.bed : preset.chamber;
       if (temperature > 0 && temperature <= max_temp && out.size() < 5) {
         out.push_back({fmt::format("{} {}°", preset.name, temperature), temperature});
       }

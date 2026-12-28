@@ -630,7 +630,7 @@ async def physics():
         it = STATE["idle_timeout"]
         if SD.active():
             it["printing_time"] = round(it["printing_time"] + 1, 1)
-        elif it["state"] == "Ready" and time.monotonic() - MOTION.last_active > S.ARGS.idle_timeout:
+        elif it["state"] == "Ready" and time.monotonic() - MOTION.last_active > it["idle_timeout"]:
             it.update(state="Idle", printing_time=0.0)
             await run_script(CONFIG["idle_timeout"]["gcode"])
         diff["idle_timeout"] = it
@@ -966,7 +966,15 @@ async def g_bed_temp(cmd):
 
 @gcode("SET_HEATER_TEMPERATURE")
 async def g_set_heater(cmd):
-    await set_target(cmd.get("HEATER"), cmd.get_float("TARGET", 0.0))
+    name = cmd.get("HEATER")
+    # [heater_generic x] goes by x
+    await set_target(name if name in heaters() else "heater_generic " + name, cmd.get_float("TARGET", 0.0))
+
+
+@gcode("SET_IDLE_TIMEOUT")
+async def g_idle_timeout(cmd):
+    STATE["idle_timeout"]["idle_timeout"] = cmd.get_float("TIMEOUT", S.ARGS.idle_timeout, minval=0.0)
+    mark("idle_timeout")
 
 
 @gcode("TURN_OFF_HEATERS")

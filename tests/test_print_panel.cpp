@@ -1,5 +1,6 @@
 #include "test_display.h"
 #include "simple_dialog.h"
+#include "preheat_popout.h"
 #include "preview.h"
 #include "tabs.h"
 #include "extruder_panel.h"
@@ -2007,6 +2008,144 @@ static lv_obj_t *button_of(lv_obj_t *parent, const char *text) {
   return obj;
 }
 
+// Preheat: which heaters a material goes to, and for how long.
+static void test_preheat(KWebSocketClient &ws) {
+  const auto text = [](const char *presets) { return preheat_presets_text(parse_preheat_presets(presets)); };
+  const auto presets = parse_preheat_presets("PLA 220/60, ABS 250/100, ASA 255/100/0, PCTG 250/75, PC-ABS 270/100, TPU x");
+  assert(presets.size() == 5 && presets[0].chamber == 0 && presets[1].chamber == 60);
+  assert(presets[2].chamber == 0 && presets[3].chamber == 0 && presets[4].chamber == 60);
+  assert(text("PLA 220/60, ABS 250/100, ASA 255/100/0") == "PLA 220/60, ABS 250/100, ASA 255/100/0");
+  assert(text("PLA 220/60/35, ABS 250/100/60") == "PLA 220/60/35, ABS 250/100");
+
+  const auto printer = [](std::vector<std::string> objects, std::vector<std::string> heaters, json state) {
+    json names = {{"objects", objects}};
+    State::get_instance()->set_data("printer_objs", names, "");
+    state["heaters"]["available_heaters"] = heaters;
+    state["toolhead"]["extruder"] = objects[0] == "extruder" ? "extruder" : objects[0];
+    State::get_instance()->set_data("printer_state", state, "");
+  };
+  PreheatPopout popout(ws);
+  const auto open = [&popout] {
+    popout.open(0);
+    return lv_obj_get_child(lv_screen_active(), -1);
+  };
+  const auto tap = [](lv_obj_t *obj) { lv_obj_send_event(obj, LV_EVENT_CLICKED, nullptr); };
+  const auto chosen = [](lv_obj_t *page, const char *name) { return lv_obj_has_state(button_of(page, name), LV_STATE_CHECKED); };
+  const auto script = [] { return take("printer.gcode.script").params["script"].get<std::string>(); };
+  const std::string heat = "SET_HEATER_TEMPERATURE HEATER=";
+
+  // one nozzle, however many filaments an ACE feeds it, and no chamber heater
+  printer({"extruder", "extruder_stepper lane1", "AFC_lane lane1", "AFC_lane lane2", "gcode_macro T0", "gcode_macro T1",
+           "heater_bed"}, {"heater_bed", "extruder"}, json::object());
+  auto *page = open();
+  assert(chosen(page, "Nozzle") && chosen(page, "Bed"));
+  assert(!find_label(page, "Chamber") && !find_label(page, "Nozzle T0") && !find_label(page, "Nozzle T1"));
+  tap(button_of(page, "ABS"));
+  assert(script() == heat + "heater_bed TARGET=100\n" + heat + "extruder TARGET=250");
+  // not all of them can be left out
+  tap(button_of(page, "Nozzle"));
+  tap(button_of(page, "Bed"));
+  assert(!chosen(page, "Nozzle") && chosen(page, "Bed"));
+  tap(button_of(page, "PLA"));
+  assert(script() == heat + "heater_bed TARGET=60");
+
+  // an extruder with another's heater is no toolhead of its own
+  printer({"extruder", "extruder1", "heater_bed"}, {"heater_bed", "extruder"}, json::object());
+  page = open();
+  assert(chosen(page, "Nozzle") && !find_label(page, "Nozzle T1"));
+
+  // a toolchanger: the head in use, and any other
+  json state = {{"configfile", {{"settings", {{"heater_generic chamber_heater", {{"max_temp", 55.0}}},
+                                              {"idle_timeout", {{"timeout", 600.0}}}}}}},
+                {"idle_timeout", {{"idle_timeout", 600.0}}}};
+  const std::vector<std::string> heads = {"extruder2", "extruder", "extruder3", "extruder1", "heater_bed",
+                                          "heater_generic Chamber_Heater", "heater_generic dryer"};
+  printer(heads, heads, state);
+  page = open();
+  // by their short name where the long ones would be cut to the same
+  const bool shorter = find_label(page, "T0") != nullptr;
+  const auto head = [shorter](int i) { return (shorter ? "T" : "Nozzle T") + std::to_string(i); };
+  assert(!chosen(page, head(0).c_str()) && !chosen(page, head(1).c_str()) && chosen(page, head(2).c_str()) && !chosen(page, head(3).c_str()));
+  assert(chosen(page, "Bed") && chosen(page, "Chamber") && !find_label(page, "Nozzle"));
+  assert(lv_obj_get_index(button_of(page, head(0).c_str())) == 0 && lv_obj_get_index(button_of(page, head(3).c_str())) == 3);
+  tap(button_of(page, head(0).c_str()));
+  tap(button_of(page, head(2).c_str()));
+  tap(button_of(page, head(3).c_str()));
+  tap(button_of(page, "ABS"));
+  // no more than the chamber heater takes, and nobody changes tools
+  assert(script() == heat + "heater_bed TARGET=100\n" + heat + "Chamber_Heater TARGET=55\n" + heat +
+                         "extruder TARGET=250\n" + heat + "extruder3 TARGET=250");
+  json heated = {{"params", json::array({{{"heater_bed", {{"target", 100.0}}}, {"extruder", {{"target", 250.0}}},
+      {"extruder3", {{"target", 250.0}}}, {"heater_generic Chamber_Heater", {{"target", 55.0}}}}})}};
+  State::get_instance()->consume(heated);
+  popout.update();
+  assert(lv_obj_has_state(button_of(page, "ABS"), LV_STATE_USER_1) && !lv_obj_has_state(button_of(page, "PLA"), LV_STATE_USER_1));
+  // a material that needs no warm chamber lets it cool
+  tap(button_of(page, "Bed"));
+  tap(button_of(page, "PLA"));
+  assert(script() == heat + "Chamber_Heater TARGET=0\n" + heat + "extruder TARGET=220\n" + heat + "extruder3 TARGET=220");
+  // opened again it is about the heads that are hot
+  page = open();
+  assert(chosen(page, head(0).c_str()) && !chosen(page, head(2).c_str()) && chosen(page, head(3).c_str()));
+
+  // the switch is Klipper's idle timeout
+  const auto endless = [&page] {
+    auto *row = lv_obj_get_parent(lv_obj_get_parent(find_label(page, "Infinite preheat")));
+    auto *control = lv_obj_get_child(row, -1);
+    assert(lv_obj_check_type(control, &lv_switch_class));
+    return control;
+  };
+  const auto flip = [&](bool on) {
+    if (on) {
+      lv_obj_add_state(endless(), LV_STATE_CHECKED);
+    } else {
+      lv_obj_remove_state(endless(), LV_STATE_CHECKED);
+    }
+    lv_obj_send_event(endless(), LV_EVENT_VALUE_CHANGED, nullptr);
+  };
+  const auto says = [&](double seconds) {
+    json update = {{"params", json::array({{{"idle_timeout", {{"idle_timeout", seconds}}}}})}};
+    State::get_instance()->consume(update);
+    popout.update();
+    return lv_obj_has_state(endless(), LV_STATE_CHECKED);
+  };
+  assert(!lv_obj_has_state(endless(), LV_STATE_CHECKED) && find_label(page, "The heaters turn off after 10 min without use"));
+  flip(true);
+  assert(script() == "SET_IDLE_TIMEOUT TIMEOUT=31536000");
+  popout.update();  // before Klipper got to it
+  assert(lv_obj_has_state(endless(), LV_STATE_CHECKED) && find_label(page, "The heaters stay on until you turn them off"));
+  assert(says(31536000.0));
+  page = open();  // and after a restart of the screen
+  assert(lv_obj_has_state(endless(), LV_STATE_CHECKED));
+  assert(!says(600.0));  // a web page, or RESUME, set it back
+  flip(true);
+  assert(script() == "SET_IDLE_TIMEOUT TIMEOUT=31536000" && says(31536000.0));
+  flip(false);
+  assert(script() == "SET_IDLE_TIMEOUT TIMEOUT=600" && !says(600.0));
+
+  // Klipper itself does not say what it is set to
+  state.erase("idle_timeout");
+  printer(heads, heads, state);
+  page = open();
+  flip(true);
+  script();
+  page = open();
+  assert(lv_obj_has_state(endless(), LV_STATE_CHECKED));
+  popout.reset();
+  page = open();
+  assert(!lv_obj_has_state(endless(), LV_STATE_CHECKED));
+
+  // nothing to switch where the heaters never turn off
+  state["configfile"]["settings"]["idle_timeout"]["timeout"] = 0.0;
+  printer(heads, heads, state);
+  page = open();
+  assert(!find_label(page, "Infinite preheat"));
+  popout.close();
+  assert(requests.empty());
+  State::get_instance()->reset();
+  std::puts("preheat tests passed");
+}
+
 // Heater cards of any number, with the graph staying put below them.
 static void test_home_temperatures(MainPanel &main, lv_obj_t *home) {
   auto *chart = find_chart(home);
@@ -3536,6 +3675,7 @@ int main(int argc, char **argv) {
   test_sleep_animations();
   KWebSocketClient ws(nullptr);
   std::mutex lock;
+  test_preheat(ws);
   test_extruder_tools(ws, lock);
   test_cold_nozzle(ws, lock);
   test_move_area();
