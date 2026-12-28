@@ -10,6 +10,41 @@ local function new_id()
   return last_id
 end
 
+-- Lua 5.2's own, which LuaJIT does not have: bit's numbers go below zero, these do not
+do
+  local bit = bit
+  local function plain(x) return x % 4294967296 end
+  bit32 = {
+    band = function(...) return plain(select("#", ...) > 0 and bit.band(...) or -1) end,
+    bor = function(...) return plain(select("#", ...) > 0 and bit.bor(...) or 0) end,
+    bxor = function(...) return plain(select("#", ...) > 0 and bit.bxor(...) or 0) end,
+    bnot = function(x) return plain(bit.bnot(x)) end,
+    btest = function(...) return bit32.band(...) ~= 0 end,
+    lrotate = function(x, by) return plain(bit.rol(x, by % 32)) end,
+    rrotate = function(x, by) return plain(bit.ror(x, by % 32)) end,
+  }
+  -- the other way below zero, and nothing is left after 32
+  function bit32.lshift(x, by)
+    return by < 0 and bit32.rshift(x, -by) or by > 31 and 0 or plain(bit.lshift(x, by))
+  end
+  function bit32.rshift(x, by)
+    return by < 0 and bit32.lshift(x, -by) or by > 31 and 0 or plain(bit.rshift(x, by))
+  end
+  function bit32.arshift(x, by)
+    return by < 0 and bit32.lshift(x, -by) or plain(bit.arshift(x, math.min(by, 31)))
+  end
+  function bit32.extract(x, field, width)
+    width = width or 1
+    if field < 0 or width < 1 or field + width > 32 then
+      error("trying to access non-existent bits", 2)
+    end
+    return bit32.rshift(x, field) % 2 ^ width
+  end
+  function bit32.replace(x, value, field, width)
+    return plain(x) + (value % 2 ^ (width or 1) - bit32.extract(x, field, width)) * 2 ^ field
+  end
+end
+
 local EVENTS = {
   on_tap = "tap", on_change = "change", on_open = "open", on_close = "close", on_frame = "frame",
   on_touch = "touch", on_swipe = "swipe", on_hit = "hit", on_edge = "edge", on_message = "message", on_exit = "exit",

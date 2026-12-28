@@ -1,6 +1,7 @@
 #ifdef HAPPY_PLUGINS
 #include "plugins.h"
 #include "config.h"
+#include "i18n.h"
 #include "logger.h"
 #include "message_log.h"
 #include "notify_consumer.h"  // json_at
@@ -60,16 +61,34 @@ bool good_id(const std::string &id) {
   return !id.empty() && id.size() <= 41 && id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
 }
 
-std::set<std::string> turned_off() {
-  std::set<std::string> ids;
-  std::istringstream in(Config::get_instance()->get<std::string>("/ui/plugins_off", ""));
-  for (std::string id; std::getline(in, id, ',');) {
-    id.erase(std::remove(id.begin(), id.end(), ' '), id.end());
-    if (!id.empty()) {
-      ids.insert(id);
+// The ones that were turned on, each with what it is allowed: "bricks,chamber gcode,"
+using TurnedOn = std::map<std::string, std::set<std::string>>;
+TurnedOn turned_on() {
+  TurnedOn all;
+  std::istringstream in(Config::get_instance()->get<std::string>("/ui/plugins_on", ""));
+  for (std::string entry; std::getline(in, entry, ',');) {
+    std::istringstream words(entry);
+    std::string id;
+    if (words >> id) {
+      all[id];
+      for (std::string kind; words >> kind;) {
+        all[id].insert(kind);
+      }
     }
   }
-  return ids;
+  return all;
+}
+
+void save_turned_on(const TurnedOn &all) {
+  std::string text;
+  for (const auto &entry : all) {
+    text += entry.first;
+    for (const auto &kind : entry.second) {
+      text += " " + kind;
+    }
+    text += ",";  // each: "on" alone would be read as true
+  }
+  Config::get_instance()->set_ui("plugins_on", text);
 }
 
 // changes when one of its files does
@@ -121,6 +140,12 @@ std::string Plugins::default_folder() {
   const ssize_t length = readlink("/proc/self/exe", path, sizeof(path));
   const std::string program(path, static_cast<size_t>(std::max<ssize_t>(0, length)));
   return program.substr(0, program.rfind('/')) + "/plugins";
+}
+
+void Plugins::forget_all() {
+  if (!turned_on().empty()) {
+    save_turned_on({});
+  }
 }
 
 bool Plugins::any(const std::string &folder) {
@@ -180,21 +205,36 @@ void Plugins::end_all() {
 
 // --- which there are ----------------------------------------------------------
 
+// true when it asks now and did not before
+bool Plugins::check_allowed(Plugin &plugin) {
+  const bool before = plugin.asks;
+  plugin.asks = plugin.enabled && plugin.problem.empty() &&
+                std::any_of(plugin.uses.begin(), plugin.uses.end(), [&plugin](const auto &use) { return plugin.allowed.count(use.first) == 0; });
+  if (!plugin.asks || before) {
+    return false;
+  }
+  LOG_INFO("plugin {} asks before it runs", plugin.name);
+  MessageLog::add(fmt::format(fmt::runtime(I18n::tr("{} asks before it runs. See Settings, HappyPlugins.")), plugin.name), false);
+  return true;
+}
+
 void Plugins::scan() {
-  const auto off = turned_off();
+  auto on = turned_on();
   bool other = false;
   for (auto &entry : plugins) {
     entry.second->found = false;
   }
   for (const auto &id : folders(folder)) {
     auto &slot = plugins[id];
-    if (slot == nullptr) {
+    const bool is_new = slot == nullptr;
+    if (is_new) {
       slot = std::make_unique<Plugin>();
       slot->id = id;
     }
     Plugin &plugin = *slot;
     plugin.found = true;
-    plugin.enabled = off.count(id) == 0;
+    plugin.enabled = on.count(id) != 0;
+    plugin.allowed = plugin.enabled ? on[id] : std::set<std::string>();
     char real[PATH_MAX];
     if (realpath((folder + "/" + id).c_str(), real) == nullptr) {
       plugin.found = false;
@@ -202,6 +242,7 @@ void Plugins::scan() {
     }
     const std::string stamp = std::string(real) + ";" + stamp_of(real);
     if (stamp == plugin.stamp) {
+      other = check_allowed(plugin) || other;
       continue;
     }
     other = true;
@@ -228,6 +269,25 @@ void Plugins::scan() {
     } else if (PluginUi::file_in(plugin.folder, plugin.main).empty()) {
       plugin.problem = "There is no " + plugin.main;
     }
+    plugin.uses = plugin_uses(plugin.folder, plugin.main);
+    for (const auto &use : plugin.caught) {
+      plugin.uses[use.first].insert(use.second.begin(), use.second.end());
+    }
+    check_allowed(plugin);
+    if (is_new && tell_new && !plugin.enabled) {
+      MessageLog::add(fmt::format(fmt::runtime(I18n::tr("{} is installed. Turn it on in Settings, HappyPlugins.")), plugin.name), false);
+    }
+  }
+  // another one by the name of one that is gone was not turned on
+  bool forgotten = false;
+  for (auto it = on.begin(); it != on.end();) {
+    const auto plugin = plugins.find(it->first);
+    const bool gone = plugin == plugins.end() || !plugin->second->found;
+    forgotten = forgotten || gone;
+    it = gone ? on.erase(it) : std::next(it);
+  }
+  if (forgotten) {
+    save_turned_on(on);
   }
   for (auto it = plugins.begin(); it != plugins.end();) {
     const bool gone = !it->second->found && it->second->pid == 0 && !active;
@@ -242,7 +302,7 @@ void Plugins::scan() {
 bool Plugins::any_to_run() const {
   return std::any_of(plugins.begin(), plugins.end(), [](const auto &entry) {
     const Plugin &p = *entry.second;
-    return p.pid != 0 || (p.found && p.enabled && p.problem.empty());
+    return p.pid != 0 || (p.found && p.enabled && !p.asks && p.problem.empty());
   });
 }
 
@@ -270,7 +330,7 @@ std::vector<Plugins::Info> Plugins::list() const {
     const Plugin &p = *entry.second;
     if (p.found) {
       Info info{p.id, p.name, p.version, p.description, p.enabled, p.pid != 0, p.problem, p.processor, p.memory_kb,
-                p.ui != nullptr && p.ui->has_page()};
+                p.ui != nullptr && p.ui->has_page(), p.asks, p.uses};
       if (p.ui != nullptr) {
         for (const auto *app : p.ui->apps()) {
           info.processor += app->processor;
@@ -284,17 +344,13 @@ std::vector<Plugins::Info> Plugins::list() const {
 }
 
 void Plugins::enable(const std::string &id, bool on) {
-  auto off = turned_off();
+  auto all = turned_on();
   if (on) {
-    off.erase(id);
+    all[id];
   } else {
-    off.insert(id);
+    all.erase(id);
   }
-  std::string text;
-  for (const auto &one : off) {
-    text += one + ",";  // each: "off" alone would be read as false
-  }
-  Config::get_instance()->set_ui("plugins_off", text);
+  save_turned_on(all);
   const auto it = plugins.find(id);
   if (it != plugins.end()) {
     it->second->ends.clear();
@@ -302,6 +358,15 @@ void Plugins::enable(const std::string &id, bool on) {
     it->second->stamp.clear();  // looks at it again, also at what was wrong
   }
   tend();
+}
+
+void Plugins::allow(const std::string &id, const PluginUses &uses) {
+  auto on = turned_on();
+  for (const auto &use : uses) {
+    on[id].insert(use.first);
+  }
+  save_turned_on(on);
+  enable(id, true);
 }
 
 void Plugins::open(const std::string &id) {
@@ -440,14 +505,14 @@ void Plugins::run() {
     double due = now + LOOK_EVERY * patience;
     for (auto it = plugins.begin(); it != plugins.end();) {
       Plugin &p = *it->second;
-      if (p.pid != 0 && (!p.found || !p.enabled || p.reload || !p.problem.empty())) {
+      if (p.pid != 0 && (!p.found || !p.enabled || p.asks || p.reload || !p.problem.empty())) {
         end(p, false);
       }
       if (!p.found) {
         it = plugins.erase(it);
         continue;
       }
-      if (p.pid == 0 && p.enabled && p.problem.empty()) {
+      if (p.pid == 0 && p.enabled && !p.asks && p.problem.empty()) {
         if (p.start_at <= now) {
           start(p, now);
           if (changed) {
@@ -757,6 +822,9 @@ void Plugins::apply(Plugin &plugin, const json &ops) {
         fatal = op.value("fatal", false);
       } else {
         wrong = apply_one(plugin, op, &follows);
+        if (plugin.asks) {
+          return;  // run() ends it
+        }
       }
     } catch (const json::exception &) {
       wrong = "a value of the wrong kind in " + op.dump(-1, ' ', false, json::error_handler_t::replace).substr(0, 120);
@@ -788,6 +856,22 @@ void Plugins::apply(Plugin &plugin, const json &ops) {
       }
     }
   }
+}
+
+// Whether it was allowed this. When not, it stops until it is.
+bool Plugins::may(Plugin &plugin, const std::string &kind, const std::string &name) {
+  if (plugin.allowed.count(kind) != 0) {
+    return true;
+  }
+  LOG_ERROR("plugin {}: stopped before {}, which its code did not show: {}", plugin.name, kind, name.substr(0, 120));
+  for (auto *uses : {&plugin.uses, &plugin.caught}) {
+    auto &names = (*uses)[kind];
+    if (!name.empty()) {
+      names.insert(name.substr(0, std::min<size_t>(48, name.find_first_of(" \r\n\t"))));
+    }
+  }
+  check_allowed(plugin);
+  return false;
 }
 
 std::string Plugins::apply_one(Plugin &plugin, const json &op, bool *follows) {
@@ -829,6 +913,9 @@ std::string Plugins::apply_one(Plugin &plugin, const json &op, bool *follows) {
     return "";
   }
   if (what == "gcode" || what == "call") {
+    if (!may(plugin, what == "gcode" ? "gcode" : "moonraker", op.value(what == "gcode" ? "text" : "method", ""))) {
+      return "";
+    }
     std::function<void(json &)> done;
     if (id != 0) {
       const std::weak_ptr<int> still = alive;
@@ -852,6 +939,12 @@ std::string Plugins::apply_one(Plugin &plugin, const json &op, bool *follows) {
       done ? ws.send_jsonrpc(method, params, std::move(done)) : ws.send_jsonrpc(method, params);
     }
     return "";
+  }
+  if (what == "new" && op.value("kind", "") == "app") {
+    const json &run = json_at(op, {"props", "run"});
+    if (run.is_string() && !may(plugin, app_kind(run.get<std::string>()), run.get<std::string>())) {
+      return "";
+    }
   }
   *follows = *follows || what == "new" || what == "set" || what == "remove";
   return plugin.ui->apply(op);

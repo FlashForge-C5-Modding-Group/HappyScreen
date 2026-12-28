@@ -3,6 +3,7 @@
 #include "logger.h"
 #include "message_log.h"
 #include "plugin_ui.h"
+#include "plugin_uses.h"
 #include "theme.h"
 
 #include <algorithm>
@@ -63,9 +64,7 @@ static nlohmann::json together(const nlohmann::json &one, const nlohmann::json &
   return {{"area", {x, y, std::max(at[0][0] + at[0][2], at[1][0] + at[1][2]) - x, std::max(at[0][1] + at[0][3], at[1][1] + at[1][3]) - y}}};
 }
 
-static bool is_python(const std::string &run) {
-  return run.size() > 3 && run.compare(run.size() - 3, 3, ".py") == 0;
-}
+static bool is_python(const std::string &run) { return std::strcmp(app_kind(run), "python") == 0; }
 
 // Printers have it in all kinds of places, and not on their PATH
 static std::string find_python() {

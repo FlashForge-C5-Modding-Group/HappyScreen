@@ -577,5 +577,16 @@
   "Friday the 13th. Fingers crossed!": "Pátek třináctého. Držme palce!",
   "Another Benchy for the fleet!": "Další Benchy do flotily!",
   "Tap to print a layer": "Klepni a vytiskni vrstvu",
-  "Missed! Tap to try again": "Vedle! Klepni a zkus to znovu"
+  "Missed! Tap to try again": "Vedle! Klepni a zkus to znovu",
+  "Turn on {}?": "Zapnout {}?",
+  "It sends G-code, which can heat and move the printer.": "Posílá G-kód, který může zahřívat tiskárnu a pohybovat s ní.",
+  "It uses Moonraker, which can start prints, delete files and switch the printer off.": "Používá Moonraker, který může spouštět tisky, mazat soubory a vypnout tiskárnu.",
+  "It runs a program of its own, which HappyScreen has not scanned. It can do anything on this printer.": "Spouští vlastní program, který HappyScreen nezkontroloval. Na této tiskárně může dělat cokoli.",
+  "In its code: {}": "V jeho kódu: {}",
+  "Only turn it on if you trust where it comes from.": "Zapněte ho, jen když důvěřujete jeho původu.",
+  "Turn on": "Zapnout",
+  "Asks before it runs: turn it on to see what it uses": "Před spuštěním se zeptá: zapněte ho a uvidíte, co používá",
+  "{} asks before it runs. See Settings, HappyPlugins.": "{} se před spuštěním ptá. Viz Nastavení, HappyPlugins.",
+  "{} is installed. Turn it on in Settings, HappyPlugins.": "{} je nainstalován. Zapněte ho v Nastavení, HappyPlugins.",
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Má jen vlastní dlaždice a stránky: v jeho kódu nebylo nalezeno nic rizikového."
 }

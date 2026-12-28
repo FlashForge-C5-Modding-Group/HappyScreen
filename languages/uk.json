@@ -577,5 +577,16 @@
   "Friday the 13th. Fingers crossed!": "П'ятниця 13-те. Тримаємо кулачки!",
   "Another Benchy for the fleet!": "Ще один Benchy до флоту!",
   "Tap to print a layer": "Торкніться, щоб надрукувати шар",
-  "Missed! Tap to try again": "Мимо! Торкніться, щоб спробувати ще"
+  "Missed! Tap to try again": "Мимо! Торкніться, щоб спробувати ще",
+  "Turn on {}?": "Увімкнути {}?",
+  "It sends G-code, which can heat and move the printer.": "Надсилає G-code, який може нагрівати й рухати принтер.",
+  "It uses Moonraker, which can start prints, delete files and switch the printer off.": "Використовує Moonraker, який може запускати друк, видаляти файли та вимикати принтер.",
+  "It runs a program of its own, which HappyScreen has not scanned. It can do anything on this printer.": "Запускає власну програму, яку HappyScreen не перевіряв. Вона може робити на цьому принтері що завгодно.",
+  "In its code: {}": "У його коді: {}",
+  "Only turn it on if you trust where it comes from.": "Вмикайте, лише якщо довіряєте джерелу.",
+  "Turn on": "Увімкнути",
+  "Asks before it runs: turn it on to see what it uses": "Питає перед запуском: увімкніть, щоб побачити, що він використовує",
+  "{} asks before it runs. See Settings, HappyPlugins.": "{} питає перед запуском. Див. Налаштування, HappyPlugins.",
+  "{} is installed. Turn it on in Settings, HappyPlugins.": "{} встановлено. Увімкніть його в Налаштуваннях, HappyPlugins.",
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Має лише власні плитки та сторінки: у його коді не знайдено нічого небезпечного."
 }

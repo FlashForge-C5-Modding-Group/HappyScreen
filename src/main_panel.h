@@ -321,6 +321,7 @@ class MainPanel : public NotifyConsumer {
   bool klipper_ready = false;
 #ifdef HAPPY_PLUGINS
   std::unique_ptr<Plugins> plugins;
+  bool plugins_looked = false;  // those that come after the first look are new
 #endif
 };
 #endif // __MAIN_PANEL_H__

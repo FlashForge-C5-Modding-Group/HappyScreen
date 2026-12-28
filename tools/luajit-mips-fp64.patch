@@ -1,0 +1,79 @@
+LuaJIT for MIPS32 takes f5 for the upper half of f4. That is only so where the float
+registers have 32 bits. Here they have 64 (-mfp64, as the C library of the Creator 5
+has it), and math.floor and % came out wrong. mthc1 and mfhc1 are right with both,
+from MIPS32r2 on. https://github.com/LuaJIT/LuaJIT/issues/1040
+
+--- a/src/host/buildvm_asm.c
++++ b/src/host/buildvm_asm.c
+@@ -245,5 +245,5 @@ void emit_asm(BuildCtx *ctx)
+   fprintf(ctx->fp, "\t.text\n");
+ #if LJ_TARGET_MIPS32 && !LJ_ABI_SOFTFP
+-  fprintf(ctx->fp, "\t.module fp=32\n");
++  fprintf(ctx->fp, "\t.module fp=xx\n");
+ #endif
+ #if LJ_TARGET_MIPS
+--- a/src/lj_asm_mips.h
++++ b/src/lj_asm_mips.h
+@@ -304,5 +304,5 @@ static void asm_gencall(ASMState *as, const CCallInfo *ci, IRRef *args)
+ 	    if (irt_isnum(ir->t)) {
+ #if LJ_32
+-	      emit_tg(as, MIPSI_MFC1, gpr+(LJ_BE?0:1), r+1);
++	      emit_tg(as, MIPSI_MFHC1, gpr+(LJ_BE?0:1), r);
+ 	      emit_tg(as, MIPSI_MFC1, gpr+(LJ_BE?1:0), r);
+ 	      lj_assertA(rset_test(as->freeset, gpr+1),
+@@ -382,5 +382,5 @@ static void asm_setupresult(ASMState *as, IRIns *ir, const CCallInfo *ci)
+ 	  ra_modified(as, dest);
+ #if LJ_32
+-	  emit_tg(as, MIPSI_MTC1, RID_RETHI, dest+1);
++	  emit_tg(as, MIPSI_MTHC1, RID_RETHI, dest);
+ 	  emit_tg(as, MIPSI_MTC1, RID_RETLO, dest);
+ #else
+@@ -1103,5 +1103,5 @@ static void asm_href(ASMState *as, IRIns *ir, IROp merge)
+ #else
+ 	emit_tg(as, MIPSI_MFC1, tmp2, key);
+-	emit_tg(as, MIPSI_MFC1, tmp1, key+1);
++	emit_tg(as, MIPSI_MFHC1, tmp1, key);
+ #endif
+       } else {
+--- a/src/lj_target_mips.h
++++ b/src/lj_target_mips.h
+@@ -393,4 +393,6 @@ typedef enum MIPSIns {
+   MIPSI_MFC1 = 0x44000000,
+   MIPSI_MTC1 = 0x44800000,
++  MIPSI_MFHC1 = 0x44600000,
++  MIPSI_MTHC1 = 0x44e00000,
+   MIPSI_DMTC1 = 0x44a00000,
+   MIPSI_DMFC1 = 0x44200000,
+--- a/src/vm_mips.dasc
++++ b/src/vm_mips.dasc
+@@ -2579,7 +2579,7 @@ static void build_subroutines(BuildCtx *ctx)
+   |  lui TMP0, 0x4330			// Hiword of 2^52 (double).
+   |  mtc1 r0, f4
+-  |  mtc1 TMP0, f5
++  |  mthc1 TMP0, f4
+   |  abs.d FRET2, FARG1			// |x|
+-  |    mfc1 AT, FARG1HI
++  |    mfhc1 AT, FARG1
+   |  c.olt.d 0, FRET2, f4
+   |   add.d FRET1, FRET2, f4		// (|x| + 2^52) - 2^52
+@@ -2593,5 +2593,5 @@ static void build_subroutines(BuildCtx *ctx)
+   |.endif
+   |.if "func" == "trunc"
+-  |   mtc1 TMP0, f5
++  |   mthc1 TMP0, f4
+   |  c.olt.d 0, FRET2, FRET1		// |x| < result?
+   |   sub.d FRET2, FRET1, f4
+@@ -2602,5 +2602,5 @@ static void build_subroutines(BuildCtx *ctx)
+   |.else
+   |  neg.d FRET2, FRET1
+-  |   mtc1 TMP0, f5
++  |   mthc1 TMP0, f4
+   |  movn.d FRET1, FRET2, AT		// Merge sign bit back in.
+   |.if "func" == "ceil"
+@@ -2899,5 +2899,5 @@ static void build_subroutines(BuildCtx *ctx)
+   |->vm_num2u64:
+   |.if FPU
+-  |  mfc1 SFARG1HI, FARG1HI
++  |  mfhc1 SFARG1HI, FARG1
+   |  mfc1 SFARG1LO, FARG1
+   |.endif

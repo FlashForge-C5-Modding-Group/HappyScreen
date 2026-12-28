@@ -4,7 +4,8 @@
 #include "lvgl/lvgl.h"
 #include "plugins.h"
 
-// The plugins there are, in Settings: a switch each, and what it uses.
+// The plugins there are, in Settings: a switch each, and what it uses. Turning
+// one on says first what it can do.
 class PluginsPage {
  public:
   PluginsPage(Plugins &plugins, lv_obj_t *page);
@@ -14,10 +15,12 @@ class PluginsPage {
 
  private:
   void build();
+  void ask(const Plugins::Info &plugin);  // before it is turned on
 
   Plugins &plugins;
   lv_obj_t *page;
   lv_timer_t *timer;
+  lv_obj_t *question = nullptr;
   bool shown = false;
 };
 

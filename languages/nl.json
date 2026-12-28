@@ -577,5 +577,16 @@
   "Friday the 13th. Fingers crossed!": "Vrijdag de 13e. Duimen maar!",
   "Another Benchy for the fleet!": "Weer een Benchy voor de vloot!",
   "Tap to print a layer": "Tik om een laag te printen",
-  "Missed! Tap to try again": "Mis! Tik om opnieuw te proberen"
+  "Missed! Tap to try again": "Mis! Tik om opnieuw te proberen",
+  "Turn on {}?": "{} inschakelen?",
+  "It sends G-code, which can heat and move the printer.": "Het stuurt G-code, die de printer kan verwarmen en bewegen.",
+  "It uses Moonraker, which can start prints, delete files and switch the printer off.": "Het gebruikt Moonraker, dat prints kan starten, bestanden kan wissen en de printer kan uitschakelen.",
+  "It runs a program of its own, which HappyScreen has not scanned. It can do anything on this printer.": "Het start een eigen programma, dat HappyScreen niet heeft gecontroleerd. Het kan alles doen op deze printer.",
+  "In its code: {}": "In de code: {}",
+  "Only turn it on if you trust where it comes from.": "Schakel het alleen in als je de bron vertrouwt.",
+  "Turn on": "Inschakelen",
+  "Asks before it runs: turn it on to see what it uses": "Vraagt eerst toestemming: schakel het in om te zien wat het gebruikt",
+  "{} asks before it runs. See Settings, HappyPlugins.": "{} vraagt eerst toestemming. Zie Instellingen, HappyPlugins.",
+  "{} is installed. Turn it on in Settings, HappyPlugins.": "{} is geïnstalleerd. Schakel het in bij Instellingen, HappyPlugins.",
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Het heeft alleen eigen tegels en pagina's: er is niets riskants in de code gevonden."
 }

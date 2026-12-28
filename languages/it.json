@@ -577,5 +577,16 @@
   "Friday the 13th. Fingers crossed!": "Venerdì 17? No, 13. Incrociamo le dita!",
   "Another Benchy for the fleet!": "Un altro Benchy per la flotta!",
   "Tap to print a layer": "Tocca per stampare uno strato",
-  "Missed! Tap to try again": "Mancato! Tocca per riprovare"
+  "Missed! Tap to try again": "Mancato! Tocca per riprovare",
+  "Turn on {}?": "Attivare {}?",
+  "It sends G-code, which can heat and move the printer.": "Invia G-code, che può riscaldare e muovere la stampante.",
+  "It uses Moonraker, which can start prints, delete files and switch the printer off.": "Usa Moonraker, che può avviare stampe, eliminare file e spegnere la stampante.",
+  "It runs a program of its own, which HappyScreen has not scanned. It can do anything on this printer.": "Esegue un proprio programma, che HappyScreen non ha analizzato. Può fare qualsiasi cosa su questa stampante.",
+  "In its code: {}": "Nel suo codice: {}",
+  "Only turn it on if you trust where it comes from.": "Attivalo solo se ti fidi della sua provenienza.",
+  "Turn on": "Attiva",
+  "Asks before it runs: turn it on to see what it uses": "Chiede prima di avviarsi: attivalo per vedere cosa usa",
+  "{} asks before it runs. See Settings, HappyPlugins.": "{} chiede prima di avviarsi. Vedi Impostazioni, HappyPlugins.",
+  "{} is installed. Turn it on in Settings, HappyPlugins.": "{} è installato. Attivalo in Impostazioni, HappyPlugins.",
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Ha solo riquadri e pagine propri: nel suo codice non è stato trovato nulla di rischioso."
 }

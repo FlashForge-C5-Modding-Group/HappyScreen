@@ -577,5 +577,16 @@
   "Friday the 13th. Fingers crossed!": "Vineri 13. Ține pumnii!",
   "Another Benchy for the fleet!": "Încă un Benchy pentru flotă!",
   "Tap to print a layer": "Atinge pentru a printa un strat",
-  "Missed! Tap to try again": "Ratat! Atinge pentru a reîncerca"
+  "Missed! Tap to try again": "Ratat! Atinge pentru a reîncerca",
+  "Turn on {}?": "Pornești {}?",
+  "It sends G-code, which can heat and move the printer.": "Trimite G-code, care poate încălzi și mișca imprimanta.",
+  "It uses Moonraker, which can start prints, delete files and switch the printer off.": "Folosește Moonraker, care poate porni printuri, șterge fișiere și opri imprimanta.",
+  "It runs a program of its own, which HappyScreen has not scanned. It can do anything on this printer.": "Rulează un program propriu, pe care HappyScreen nu l-a verificat. Poate face orice pe această imprimantă.",
+  "In its code: {}": "În codul său: {}",
+  "Only turn it on if you trust where it comes from.": "Pornește-l doar dacă ai încredere în sursa lui.",
+  "Turn on": "Pornește",
+  "Asks before it runs: turn it on to see what it uses": "Întreabă înainte să ruleze: pornește-l ca să vezi ce folosește",
+  "{} asks before it runs. See Settings, HappyPlugins.": "{} întreabă înainte să ruleze. Vezi Setări, HappyPlugins.",
+  "{} is installed. Turn it on in Settings, HappyPlugins.": "{} este instalat. Pornește-l în Setări, HappyPlugins.",
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Are doar plăci și pagini proprii: nu s-a găsit nimic riscant în codul său."
 }

@@ -235,17 +235,18 @@ $(WPA_CLIENT_A): $(WPA_CLIENT_INPUTS)
 	@cp wpa_supplicant/wpa_supplicant/libwpa_client.a $(WPA_CLIENT_A)
 
 # Without what would take a plugin out of its limits (the C interface), and with
-# what stops compiled code that does not end. In a folder per processor: it builds
-# into its own.
-$(LUAJIT_A): $(wildcard luajit/src/*.[ch] luajit/src/*.dasc luajit/src/Makefile)
+# what stops compiled code that does not end, and with what it has of Lua 5.2. In a
+# folder per processor: it builds into its own. This file has the options.
+$(LUAJIT_A): $(wildcard luajit/src/*.[ch] luajit/src/*.dasc luajit/src/Makefile) tools/luajit-mips-fp64.patch Makefile
 	rm -rf $(DEPS_DIR)/luajit
 	@mkdir -p $(DEPS_LIB_DIR)
 	cp -r luajit $(DEPS_DIR)/luajit
 	rm -rf $(DEPS_DIR)/luajit/.git
+	patch -s -p1 -d $(DEPS_DIR)/luajit < tools/luajit-mips-fp64.patch
 	git -C luajit show -s --format=%ct HEAD > $(DEPS_DIR)/luajit/.relver 2>/dev/null || echo 0 > $(DEPS_DIR)/luajit/.relver
 	$(MAKE) -C $(DEPS_DIR)/luajit/src libluajit.a HOST_CC="$(LUAJIT_HOST_CC)" CROSS=$(CROSS_COMPILE) CC=gcc \
 		TARGET_CFLAGS="$(ARCH_FLAGS) -ffunction-sections -fdata-sections" BUILDMODE=static TARGET_SYS=Linux \
-		XCFLAGS="-DLUAJIT_ENABLE_CHECKHOOK -DLUAJIT_DISABLE_FFI"
+		XCFLAGS="-DLUAJIT_ENABLE_CHECKHOOK -DLUAJIT_ENABLE_LUA52COMPAT -DLUAJIT_DISABLE_FFI"
 	@cp $(DEPS_DIR)/luajit/src/libluajit.a $@
 
 $(BUILD_DIR)/gen/plugin_api.inc: src/happyplugins/api.lua

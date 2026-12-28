@@ -1209,6 +1209,8 @@ void MainPanel::tend_plugins() {
   if (plugins == nullptr) {
     static const std::string folder = Plugins::default_folder();
     if (!Plugins::any(folder)) {
+      Plugins::forget_all();
+      plugins_looked = true;
       return;
     }
     plugins = std::make_unique<Plugins>(ws, lv_lock, PluginHome{home.shelf(), [this](const HomeWidget &widget) { home.add(widget); },
@@ -1216,6 +1218,8 @@ void MainPanel::tend_plugins() {
     SelfUpdate::before_restart = &Plugins::end_all;
     setting_panel.show_plugins(*plugins);
   }
+  plugins->tell_new = plugins_looked;
+  plugins_looked = true;
   plugins->tend();
   if (plugins_tended) {
     plugins_tended();

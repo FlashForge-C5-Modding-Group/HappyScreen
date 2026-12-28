@@ -577,5 +577,16 @@
   "Friday the 13th. Fingers crossed!": "13日の金曜日。うまくいけ！",
   "Another Benchy for the fleet!": "Benchyがまた1つ完成！",
   "Tap to print a layer": "タップで1層プリント",
-  "Missed! Tap to try again": "はずれ！タップでもう一度"
+  "Missed! Tap to try again": "はずれ！タップでもう一度",
+  "Turn on {}?": "{} をオンにしますか？",
+  "It sends G-code, which can heat and move the printer.": "G-codeを送信します。加熱やプリンターの移動ができます。",
+  "It uses Moonraker, which can start prints, delete files and switch the printer off.": "Moonrakerを使用します。印刷の開始、ファイルの削除、プリンターの電源オフができます。",
+  "It runs a program of its own, which HappyScreen has not scanned. It can do anything on this printer.": "独自のプログラムを実行します。HappyScreenは確認していません。このプリンターで何でもできます。",
+  "In its code: {}": "コード内: {}",
+  "Only turn it on if you trust where it comes from.": "入手元を信頼できる場合だけオンにしてください。",
+  "Turn on": "オンにする",
+  "Asks before it runs: turn it on to see what it uses": "起動前に確認します: オンにすると使用する機能が表示されます",
+  "{} asks before it runs. See Settings, HappyPlugins.": "{} は起動前に確認が必要です。設定のHappyPluginsを見てください。",
+  "{} is installed. Turn it on in Settings, HappyPlugins.": "{} がインストールされました。設定のHappyPluginsでオンにしてください。",
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "独自のタイルとページだけです。コード内に危険なものは見つかりませんでした。"
 }

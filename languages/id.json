@@ -577,5 +577,16 @@
   "Friday the 13th. Fingers crossed!": "Jumat tanggal 13. Semoga beruntung!",
   "Another Benchy for the fleet!": "Satu Benchy lagi untuk armada!",
   "Tap to print a layer": "Ketuk untuk mencetak satu lapisan",
-  "Missed! Tap to try again": "Meleset! Ketuk untuk coba lagi"
+  "Missed! Tap to try again": "Meleset! Ketuk untuk coba lagi",
+  "Turn on {}?": "Aktifkan {}?",
+  "It sends G-code, which can heat and move the printer.": "Mengirim G-code, yang bisa memanaskan dan menggerakkan printer.",
+  "It uses Moonraker, which can start prints, delete files and switch the printer off.": "Memakai Moonraker, yang bisa memulai cetakan, menghapus file, dan mematikan printer.",
+  "It runs a program of its own, which HappyScreen has not scanned. It can do anything on this printer.": "Menjalankan programnya sendiri, yang belum dipindai HappyScreen. Program itu bisa melakukan apa saja di printer ini.",
+  "In its code: {}": "Dalam kodenya: {}",
+  "Only turn it on if you trust where it comes from.": "Aktifkan hanya jika Anda memercayai sumbernya.",
+  "Turn on": "Aktifkan",
+  "Asks before it runs: turn it on to see what it uses": "Bertanya sebelum berjalan: aktifkan untuk melihat apa yang dipakai",
+  "{} asks before it runs. See Settings, HappyPlugins.": "{} bertanya sebelum berjalan. Lihat Pengaturan, HappyPlugins.",
+  "{} is installed. Turn it on in Settings, HappyPlugins.": "{} sudah terpasang. Aktifkan di Pengaturan, HappyPlugins.",
+  "It only has tiles and pages of its own: nothing risky was found in its code.": "Hanya memiliki ubin dan halamannya sendiri: tidak ada yang berisiko dalam kodenya."
 }

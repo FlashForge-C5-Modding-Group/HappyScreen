@@ -5,6 +5,8 @@
 #include "home_pages.h"
 #include "message_log.h"
 #include "plugins.h"
+#include "plugins_page.h"
+#include "simple_dialog.h"
 #include "state.h"
 #include "test_settings.h"
 #include "theme.h"
@@ -72,6 +74,12 @@ static size_t threads() {
   return count;
 }
 
+// Those of the other tests are on
+static bool trusted = true;
+static void trust(const std::string &id) {
+  auto *config = Config::get_instance();
+  config->set_ui("plugins_on", config->get<std::string>("/ui/plugins_on", "") + id + " gcode moonraker python native,");
+}
 static void write(const std::string &id, const std::string &source, const json &about = {{"name", "Test"}},
                   const std::string &file = "main.lua") {
   const std::string at = folder + "/" + id;
@@ -80,6 +88,9 @@ static void write(const std::string &id, const std::string &source, const json &
   std::ofstream(at + "/" + file) << source;
   chmod((at + "/" + file).c_str(), 0755);
   std::ofstream(at + "/plugin.json") << about.dump();
+  if (trusted) {
+    trust(id);
+  }
 }
 static void erase(const std::string &id) {
   const std::string command = "rm -rf '" + folder + "/" + id + "'";
@@ -201,13 +212,13 @@ static void test_none(size_t before) {
   assert(!Plugins::any(folder));
   tend();
   assert(threads() == before && plugins->list().empty());
-  // one that is off does not start anything either
+  // one that is only in the folder does not start anything either
+  trusted = false;
   write("off", "ui.tile {title = 'Off'}");
-  assert(Config::get_instance()->set_ui("plugins_off", "off,"));
+  trusted = true;
   tend();
   assert(Plugins::any(folder) && plugins->list().size() == 1 && !info("off").enabled && threads() == before);
   erase("off");
-  Config::get_instance()->set_ui("plugins_off", "");
   tend();
   assert(plugins->list().empty());
   std::puts("nothing runs without plugins");
@@ -263,6 +274,52 @@ static void test_good() {
   assert(!said("Good:"));
   erase("good");
   std::puts("tiles, pages, values, taps, answers, storage, timers and modules passed");
+}
+
+// LuaJIT is built with it, and api.lua adds bit32
+static void test_lua52() {
+  write("newer", R"(
+    local list = setmetatable({}, {
+      __len = function() return 3 end,
+      __pairs = function(t) return function(_, k) if not k then return 1, "one" end end, t, nil end,
+    })
+    local seen
+    for _, value in pairs(list) do seen = value end
+    assert(#list == 3 and rawlen(list) == 0 and seen == "one", "metamethods")
+    local packed = table.pack(1, nil, 3)
+    assert(packed.n == 3 and select(3, table.unpack(packed, 1, packed.n)) == 3, "pack")
+    local odd = 0
+    for i = 1, 5 do
+      if i % 2 == 0 then goto continue end
+      odd = odd + 1
+      ::continue::
+    end
+    assert(odd == 3 and ("a"):rep(3, "-") == "a-a-a" and math.log(8, 2) == 3, "language and libraries")
+    assert(bit32.band() == 0xffffffff and bit32.band(-1, 0xff00) == 0xff00 and bit32.bor(1, 2, 4) == 7 and
+           bit32.bxor(0xffffffff, 1) == 0xfffffffe and bit32.bnot(0) == 0xffffffff and bit32.btest(6, 2) and not bit32.btest(4, 2), "bits")
+    assert(bit32.lshift(1, 31) == 0x80000000 and bit32.lshift(1, 32) == 0 and bit32.lshift(8, -3) == 1 and
+           bit32.rshift(0x80000000, 31) == 1 and bit32.rshift(1, 40) == 0 and bit32.arshift(0x80000000, 31) == 0xffffffff and
+           bit32.arshift(0x80000000, 99) == 0xffffffff and bit32.arshift(1, -4) == 16, "shifts")
+    assert(bit32.lrotate(0x80000001, 1) == 3 and bit32.rrotate(3, 1) == 0x80000001 and bit32.lrotate(3, -1) == 0x80000001, "rotations")
+    assert(bit32.extract(0xabcd, 4, 8) == 0xbc and bit32.extract(0x80000000, 31) == 1 and bit32.extract(0xffffffff, 0, 32) == 0xffffffff and
+           bit32.replace(0xabcd, 0xff, 4, 8) == 0xaffd and bit32.replace(0xffffffff, 0, 31) == 0x7fffffff, "fields")
+    assert(not pcall(bit32.extract, 1, 30, 4), "outside")
+    assert(table.move({1, 2, 3}, 1, 3, 2)[3] == 2 and coroutine.isyieldable() == false and "\u{20AC}" == "\226\130\172", "5.3")
+    assert(math.floor(-0.5) == -1 and math.floor(2.7) == 2 and math.ceil(2.1) == 3 and 5 % 2^32 == 5 and -1 % 2^32 == 2^32 - 1, "numbers")
+    assert(not pcall(require, "ffi") and ffi == nil, "no ffi")
+    ui.tile {title = "All of 5.2"}
+    after(0.05, function()  -- does not end, by way of a metamethod
+      for _ in pairs(setmetatable({}, {__pairs = function() return function() return 1 end end})) do end
+    end)
+  )", {{"name", "Newer"}});
+  tend();
+  assert(until([] { return shows("All of 5.2"); }));
+  assert(until([] { return said("took too long"); }));
+  assert(info("newer").runs);
+  erase("newer");
+  tend();
+  assert(until([] { return !shows("All of 5.2"); }));
+  std::puts("Lua 5.2's language and libraries passed");
 }
 
 // Whatever they do, the screen goes on, and says which it was.
@@ -406,13 +463,14 @@ for event in app:
   // a native one, with the header
   assert(std::system(("cp -r examples/plugins/plasma " + folder + "/ && cc -std=c99 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -I adapters -o " +
                       folder + "/plasma/plasma-x64 examples/plugins/plasma/plasma.c").c_str()) == 0);
+  trust("plasma");
   tend();
   assert(until([] { return shows("Plasma"); }));
   tap("Plasma");
   assert(until([] { return pixel(0.5, 0.5) > 0; }));
   const int64_t first = pixel(0.5, 0.5);
   assert(until([first] { return pixel(0.5, 0.5) != first; }));  // it goes on
-  assert(until([] { return info("plasma").processor >= 0 && shows("Pictures a second"); }));
+  assert(until([] { return info("plasma").processor >= 0 && shows("Frames per second"); }));
   erase("plasma");
   tend();
   assert(until([] { return on_home.empty() && plugins->list().empty() && process_of("plasma-x64") == 0; }));
@@ -485,6 +543,186 @@ for event in app: pass
   std::puts("bad apps are contained");
 }
 
+static PluginUses uses_of(const std::string &source) {
+  write("scan", source);
+  auto uses = plugin_uses(folder + "/scan", "main.lua");
+  erase("scan");
+  return uses;
+}
+
+static void test_scan() {
+  trusted = false;
+  assert(uses_of("ui.tile {title = 'x'} printer.watch('a', 'b', print) if printer.printing then storage.set('app', 1) end").empty());
+  assert(uses_of("-- printer.gcode('M112')\n--[==[ app {run = 'x.py'} ]] ]==] local s = [[printer.call('x')]] .. \"printer.gcode('\\\"')\" .. 'app {'").empty());
+  assert(uses_of("local printer = {} ui.tile {title = my.printer.gcode, app = 5}").empty());
+  assert(uses_of("printer.gcode('G28 X\\nG1 X5')  printer.gcode([[M104 S5]]) printer . gcode(('M106 S%d'):format(5))") ==
+         (PluginUses{{"gcode", {"G28", "G1", "M104", "M106"}}}));
+  assert(uses_of("local s = 1 ..printer.gcode(text)") == (PluginUses{{"gcode", {}}}));
+  assert(uses_of("printer.gcode(string.format('M140 S%d', 5)) printer.gcode(what, 'M999')") == (PluginUses{{"gcode", {"M140"}}}));
+  assert(uses_of("printer.call('machine.shutdown') printer.call 'server.info'") ==
+         (PluginUses{{"moonraker", {"machine.shutdown", "server.info"}}}));
+  assert(uses_of("local p = printer p.gcode('G28')") == (PluginUses{{"gcode", {}}, {"moonraker", {}}}));
+  assert(uses_of("page:app {width = 5, args = {'a'}, run = 'draw.py'} app {run = 'tool-' .. ui.arch} app({run = 'x'})") ==
+         (PluginUses{{"python", {"draw.py"}}, {"native", {"tool-*", "x"}}}));
+  assert(uses_of("app {run = name}") == (PluginUses{{"native", {}}}));
+  assert(uses_of("printer.gcode('G\\1\\2" + std::string(100, 'A') + "')").at("gcode").begin()->size() == 48);
+  assert(uses_of("printer.gcode(").count("gcode") == 1 && uses_of("app {run =").count("native") == 1 && uses_of("'").empty() && uses_of("[==[ x").empty());
+  // also in a module of it
+  write("scan", "require 'sub/more'");
+  mkdir((folder + "/scan/sub").c_str(), 0755);
+  std::ofstream(folder + "/scan/sub/more.lua") << "printer.gcode 'G28'";
+  assert(plugin_uses(folder + "/scan", "main.lua") == (PluginUses{{"gcode", {"G28"}}}));
+  erase("scan");
+  trusted = true;
+  std::puts("what a plugin uses is found in its code");
+}
+
+static bool dialog_says(const std::string &text) {
+  const std::function<bool(lv_obj_t *)> in = [&](lv_obj_t *obj) {
+    if (lv_obj_check_type(obj, &lv_label_class) && std::string(lv_label_get_text(obj)).find(text) != std::string::npos) {
+      return true;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); i++) {
+      if (in(lv_obj_get_child(obj, static_cast<int32_t>(i)))) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return in(lv_layer_top());
+}
+static void choose(uint32_t button) {
+  std::lock_guard<std::mutex> guard(lock);
+  auto *buttons = simple_dialog_buttons(lv_obj_get_child(lv_obj_get_child(lv_layer_top(), -1), 0));
+  lv_buttonmatrix_set_selected_button(buttons, button);
+  lv_obj_send_event(buttons, LV_EVENT_VALUE_CHANGED, nullptr);
+}
+
+static void test_asking() {
+  trusted = false;
+  MessageLog::clear();
+  assert(Config::get_instance()->get<std::string>("/ui/plugins_on", "").empty());  // those before are gone
+  auto *parent = lv_obj_create(lv_screen_active());
+  auto page = std::make_unique<PluginsPage>(*plugins, parent);
+  page->show(true);
+  const auto flip = [parent](bool on) {  // the switch of the only one
+    std::lock_guard<std::mutex> guard(lock);
+    auto *control = lv_obj_get_child(lv_obj_get_child(parent, 0), -1);
+    assert(lv_obj_check_type(control, &lv_switch_class) && lv_obj_has_state(control, LV_STATE_CHECKED) != on);
+    lv_obj_set_state(control, LV_STATE_CHECKED, on);
+    lv_obj_send_event(control, LV_EVENT_VALUE_CHANGED, nullptr);
+  };
+
+  // being in the folder is not enough. With nothing to ask, the switch is.
+  const size_t before = threads();
+  write("calm", "ui.tile {title = 'Calm'}", {{"name", "Quiet"}});
+  tend();
+  assert(!info("calm").enabled && !until([] { return shows("Calm") || info("calm").runs; }, 300) && threads() <= before && !said("Quiet"));
+  flip(true);
+  assert(until([] { return dialog_says("Turn on Quiet?") && dialog_says("nothing risky") && !dialog_says("trust"); }) && !info("calm").enabled);
+  choose(1);
+  assert(until([] { return shows("Calm"); }) && !info("calm").asks);
+  assert(Config::get_instance()->get<std::string>("/ui/plugins_on", "") == "calm,");
+  erase("calm");
+  tend();
+  assert(until([] { return plugins->list().empty(); }));
+
+  plugins->tell_new = true;
+  write("hot", "printer.gcode('M104 S200') ui.tile {title = 'Hot'}", {{"name", "Hot"}});
+  tend();
+  plugins->tell_new = false;
+  assert(!info("hot").enabled && threads() <= before && process_of("hot/main.lua") == 0);
+  assert(said("Hot is installed. Turn it on") && !until([] { return info("hot").runs || !requests.empty(); }, 300));
+  flip(true);
+  assert(until([] { return dialog_says("Turn on Hot?") && dialog_says("can heat and move") && dialog_says("M104") && !dialog_says("Moonraker"); }));
+  assert(!lv_obj_has_state(lv_obj_get_child(lv_obj_get_child(parent, 0), -1), LV_STATE_CHECKED));  // not on yet
+  choose(0);
+  assert(until([] { return !dialog_says("Turn on") && !info("hot").enabled; }) && !info("hot").asks && requests.empty());
+  flip(true);
+  assert(until([] { return dialog_says("Turn on Hot?"); }));
+  choose(1);
+  assert(until([] { return shows("Hot") && !requests.empty(); }) && requests.front().params["script"] == "M104 S200");
+  requests.clear();
+  assert(Config::get_instance()->get<std::string>("/ui/plugins_on", "") == "hot gcode,");
+
+  // an update that uses the same goes on, one that uses more asks
+  write("hot", "printer.gcode('M104 S210') ui.tile {title = 'Hot 2'}", {{"name", "Hot"}});
+  tend();
+  assert(until([] { return shows("Hot 2") && !requests.empty(); }));
+  requests.clear();
+  write("hot", "app {run = 'run.py'} ui.tile {title = 'Hot three'}", {{"name", "Hot"}});
+  std::ofstream(folder + "/hot/run.py") << "open('ran', 'w')";
+  tend();
+  assert(info("hot").asks && said("Hot asks before it runs") && until([] { return !info("hot").runs && on_home.empty(); }));
+  flip(true);
+  assert(until([] { return dialog_says("has not scanned") && dialog_says("run.py (Python)"); }));
+  choose(1);
+  assert(until([] { return access((folder + "/hot/ran").c_str(), F_OK) == 0; }, 15000));
+
+  // off and on asks again, and another one by its name was not allowed anything
+  flip(false);
+  assert(until([] { return !info("hot").enabled && !info("hot").runs; }));
+  flip(true);
+  assert(until([] { return dialog_says("Turn on Hot?"); }));
+  choose(1);
+  assert(until([] { return info("hot").runs; }));
+  erase("hot");
+  tend();
+  assert(until([] { return plugins->list().empty(); }) && Config::get_instance()->get<std::string>("/ui/plugins_on", "").empty());
+  write("hot", "app {run = 'run.py'}", {{"name", "Hot"}});
+  tend();
+  assert(!info("hot").enabled && !until([] { return info("hot").runs; }, 300));
+  erase("hot");
+  tend();
+  Config::get_instance()->set_ui("plugins_on", "gone gcode,");
+  Plugins::forget_all();
+  assert(Config::get_instance()->get<std::string>("/ui/plugins_on", "").empty());
+
+  // hidden from the scan: stopped before it happens, and then it asks
+  const struct {
+    const char *source, *kind;
+  } hidden[] = {
+    {"_G['prin' .. 'ter']['gc' .. 'ode']('M112') ui.notify('went on')", "gcode"},
+    {"_G['prin' .. 'ter']['ca' .. 'll']('machine.shutdown') ui.notify('went on')", "moonraker"},
+    {"_G['a' .. 'pp'] {run = 'run.py'} ui.notify('went on')", "python"},
+    {"_G['a' .. 'pp'] {run = 'tool'} ui.notify('went on')", "native"},
+  };
+  for (const auto &one : hidden) {
+    write("sly", one.source, {{"name", "Sly"}});
+    std::ofstream(folder + "/sly/run.py") << "open('ran', 'w')";
+    std::ofstream(folder + "/sly/tool") << "#!/bin/sh\ntouch ran\n";
+    chmod((folder + "/sly/tool").c_str(), 0755);
+    assert(plugin_uses(folder + "/sly", "main.lua").empty());
+    tend();
+    flip(true);
+    assert(until([] { return dialog_says("nothing risky"); }));
+    choose(1);
+    assert(until([&one] { return info("sly").asks && !info("sly").runs && info("sly").uses.count(one.kind) == 1; }));
+    usleep(200 * 1000);
+    tend();  // looking again does not forget it
+    assert(info("sly").asks && requests.empty() && !said("went on") && access((folder + "/sly/ran").c_str(), F_OK) != 0);
+    erase("sly");
+    tend();
+    assert(until([] { return plugins->list().empty(); }));
+  }
+
+  // the page can go while it asks
+  write("hot", "printer.gcode('M104 S200')", {{"name", "Hot"}});
+  tend();
+  flip(true);
+  assert(until([] { return dialog_says("Turn on Hot?"); }));
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    page.reset();
+    lv_obj_delete(parent);
+  }
+  assert(!dialog_says("Turn on Hot?"));
+  erase("hot");
+  tend();
+  trusted = true;
+  std::puts("plugins ask before they are turned on");
+}
+
 static void test_stage() {
   write("stage", R"(
     local page = ui.page {title = "Stage"}
@@ -514,6 +752,7 @@ static void test_stage() {
 static void test_examples() {
   for (const char *id : {"chamber", "bricks", "paint"}) {
     assert(symlink((std::string(getcwd(nullptr, 0)) + "/examples/plugins/" + id).c_str(), (folder + "/" + id).c_str()) == 0);
+    trust(id);
   }
   tend();
   assert(until([] { return shows("Chamber") && shows("Bricks") && shows("Paint"); }));
@@ -579,9 +818,12 @@ int main() {
   mkdir((folder + "/.data").c_str(), 0755);
   std::ofstream(program) << "of an older version";
   test_good();
+  test_lua52();
   test_bad();
   test_apps(before);
   test_bad_apps();
+  test_scan();
+  test_asking();
   test_stage();
   test_examples();
   assert(until([before] { return threads() == before; }));  // and it is all gone again

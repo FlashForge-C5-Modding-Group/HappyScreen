@@ -4,6 +4,17 @@ What a plugin can do and how to write one is on
 [the website](https://opencreatorcfw.github.io/happyscreen/plugins/). This is for work on HappyScreen itself, and
 for apps in languages that `adapters/` has nothing for.
 
+## Turning one on
+
+A plugin that is found is only listed. It runs once it was turned on in Settings, and `[ui] plugins_on` in the config
+has those, each with what it was allowed: `plugins_on: bricks,chamber gcode,`. Turning it off, or taking its folder
+away, forgets that.
+
+- `src/plugin_uses.cpp` reads the Lua code for G-code, Moonraker calls and apps, and names them in the question.
+- Code can hide them, so `Plugins::apply_one()` checks each of them against what was allowed. What was not is not done:
+  the plugin stops, and asks. The same goes for an update that uses more.
+- Apps are not scanned, and have the rights of the screen. The question says so.
+
 ## Processes
 
 Each plugin is Lua in a process of its own, started by the screen from a folder in `plugins/`. That process is

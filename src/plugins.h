@@ -4,6 +4,7 @@
 #include "hv/json.hpp"
 #include "plugin_process.h"
 #include "plugin_ui.h"
+#include "plugin_uses.h"
 #include "websocket_client.h"
 
 #include <deque>
@@ -23,6 +24,10 @@
 // or takes too much is ended and nothing else is. A thread here reads what they
 // say; the screen never waits for one. Without a plugin that is on there is no
 // thread and nothing is followed. See docs/plugins.md.
+//
+// None runs before it was turned on by hand, also not the ones that are just put
+// into the folder. What it can do beyond its own pages (G-code, Moonraker, apps) is
+// allowed with that. All of it goes through apply_one(), which stops what was not.
 class Plugins {
  public:
   struct Info {
@@ -33,6 +38,8 @@ class Plugins {
     double processor;     // percent of a core, lately
     long memory_kb;       // that it does not share
     bool has_page;
+    bool asks;        // it is on, but wants more than was allowed: it waits for allow()
+    PluginUses uses;  // what there is to allow
   };
 
   // next to the program, or where HAPPY_PLUGINS_DIR says
@@ -46,12 +53,16 @@ class Plugins {
   // The rest with the LVGL lock held. Every few seconds: what is new in the
   // folder, has changed or is gone. false when there is nothing left in it.
   bool tend();
+  bool tell_new = false;  // whether it says so when there is another one
+  static void forget_all();  // which were on, when there is none left
   void klipper_ready();  // all of its values are new
   void consume(const json &status);  // these are
   // what of the printer has to be asked for, only while a plugin runs that shows it
   PluginUi::Wanted wanted() const;
   std::vector<Info> list() const;
+  // Off forgets what was allowed: turning it on asks again
   void enable(const std::string &id, bool on);
+  void allow(const std::string &id, const PluginUses &uses);  // and turns it on
   void open(const std::string &id);
   std::function<void()> changed;  // the list
   // before this program becomes another: it keeps its number, so they would not notice
@@ -69,7 +80,9 @@ class Plugins {
   };
   struct Plugin {
     std::string id, folder, name, version, description, main, stamp, problem;
-    bool found = true, enabled = true, reload = false;
+    bool found = true, enabled = false, reload = false, asks = false;
+    std::set<std::string> allowed;
+    PluginUses uses, caught;  // the latter is in the former too, and was not seen in the code
     pid_t pid = 0;
     PluginProcess::Talk talk;
     std::deque<json> events;
@@ -90,6 +103,8 @@ class Plugins {
   };
 
   void scan();
+  bool check_allowed(Plugin &plugin);
+  bool may(Plugin &plugin, const std::string &kind, const std::string &name);
   bool any_to_run() const;
   void run();
   void start(Plugin &plugin, double now);
