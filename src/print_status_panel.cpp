@@ -1,4 +1,5 @@
 #include "print_status_panel.h"
+#include "easter_eggs.h"
 #include "party.h"
 #include "preview.h"
 #include "background.h"
@@ -606,6 +607,7 @@ void PrintStatusPanel::consume(json &j) {
       std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
       if (name.find("benchy") != std::string::npos) {
         Party::benchy();
+        EasterEggs::find("benchy");
         set_label_if_changed(lv_obj_get_child(back_btn.get_container(), 1), I18n::tr("Another Benchy for the fleet!"));
       }
     }

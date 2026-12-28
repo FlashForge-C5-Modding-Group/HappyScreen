@@ -28,6 +28,9 @@
 #include "setup_wizard.h"
 #include "dryer_panel.h"
 #include "screensaver.h"
+#ifdef HAPPY_PLUGINS
+#include "plugins.h"
+#endif
 #include "lvgl/lvgl.h"
 
 #include <ctime>
@@ -55,6 +58,13 @@ class MainPanel : public NotifyConsumer {
   SetupWizard setup;
   void follow_web_language();
   void moonraker_connected();
+#ifdef HAPPY_PLUGINS
+  // Looks for plugins every few seconds. Until there is one, that is all.
+  void tend_plugins();
+  PluginUi::Wanted wanted_by_plugins() const { return plugins != nullptr ? plugins->wanted() : PluginUi::Wanted(); }
+  std::function<void()> plugins_tended;  // they may want more now
+  void plugins_ready();                  // that has come
+#endif
   void append_console_output(const std::string &text);
   // what the printer is called in Fluidd or Mainsail, or on the network
   void follow_printer_name();
@@ -147,6 +157,7 @@ class MainPanel : public NotifyConsumer {
   void create_temperatures();
   void create_control();
   void update_status_bar();
+  void update_warnings(const json &warnings);
   void update_dots();
   void update_clock();
   static std::string wifi_ip();     // "" for none
@@ -244,6 +255,8 @@ class MainPanel : public NotifyConsumer {
   lv_obj_t *state_label;
   lv_obj_t *dots;
   lv_obj_t *network_label;
+  lv_obj_t *bell;      // opens the notifications
+  lv_obj_t *bell_dot;  // some of them are new
   lv_obj_t *delete_page_btn;
   lv_obj_t *done_btn;
   lv_timer_t *clock_timer = nullptr;
@@ -306,5 +319,8 @@ class MainPanel : public NotifyConsumer {
   ButtonContainer led_btn;
   ButtonContainer emergency_btn;
   bool klipper_ready = false;
+#ifdef HAPPY_PLUGINS
+  std::unique_ptr<Plugins> plugins;
+#endif
 };
 #endif // __MAIN_PANEL_H__

@@ -1,3 +1,4 @@
+#include "test_settings.h"
 #include "test_display.h"
 #include "config.h"
 #include "guppyscreen.h"
@@ -84,7 +85,7 @@ static void test_prompt_errors(PromptPanel &prompt, lv_obj_t *box) {
 }
 
 int main() {
-  assert(Config::get_instance()->load("happyscreen.cfg"));
+  assert(load_shipped_config());
   lv_init();
   auto *display = create_test_display(800, 480);
   // Text as tall as its size asks for: the built-in fonts stop at 28px.

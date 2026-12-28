@@ -1,7 +1,7 @@
 FROM ubuntu:22.04
 
 RUN DEBIAN_FRONTEND=noninteractive apt-get update && \
-    apt-get install -y --no-install-recommends wget build-essential cmake git zip ca-certificates && update-ca-certificates && \
+    apt-get install -y --no-install-recommends wget build-essential gcc-multilib cmake git zip ca-certificates && update-ca-certificates && \
     apt-get clean all && \
     apt-get -y autoremove
 

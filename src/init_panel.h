@@ -41,6 +41,12 @@ class InitPanel {
   void restart_klipper(bool service);
   void show_error(const std::string &title, const std::string &message);
   void initialization_complete(uint64_t generation);
+#ifdef HAPPY_PLUGINS
+  // adds to the objects and fields to subscribe to; false when all of it is there
+  bool add_wanted(json &objects) const;
+  void ask_more();
+  json subscribed;  // as it was asked for last
+#endif
   void begin_waiting(const char *what, const char *detail, bool firmware_restart_available);
   void set_message(const char *what, const char *detail);
   void update_visibility();

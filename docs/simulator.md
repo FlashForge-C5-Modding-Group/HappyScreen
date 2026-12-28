@@ -202,6 +202,7 @@ From the console panel or `python3 tools/sim_send.py "SIM_PRINT"`:
 | `SIM_DISCONNECT [SECONDS=5]` | Moonraker drops every client |
 | `SIM_KLIPPER_STOP [SECONDS=10]` | The Klipper service stops, then starts |
 | `SIM_MESSAGE TEXT=.. [TYPE=error]` | AFC message |
+| `SIM_WARNING TEXT=.. [CLEAR=1]` | A warning of Klipper's own, `CLEAR=1` drops the ones before |
 | `PREP` | AFC lane checks and coloured Box Turtle artwork, using the simulated sensors |
 | `SIM_AFC_CONSOLE` | AFC PREP plus warning HTML and a Unicode debug timing sample; leaves the message queue alone |
 | `SIM_HH_CONSOLE [SAMPLE=all\|boot\|thin\|sensors]` | Replay captured Happy Hare HTML, alignment spaces and Unicode diagrams |

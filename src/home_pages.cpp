@@ -56,24 +56,37 @@ HomePages::~HomePages() {
   close_picker();
 }
 
-void HomePages::create(std::vector<HomeWidget> all, const std::string &text) {
-  widgets = std::move(all);
+void HomePages::hold_to_edit(lv_obj_t *obj) {
+  lv_obj_add_event_cb(obj, [](lv_event_t *e) {
+    auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
+    const auto *obj = lv_event_get_current_target_obj(e);
+    const auto widget = std::find_if(self->widgets.begin(), self->widgets.end(),
+                                     [obj](const HomeWidget &w) { return w.obj == obj; });
+    if (widget != self->widgets.end() && !self->editing_ && !(self->held && self->held(widget->id))) {
+      // or lifting the finger would also press the widget
+      lv_indev_wait_release(lv_indev_active());
+      self->edit(true);
+    }
+  }, LV_EVENT_LONG_PRESSED, this);
+}
+
+void HomePages::lay_out(const std::string &text) {
   std::vector<HomeWidgetSize> sizes;
   for (const auto &w : widgets) {
     sizes.push_back({w.id, w.cols, w.rows, w.min_cols, w.min_rows});
-    lv_obj_add_event_cb(w.obj, [](lv_event_t *e) {
-      auto *self = static_cast<HomePages *>(lv_event_get_user_data(e));
-      const auto *obj = lv_event_get_current_target_obj(e);
-      const auto widget = std::find_if(self->widgets.begin(), self->widgets.end(),
-                                       [obj](const HomeWidget &w) { return w.obj == obj; });
-      if (!self->editing_ && !(self->held && self->held(widget->id))) {
-        // or lifting the finger would also press the widget
-        lv_indev_wait_release(lv_indev_active());
-        self->edit(true);
-      }
-    }, LV_EVENT_LONG_PRESSED, this);
   }
   layout = std::make_unique<HomeLayout>(std::move(sizes), tall() ? 2 : 4, tall() ? 4 : 2);
+  if (!layout->parse(text)) {
+    layout->parse(default_layout());
+  }
+}
+
+void HomePages::create(std::vector<HomeWidget> all, const std::string &text) {
+  widgets = std::move(all);
+  for (const auto &w : widgets) {
+    hold_to_edit(w.obj);
+  }
+  lay_out(text);
   load(text);
 }
 
@@ -81,8 +94,36 @@ void HomePages::load(const std::string &text) {
   if (!layout->parse(text)) {
     layout->parse(default_layout());
   }
+  wanted = text;
   layout_before = layout->text();
   current_ = 0;
+  rebuild();
+}
+
+void HomePages::add(const HomeWidget &widget) {
+  widgets.push_back(widget);
+  hold_to_edit(widget.obj);
+  close_picker();
+  lay_out(editing_ ? layout->text() : wanted);
+  if (!editing_) {
+    layout_before = layout->text();
+  }
+  rebuild();
+}
+
+void HomePages::remove(const std::string &id) {
+  const auto it = std::find_if(widgets.begin(), widgets.end(), [&](const HomeWidget &w) { return id == w.id; });
+  if (it == widgets.end()) {
+    return;
+  }
+  lv_obj_set_parent(it->obj, shelf_);
+  widgets.erase(it);
+  close_picker();
+  selected.clear();
+  lay_out(editing_ ? layout->text() : wanted);
+  if (!editing_) {
+    layout_before = layout->text();
+  }
   rebuild();
 }
 

@@ -296,6 +296,9 @@ void GuppyScreen::loop() {
         LOG_INFO("{} was updated, starting the new version", APP_NAME);
         self_update.restart();
       }
+#ifdef HAPPY_PLUGINS
+      main_panel.tend_plugins();
+#endif
     }
 
     if (display_sleep != -1) {

@@ -41,6 +41,7 @@ class ConsolePanel {
   void open_history();
   void close_history();
   void update_history_btn();
+  void open_eggs();
   std::string colourize(const std::string &text) const;
   KWebSocketClient &ws;
   std::mutex &lv_lock;
@@ -51,6 +52,7 @@ class ConsolePanel {
   lv_obj_t *bottom_cont;  // the entry row: gcode line and the clear tile
   lv_obj_t *input;
   lv_obj_t *kb;
+  ButtonContainer eggs_btn;  // once there is one that was found
   ButtonContainer history_btn;
   ButtonContainer messages_btn;
   ButtonContainer delete_btn;

@@ -42,6 +42,10 @@ class HomePages {
   // once, with every widget; a layout that cannot be read gives the default
   void create(std::vector<HomeWidget> widgets, const std::string &layout);
   void load(const std::string &layout);
+  // One that comes later takes the place the layout has for it, and one that goes
+  // leaves it. Its texts and object are the caller's, for as long as it is here.
+  void add(const HomeWidget &widget);
+  void remove(const std::string &id);
   // whether the printer has what a widget shows; others leave no gap
   void set_available(const std::string &id, bool available);
 
@@ -65,6 +69,8 @@ class HomePages {
 
  private:
   void rebuild();
+  void hold_to_edit(lv_obj_t *obj);
+  void lay_out(const std::string &text);
   void build_page(lv_obj_t *page, size_t index);
   void open_picker(size_t page, HomeLayout::Cell cell);
   void close_picker();
@@ -85,6 +91,7 @@ class HomePages {
   std::vector<std::string> unavailable;
   std::unique_ptr<HomeLayout> layout;
   std::string layout_before;
+  std::string wanted;  // as it is saved, with what is not here now
   bool editing_ = false;
   int current_ = 0;
   std::string selected;

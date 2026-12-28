@@ -37,7 +37,7 @@ uint32_t panel_stride = 0;
 constexpr int STRIPS = 2;
 constexpr int STRIP_ROWS = LV_LINUX_FBDEV_BUFFER_SIZE;
 constexpr int FREE_STRIP_ROWS = 80;  // where they take no memory: fewer turns for each picture
-constexpr uint32_t ENGINE_REFR_PERIOD = 16;  // ms: the panel shows 60 pictures a second
+constexpr uint32_t ENGINE_REFR_PERIOD = 16;  // ms: the panel shows 60 frames per second
 constexpr uint32_t SPARING_REFR_PERIOD = 33;
 uint8_t *strips[STRIPS];
 uint32_t screen_offset = 0;  // of the picture in the framebuffer's memory

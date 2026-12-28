@@ -1,6 +1,9 @@
 #ifndef __SETTING_PANEL_H__
 #define __SETTING_PANEL_H__
 
+#ifdef HAPPY_PLUGINS
+#include "plugins_page.h"
+#endif
 #include "button_container.h"
 #include "preheat_popout.h"
 #ifndef __ANDROID__
@@ -41,6 +44,10 @@ class SettingPanel {
   bool reopen();
 #ifndef COSMOS
   void moonraker_connected();
+#endif
+#ifdef HAPPY_PLUGINS
+  void show_plugins(Plugins &plugins);
+  void forget_plugins();
 #endif
   // Klipper's switches and calibrations are known, and change
   void show_switches();
@@ -87,9 +94,14 @@ class SettingPanel {
   };
   lv_obj_t *add_section(const char *name, const void *icon);
   void select(size_t section);
+#ifdef HAPPY_PLUGINS
+  std::unique_ptr<PluginsPage> plugins;
+  lv_obj_t *plugins_cont = nullptr;
+#endif
   // the background's warning and pause switch, only while there is one
   void show_background_options();
   void tap_banner();
+  void toggle_happy();
   lv_obj_t *background_selector = nullptr;
   lv_obj_t *background_warning = nullptr;
   lv_obj_t *banner_name = nullptr;

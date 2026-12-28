@@ -1,3 +1,4 @@
+#include "test_settings.h"
 #include "test_display.h"
 #include "simple_dialog.h"
 #include "config.h"
@@ -482,7 +483,7 @@ static void test_print_again() {
   assert(lv_obj_is_visible(again) && lv_obj_is_visible(forget));
   lv_obj_send_event(forget, LV_EVENT_CLICKED, nullptr);
   assert(!lv_obj_is_visible(again) && !lv_obj_is_visible(forget) && showing("Pick a file from the printer"));
-  assert(Config::get_instance()->load("happyscreen.cfg") && Config::get_instance()->load_override(saved));  // a restart
+  assert(load_shipped_config() && Config::get_instance()->load_override(saved));  // a restart
   reconnect(job("000012"));
   assert(!lv_obj_is_visible(again));
   // the picture stays with it until it is put away
@@ -791,7 +792,7 @@ static void test_light_rests() {
 }
 
 int main(int argc, char **argv) {
-  assert(Config::get_instance()->load("happyscreen.cfg"));
+  assert(load_shipped_config());
   const std::string saved = "/tmp/test_mmu_lifecycle." + std::to_string(getpid()) + ".cfg";
   Config::get_instance()->set_override_path(saved);
   const std::string mode = argc > 1 ? argv[1] : "";

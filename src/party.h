@@ -9,6 +9,7 @@ void confetti();
 void benchy();     // sails by
 void spaghetti();  // grows until a finger wipes it away
 void eyes();       // that follow the finger
+void bell();       // swings, and rings
 
 bool showing();
 void step();  // the timer's, 30 times a second

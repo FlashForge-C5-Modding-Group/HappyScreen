@@ -4,10 +4,12 @@
     SIM_SHUTDOWN [MSG=text]     klipper faults; SIM_READY (or FIRMWARE_RESTART) brings it back
     SIM_READY                   restart klipper
     SIM_PROMPT                  raise a klipper action:prompt dialog
+    SIM_RECOVERY                what OpenCreator asks after a power loss
     SIM_UPLOAD [FILE=x]         a new gcode file arrives, as an upload would
     SIM_DISCONNECT [SECONDS=5]  moonraker drops every client and refuses connections
     SIM_KLIPPER_STOP [SECONDS=10]  the klipper service stops, then starts again
     SIM_MESSAGE TEXT=.. [TYPE=warning|error]   queue an AFC message
+    SIM_WARNING TEXT=.. [CLEAR=1]   klipper warns (configfile.warnings), or has nothing to warn of
     SIM_AFC_CONSOLE             AFC PREP, warning markup and Unicode debug timing samples
     SIM_HH_CONSOLE [SAMPLE=all|boot|thin|sensors]   replay Happy Hare HTML/Unicode captures
     SIM_RUNOUT [LANE=x]         AFC: the lane runs dry (backup lane, or pause)
@@ -54,6 +56,24 @@ async def sim_prompt(cmd):
         await S.console(line)
 
 
+@gcode("SIM_RECOVERY")
+async def sim_recovery(cmd):
+    for line in ("// action:prompt_begin Print interrupted",
+                 "// action:prompt_text The printer lost power or shut down during a print.",
+                 "// action:prompt_text File: hex_knob_PLA_4m32s.gcode",
+                 "// action:prompt_text Progress: 62.4%",
+                 "// action:prompt_text Resuming restores Z from the saved height (Z is not homed, so the part stays safe), "
+                 "lowers the bed, homes X and Y, then reheats and selects the saved tool. "
+                 "Check the bed is clear of anything but the part.",
+                 "// action:prompt_text The bed is kept at 60\u00b0C so the part stays stuck down until you resume. "
+                 "Discard turns the heaters off.",
+                 "// action:prompt_footer_button Discard|RESPOND MSG=discard|error",
+                 "// action:prompt_footer_button Later|RESPOND MSG=later",
+                 "// action:prompt_footer_button Resume print|RESPOND MSG=resume|primary",
+                 "// action:prompt_show"):
+        await S.console(line)
+
+
 @gcode("SIM_UPLOAD")
 async def sim_upload(cmd):
     src = cmd.get("FILE", "quick_cube.gcode")
@@ -92,6 +112,14 @@ async def sim_message(cmd):
         await mmu.afc_error(text)
     else:
         await mmu.afc_warning(text)
+
+
+@gcode("SIM_WARNING")
+async def sim_warning(cmd):
+    old = [] if cmd.get("CLEAR", "") else S.STATE["configfile"]["warnings"]
+    text = cmd.get("TEXT", "")
+    S.STATE["configfile"]["warnings"] = old + ([{"type": "runtime_warning", "message": text}] if text else [])
+    S.mark("configfile")
 
 
 @gcode("SIM_AFC_CONSOLE")

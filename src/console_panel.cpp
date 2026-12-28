@@ -9,6 +9,8 @@
 #include "message_sheet.h"
 #include "mmu_panel.h"  // create_popout
 #include "print_panel.h"
+#include "setting_panel.h"  // create_setting_row
+#include "sheet.h"
 #include "icons.h"
 #include "theme.h"
 
@@ -39,6 +41,9 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   , bottom_cont(create_row(lower_cont))
   , input(lv_textarea_create(bottom_cont))
   , kb(lv_keyboard_create(lower_cont))
+  , eggs_btn(bottom_cont, Icons::EGG, "", [](lv_event_t *e) {
+      static_cast<ConsolePanel *>(lv_event_get_user_data(e))->open_eggs();
+    }, this)
   , history_btn(bottom_cont, Icons::CLOCK_IMG, "", [](lv_event_t *e) {
       static_cast<ConsolePanel *>(lv_event_get_user_data(e))->open_history();
     }, this)
@@ -109,12 +114,14 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
   }
 
   // square icon-only tiles the height of the entry line
-  for (auto *tile : {&history_btn, &messages_btn, &delete_btn}) {
+  for (auto *tile : {&eggs_btn, &history_btn, &messages_btn, &delete_btn}) {
     tile->use_plain();
     tile->hide_label();
     lv_obj_set_size(tile->get_container(), scale_r(34), scale_r(34));
   }
   update_history_btn();
+  EasterEggs::changed = [this] { lv_obj_set_hidden(eggs_btn.get_container(), EasterEggs::found().empty()); };
+  EasterEggs::changed();
 
   lv_obj_set_size(console_cont, LV_PCT(100), LV_PCT(100));
 
@@ -125,6 +132,7 @@ ConsolePanel::ConsolePanel(KWebSocketClient &websocket_client, std::mutex &lock,
 }
 
 ConsolePanel::~ConsolePanel() {
+  EasterEggs::changed = nullptr;
   ws.set_gcode_sent_callback({});
   lv_obj_delete(console_cont);
 }
@@ -339,6 +347,29 @@ void ConsolePanel::update_history_btn() {
   } else {
     history_btn.disable();
   }
+}
+
+// What was found, first what there is to see and then what only has an answer.
+// Each is played by typing what it listens to.
+void ConsolePanel::open_eggs() {
+  close_keyboard();
+  const Sheet sheet = open_sheet("Easter eggs");
+  auto eggs = EasterEggs::found();
+  std::stable_partition(eggs.begin(), eggs.end(), [](const EasterEggs::Egg *egg) { return egg->title != nullptr; });
+  for (const EasterEggs::Egg *egg : eggs) {
+    const std::string line = std::string("> ") + egg->said;
+    auto *row = egg->title != nullptr ? create_setting_row(sheet.list, egg->title, line.c_str())
+                                      : create_setting_row(sheet.list, line.c_str(), egg->answer);
+    auto *again = create_text_btn(row, LV_SYMBOL_PLAY, [](lv_event_t *e) {
+      const auto *egg = static_cast<const EasterEggs::Egg *>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
+      close_sheet();
+      static_cast<ConsolePanel *>(lv_event_get_user_data(e))->send(egg->said);
+    }, this);
+    lv_obj_set_user_data(again, const_cast<EasterEggs::Egg *>(egg));
+    lv_obj_set_size(again, scale_r(56), scale_r(30));
+    take_line(again);
+  }
+  settle_sheet(sheet);
 }
 
 // The last commands typed here: a tap puts one in the entry line to change it,

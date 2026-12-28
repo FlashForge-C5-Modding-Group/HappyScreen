@@ -37,6 +37,9 @@ bool SelfUpdate::replaced() {
 }
 
 void SelfUpdate::restart() {
+  if (before_restart) {
+    before_restart();
+  }
   std::ifstream cmdline("/proc/self/cmdline", std::ios::binary);
   const std::string raw((std::istreambuf_iterator<char>(cmdline)), std::istreambuf_iterator<char>());
   cmdline.close();

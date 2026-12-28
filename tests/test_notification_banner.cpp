@@ -49,6 +49,38 @@ static void test_message_log() {
   assert(error_help("Filament jam") == nullptr);
   MessageLog::clear();
   assert(MessageLog::size() == 0);
+
+  // New until it was on the screen, and again when an error comes back.
+  int told = 0;
+  MessageLog::changed = [&told] { ++told; };
+  assert(!MessageLog::unread());
+  MessageLog::add("Filament jam", true);
+  assert(MessageLog::unread() && told == 1);
+  MessageLog::mark_read();
+  assert(!MessageLog::unread());
+  MessageLog::add("Filament jam", true);
+  assert(MessageLog::unread());
+  MessageLog::clear();
+  assert(!MessageLog::unread());
+
+  // Klipper's own stay until it drops them, whatever is cleared here. One that
+  // was read is not new after a restart, which takes them away for a moment.
+  MessageLog::set_warnings({"old option"});
+  assert(MessageLog::unread());
+  MessageLog::mark_read();
+  MessageLog::clear();
+  assert(!MessageLog::unread() && MessageLog::warnings().size() == 1);
+  MessageLog::set_warnings({});
+  MessageLog::set_warnings({"old option"});
+  assert(!MessageLog::unread());
+  MessageLog::set_warnings({"old option", "old firmware"});
+  assert(MessageLog::unread());
+  told = 0;
+  MessageLog::set_warnings({"old option", "old firmware"});
+  assert(told == 0);
+  MessageLog::set_warnings({});
+  assert(!MessageLog::unread());
+  MessageLog::changed = nullptr;
 }
 
 static void test_tap(NotificationBanner &banner, lv_obj_t *overlay, lv_obj_t *text) {

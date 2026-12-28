@@ -11,7 +11,7 @@ namespace LinuxPanel {
   lv_display_t *create_display();
   void blank();
   void unblank();
-  // Half as many pictures a second, as a print needs the processor more
+  // Half as many frames per second, as a print needs the processor more
   void spare_processor(bool spare);
 
   // A device that can't be opened leaves the screen without touch. LVGL's own

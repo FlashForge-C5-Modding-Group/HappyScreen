@@ -1,3 +1,4 @@
+#include "test_settings.h"
 #include "test_display.h"
 #include "simple_dialog.h"
 #include "preheat_popout.h"
@@ -5,6 +6,7 @@
 #include "tabs.h"
 #include "extruder_panel.h"
 #include "easter_eggs.h"
+#include "message_log.h"
 #include "mmu_panel.h"
 #include "party.h"
 #include "snake_game.h"
@@ -859,7 +861,7 @@ static void test_easter_eggs() {
   assert(EasterEggs::answer("Hello  there!") == "General Kenobi!");
   assert(EasterEggs::answer("I LOVE YOU ") == "I know.");
   assert(!EasterEggs::answer("tell me a joke").empty());
-  for (void (*show)() : {Party::confetti, Party::benchy, Party::spaghetti, Party::eyes}) {
+  for (void (*show)() : {Party::confetti, Party::benchy, Party::spaghetti, Party::eyes, Party::bell}) {
     show();
     assert(Party::showing());
     int steps = 0;
@@ -2328,11 +2330,11 @@ static void test_home_editor(lv_obj_t *tabs, lv_obj_t *home) {
   const auto saved = Config::get_instance()->get<std::string>("/ui/home_pages");
   assert(saved == "print:3x1@0,0 nozzle@0,1 filament@2,1 fans@3,0 light@3,1 | temperatures@0,0 | move@0,0");
   // the main config predates the setting: the override still brings it back
-  assert(Config::get_instance()->load("happyscreen.cfg"));
+  assert(load_shipped_config());
   assert(Config::get_instance()->load_override(path));
   assert(Config::get_instance()->get<std::string>("/ui/home_pages") == saved);
   std::remove(path.c_str());
-  assert(Config::get_instance()->load("happyscreen.cfg"));
+  assert(load_shipped_config());
   select_page(tabs, 0);
 }
 
@@ -2479,11 +2481,133 @@ static void test_tile_colours(MainPanel &main, lv_obj_t *home, lv_obj_t *control
   requests.clear();
 }
 
+// The bell on Home: a dot while something is new, and the list behind it
+static void test_notifications(MainPanel &main, lv_obj_t *home) {
+  // on a copy: what is found goes to the config
+  auto *conf = Config::get_instance();
+  const std::string before = conf->get_path();
+  const std::string path = "/tmp/happyscreen-eggs-" + std::to_string(getpid()) + ".cfg";
+  std::ofstream(path) << "[ui]\nsnake_best: 3\n";
+  assert(conf->load(path));
+  assert(EasterEggs::found().empty());
+  EasterEggs::changed();
+  std::function<lv_obj_t *(lv_obj_t *)> egg_in = [&](lv_obj_t *parent) -> lv_obj_t * {
+    if (lv_obj_check_type(parent, &lv_image_class) && lv_image_get_src(parent) == Icons::EGG) {
+      return lv_obj_get_parent(parent);
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+      if (auto *found = egg_in(lv_obj_get_child(parent, i))) {
+        return found;
+      }
+    }
+    return nullptr;
+  };
+  auto *eggs_btn = egg_in(lv_screen_active());
+  assert(eggs_btn && lv_obj_is_hidden(eggs_btn));
+
+  auto *bell = lv_obj_get_parent(find_label(home, LV_SYMBOL_BELL));
+  auto *dot = lv_obj_get_child(bell, 1);
+  const auto warn = [&](json warnings) {
+    json update = {{"params", json::array({{{"configfile", {{"warnings", std::move(warnings)}}}}})}};
+    main.consume(update);
+  };
+  MessageLog::clear();
+  assert(!lv_obj_is_hidden(bell) && lv_obj_is_hidden(dot));
+  const char *text = "Option 'off_below' in section 'fan' is deprecated.";
+  warn(json::array({{{"type", "deprecated_option"}, {"message", text}}, {{"type", "odd"}, {"message", nullptr}}}));
+  assert(!lv_obj_is_hidden(dot));
+  json other = {{"params", json::array({{{"heater_bed", {{"temperature", 20.0}}}}})}};
+  main.consume(other);  // says nothing of the warnings, so they stay
+  assert(!lv_obj_is_hidden(dot));
+
+  lv_obj_send_event(bell, LV_EVENT_CLICKED, nullptr);
+  auto *sheet = lv_obj_get_child(lv_layer_top(), -1);
+  assert(find_label(sheet, "Notifications") && find_label(sheet, text) && find_label(sheet, "Stays here until it is fixed"));
+  assert(!find_label(sheet, LV_SYMBOL_TRASH));  // it cannot be cleared from here
+  assert(lv_obj_is_hidden(dot));
+  lv_obj_send_event(button_of(sheet, LV_SYMBOL_CLOSE), LV_EVENT_CLICKED, nullptr);
+  lv_timer_handler();
+
+  warn(json::array());
+  lv_obj_send_event(bell, LV_EVENT_CLICKED, nullptr);
+  sheet = lv_obj_get_child(lv_layer_top(), -1);
+  assert(find_label(sheet, "No errors or warnings") && !find_label(sheet, text));
+  lv_obj_send_event(button_of(sheet, LV_SYMBOL_CLOSE), LV_EVENT_CLICKED, nullptr);
+  lv_timer_handler();
+
+  // held, it rings instead of opening the list
+  auto *pointer = create_pointer();
+  lv_obj_update_layout(lv_screen_active());
+  const int x = (bell->coords.x1 + bell->coords.x2) / 2, y = (bell->coords.y1 + bell->coords.y2) / 2;
+  const auto above = lv_obj_get_child_count(lv_layer_top());
+  pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
+  usleep((pointer->long_press_time + 1) * 1000);
+  pointer_event(pointer, x, y, LV_INDEV_STATE_PRESSED);
+  assert(Party::showing());
+  pointer_event(pointer, x, y, LV_INDEV_STATE_RELEASED);
+  assert(lv_obj_get_child_count(lv_layer_top()) == above + 1);  // the show, and no list
+  assert(!lv_obj_has_state(bell, LV_STATE_PRESSED));
+  Party::stop();
+  lv_timer_handler();
+  delete_pointer(pointer);
+
+  // The console has a button for them from now on, and its list this one and
+  // not a word of the others
+  const auto saved = [&](const char *line) {
+    std::ifstream file(path);
+    return std::string(std::istreambuf_iterator<char>(file), {}).find(std::string(line) + "\n") != std::string::npos;
+  };
+  const auto open_eggs = [&] {
+    lv_obj_send_event(eggs_btn, LV_EVENT_CLICKED, nullptr);
+    return lv_obj_get_child(lv_layer_top(), -1);
+  };
+  assert(!lv_obj_is_hidden(eggs_btn) && saved("easter_eggs: bell"));
+  sheet = open_eggs();
+  assert(find_label(sheet, "Easter eggs") && find_label(sheet, "Ding dong") && find_label(sheet, "> ring the bell"));
+  assert(!find_label(sheet, "Googly eyes") && !find_label(sheet, "> hello there"));
+  // tapped there, it is typed again: the answer is in the console
+  lv_obj_send_event(button_of(sheet, LV_SYMBOL_PLAY), LV_EVENT_CLICKED, nullptr);
+  assert(Party::showing());
+  Party::stop();
+  lv_timer_handler();
+
+  assert(EasterEggs::answer("Hello there!") == "General Kenobi!" && EasterEggs::answer("look at me") == "I see you.");
+  Party::stop();
+  EasterEggs::find("bell");  // again
+  assert(saved("easter_eggs: bell, hello there, eyes"));
+  sheet = open_eggs();
+  assert(find_label(sheet, "Googly eyes") && find_label(sheet, "> hello there") && find_label(sheet, "General Kenobi!"));
+  assert(!find_label(sheet, "Spaghetti"));
+  lv_obj_send_event(button_of(sheet, LV_SYMBOL_CLOSE), LV_EVENT_CLICKED, nullptr);
+  lv_timer_handler();
+  assert(!EasterEggs::start("no such egg") && EasterEggs::answer("G28").empty() && EasterEggs::found().size() == 3);
+  assert(conf->load(path) && EasterEggs::found().size() == 3);  // the next start knows them
+
+  // the developers' line has to be exact, and saves every one at once
+  assert(EasterEggs::answer("AScreenTooHappyIsGood,IfScreenGrumpy,MakeitHappy.").empty() && EasterEggs::found().size() == 3);
+  assert(!EasterEggs::answer("AScreenTooHappyisGood,IfScreenGrumpy,MakeitHappy.").empty());
+  assert(conf->load(path));
+  const auto all = EasterEggs::found();
+  assert(all.size() == 18 && !Party::showing());
+  sheet = open_eggs();
+  for (const auto *egg : all) {
+    assert(find_label(sheet, egg->title != nullptr ? egg->title : (std::string("> ") + egg->said).c_str()));
+  }
+  lv_obj_send_event(button_of(sheet, LV_SYMBOL_CLOSE), LV_EVENT_CLICKED, nullptr);
+  lv_timer_handler();
+  unlink(path.c_str());
+  assert(conf->load(before));
+  EasterEggs::changed();
+  lv_timer_handler();
+  std::puts("notification tests passed");
+}
+
 static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   auto *pages = Tabs::pages(tabs);
   auto *home = lv_obj_get_child(pages, 0);
   const auto control_index = lv_obj_get_child_count(pages) - 2;
   auto *control = lv_obj_get_child(pages, control_index);
+  test_notifications(main, home);
   auto *stop_label = find_label(tabs, "Stop");
   assert(stop_label);
   auto *stop = lv_obj_get_parent(stop_label);
@@ -2594,6 +2718,15 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   hotend["fan_generic b"] = {{"display_name", "Chamber Recirc"}};
   main.create_fans(hotend);
   assert(tile_says("Part cooling\nExhaust\nRecirc") && tile_says("50%\n0%\n0%"));
+  // the fan stays on the tile, clear of its name and of the list
+  lv_obj_update_layout(lv_screen_active());
+  auto *fan_tile = button_of(control, "Fans");
+  auto *fan_icon = lv_obj_get_child(fan_tile, 0);
+  assert(!lv_obj_is_hidden(fan_icon) && lv_obj_get_width(fan_icon) > 0);
+  for (const char *text : {"Fans", "Part cooling\nExhaust\nRecirc", "50%\n0%\n0%"}) {
+    lv_area_t both;
+    assert(!lv_area_intersect(&both, &fan_icon->coords, &find_label(fan_tile, text)->coords));
+  }
   main.create_fans(fans);
   requests.clear();
 
@@ -2650,7 +2783,7 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   take("printer.emergency_stop");
   lv_obj_send_event(stop, LV_EVENT_CLICKED, nullptr);
   assert(requests.empty());
-  assert(Config::get_instance()->load("happyscreen.cfg"));
+  assert(load_shipped_config());
   std::remove(config_path.c_str());
   select_page(tabs, 0);
   main.set_klipper_ready(false);
@@ -3635,7 +3768,7 @@ static void test_japanese_font() {
 }
 
 int main(int argc, char **argv) {
-  assert(Config::get_instance()->load("happyscreen.cfg"));
+  assert(load_shipped_config());
   screen_width = argc > 1 && std::strcmp(argv[1], "--small") == 0 ? 480 : 800;
   screen_height = screen_width == 480 ? 272 : 480;
   screenshot.resize(screen_width * screen_height * 4);

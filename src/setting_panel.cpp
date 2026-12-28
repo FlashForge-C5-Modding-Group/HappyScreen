@@ -272,6 +272,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   show_switches();
   select(0);
   create_about();
+  EasterEggs::toggle_happy = [this] { toggle_happy(); };
 
   Config *conf = Config::get_instance();
   for (lv_obj_t *page : {home_cont, prints_cont, display_cont, language_cont}) {
@@ -675,6 +676,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
 }
 
 SettingPanel::~SettingPanel() {
+  EasterEggs::toggle_happy = nullptr;
   if (owns_cont && cont != NULL) {
     lv_obj_delete(cont);
     cont = NULL;
@@ -763,6 +765,23 @@ void SettingPanel::consume(const json &status) {
   switches.consume(status);
 }
 
+#ifdef HAPPY_PLUGINS
+void SettingPanel::show_plugins(Plugins &all) {
+  plugins_cont = add_section("HappyPlugins", Icons::NAV_SWITCHES);
+  // before the last, About
+  if (selected == sections.size() - 2) {
+    selected++;
+  }
+  std::swap(sections[sections.size() - 1], sections[sections.size() - 2]);
+  lv_obj_move_to_index(sections[sections.size() - 2].button, static_cast<int32_t>(sections.size()) - 2);
+  plugins = std::make_unique<PluginsPage>(all, plugins_cont);
+}
+
+void SettingPanel::forget_plugins() {
+  plugins.reset();
+}
+#endif
+
 void SettingPanel::select(size_t section) {
   selected = section;
   for (size_t i = 0; i < sections.size(); i++) {
@@ -781,6 +800,11 @@ void SettingPanel::foreground() {
 }
 
 void SettingPanel::background() {
+#ifdef HAPPY_PLUGINS
+  if (plugins != nullptr) {
+    plugins->show(false);
+  }
+#endif
   switches.close();
   calibration.close();
 #ifndef COSMOS
@@ -807,6 +831,11 @@ void SettingPanel::refresh_section() {
   if (sections[selected].page == about_cont) {
     refresh_about();
   }
+#ifdef HAPPY_PLUGINS
+  if (plugins != nullptr) {
+    plugins->show(sections[selected].page == plugins_cont);
+  }
+#endif
   if (sections[selected].page == switches_cont) {
     switches.open();
   } else {
@@ -852,6 +881,11 @@ void SettingPanel::tap_banner() {
     return;
   }
   banner_taps = 0;
+  toggle_happy();
+  EasterEggs::find("happy");
+}
+
+void SettingPanel::toggle_happy() {
   const bool happy = Background::style() != Background::OFFERED;
   if (happy) {
     before_happy = Background::style();
@@ -881,7 +915,7 @@ void SettingPanel::create_about() {
   }, LV_EVENT_CLICKED, this);
   lv_obj_add_event_cb(hero, [](lv_event_t *e) {
     LV_UNUSED(e);
-    EasterEggs::play_snake();
+    EasterEggs::start("snake");
   }, LV_EVENT_LONG_PRESSED, nullptr);
   lv_obj_set_style_text_font(name, scale_font(18), 0);
   lv_obj_align(name, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -918,18 +952,18 @@ void SettingPanel::create_about() {
   about_jobs = total("Prints");
   lv_obj_add_event_cb(lv_obj_get_parent(about_jobs), [](lv_event_t *e) {
     LV_UNUSED(e);
-    EasterEggs::play_stack();
+    EasterEggs::start("stack");
   }, LV_EVENT_LONG_PRESSED, nullptr);
   about_time = total("Print time");
   about_filament = total("Filament used");
   lv_obj_add_event_cb(lv_obj_get_parent(about_time), [](lv_event_t *e) {
     LV_UNUSED(e);
-    EasterEggs::party(Party::eyes);
+    EasterEggs::start("eyes");
   }, LV_EVENT_LONG_PRESSED, nullptr);
   lv_obj_add_event_cb(lv_obj_get_parent(about_filament), [](lv_event_t *e) {
     LV_UNUSED(e);
     lv_indev_wait_release(lv_indev_active());  // or this finger would wipe it
-    EasterEggs::party(Party::spaghetti);
+    EasterEggs::start("spaghetti");
   }, LV_EVENT_LONG_PRESSED, nullptr);
 
   auto *list = lv_obj_create(about_cont);

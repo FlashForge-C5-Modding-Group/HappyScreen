@@ -83,6 +83,24 @@ else
 MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/i18n.cpp,$(MAINSRC))
 endif
 
+# HappyPlugins. What runs a plugin's Lua is a program of its own, with LuaJIT in it:
+# happyplugins, packed behind the end of happyscreen, where it takes no memory until
+# there is a plugin (src/plugin_program.cpp). PLUGINS=0 leaves all of it out.
+ifdef COSMOS
+PLUGINS			?= 0
+endif
+PLUGINS			?= 1
+ifeq ($(PLUGINS),1)
+DEFINES			+= -D HAPPY_PLUGINS
+LUAJIT_A		= $(DEPS_LIB_DIR)/libluajit.a
+HAPPYPLUGINS	= $(BUILD_BIN_DIR)/happyplugins
+HAPPYPLUGINS_O	= $(BUILD_OBJ_DIR)/src/happyplugins/main.o
+# to the program $(1), once it is stripped: that would take it off again
+pack_plugins	= { cat $(HAPPYPLUGINS); printf 'HappyPlugins%012d' $$(stat -c %s $(HAPPYPLUGINS)); } >> $(1)
+# its build tools have to be as wide as what they build for
+LUAJIT_HOST_CC	?= gcc$(if $(shell $(CC) $(ARCH_FLAGS) -dM -E - </dev/null | grep __LP64__),, -m32)
+endif
+
 # LVGL's own lvgl.mk has its demos and examples as well
 CSRCS			+= $(shell find $(LVGL_DIR)/lvgl/src -name '*.c')
 
@@ -156,7 +174,7 @@ AOBJS 			= $(ASRCS:.S=$(OBJEXT))
 COBJS 			= $(CSRCS:.c=$(OBJEXT))
 
 MAINOBJ 		= $(MAINSRC:.cpp=$(OBJEXT))
-DEPS                    = $(addprefix $(BUILD_OBJ_DIR)/, $(patsubst %.o, %.d, $(MAINOBJ) $(COBJS)))
+DEPS                    = $(addprefix $(BUILD_OBJ_DIR)/, $(patsubst %.o, %.d, $(MAINOBJ) $(COBJS))) $(HAPPYPLUGINS_O:.o=.d)
 
 OBJS 			= $(AOBJS) $(COBJS) $(MAINOBJ)
 TARGET 			= $(addprefix $(BUILD_OBJ_DIR)/, $(patsubst ./%, %, $(OBJS)))
@@ -216,6 +234,34 @@ $(WPA_CLIENT_A): $(WPA_CLIENT_INPUTS)
 	@mkdir -p $(DEPS_LIB_DIR)
 	@cp wpa_supplicant/wpa_supplicant/libwpa_client.a $(WPA_CLIENT_A)
 
+# Without what would take a plugin out of its limits (the C interface), and with
+# what stops compiled code that does not end. In a folder per processor: it builds
+# into its own.
+$(LUAJIT_A): $(wildcard luajit/src/*.[ch] luajit/src/*.dasc luajit/src/Makefile)
+	rm -rf $(DEPS_DIR)/luajit
+	@mkdir -p $(DEPS_LIB_DIR)
+	cp -r luajit $(DEPS_DIR)/luajit
+	rm -rf $(DEPS_DIR)/luajit/.git
+	git -C luajit show -s --format=%ct HEAD > $(DEPS_DIR)/luajit/.relver 2>/dev/null || echo 0 > $(DEPS_DIR)/luajit/.relver
+	$(MAKE) -C $(DEPS_DIR)/luajit/src libluajit.a HOST_CC="$(LUAJIT_HOST_CC)" CROSS=$(CROSS_COMPILE) CC=gcc \
+		TARGET_CFLAGS="$(ARCH_FLAGS) -ffunction-sections -fdata-sections" BUILDMODE=static TARGET_SYS=Linux \
+		XCFLAGS="-DLUAJIT_ENABLE_CHECKHOOK -DLUAJIT_DISABLE_FFI"
+	@cp $(DEPS_DIR)/luajit/src/libluajit.a $@
+
+$(BUILD_DIR)/gen/plugin_api.inc: src/happyplugins/api.lua
+	@mkdir -p $(dir $@)
+	@{ printf 'R"LUA('; cat $<; printf ')LUA"\n'; } > $@
+$(HAPPYPLUGINS_O): INC += -I./luajit/src
+$(HAPPYPLUGINS_O): $(BUILD_DIR)/gen/plugin_api.inc
+$(HAPPYPLUGINS): $(HAPPYPLUGINS_O) $(LUAJIT_A)
+	@mkdir -p $(dir $@)
+	$(CXX) -o $@ $^ $(filter -static% -Wl%,$(LDFLAGS)) -lm
+	@$(STRIP) $@
+$(BUILD_DIR)/gen/happyapp_py.inc: adapters/happyapp.py
+	@mkdir -p $(dir $@)
+	@{ printf 'R"PY('; cat $<; printf ')PY"\n'; } > $@
+$(BUILD_OBJ_DIR)/src/plugin_app.o: $(BUILD_DIR)/gen/happyapp_py.inc
+
 # a new libhv brings its own headers, json.hpp among them: every file needs the same
 $(BUILD_OBJ_DIR)/%.o: %.cpp src/i18n_hooks.h $(LIBHV_A)
 	@mkdir -p $(dir $@)
@@ -233,11 +279,12 @@ $(BUILD_DIR)/gen/default_config.inc: happyscreen.cfg
 	@{ printf 'R"CFG('; cat $<; printf ')CFG"\n'; } > $@
 $(BUILD_OBJ_DIR)/src/first_config.o: $(BUILD_DIR)/gen/default_config.inc
 
-default: libhv.a wpaclient $(TARGET)
+default: libhv.a wpaclient $(TARGET) $(HAPPYPLUGINS)
 	@mkdir -p $(dir $(BUILD_BIN_DIR)/)
 	$(CXX) -o $(BUILD_BIN_DIR)/$(BIN) $(TARGET) $(LDFLAGS) $(LDLIBS)
 	@echo "CXX $<"
 	@$(STRIP) $(BUILD_BIN_DIR)/$(BIN)
+	$(if $(HAPPYPLUGINS),@$(call pack_plugins,$(BUILD_BIN_DIR)/$(BIN)))
 
 libhvclean:
 	$(MAKE) -C libhv clean
@@ -298,13 +345,20 @@ test-print-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	$(BUILD_DIR)/test_print_panel
 	$(BUILD_DIR)/test_print_panel --small
 
+# plugins in processes of their own, good and bad ones
+.PHONY: test-plugins
+test-plugins: libhv.a wpaclient $(MMU_TEST_OBJS) $(HAPPYPLUGINS)
+	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_plugins.cpp $(filter-out $(BUILD_OBJ_DIR)/src/websocket_client.o,$(MMU_TEST_OBJS)) $(LDFLAGS) $(LDLIBS) -o $(BUILD_DIR)/test_plugins
+	@$(call pack_plugins,$(BUILD_DIR)/test_plugins)
+	$(BUILD_DIR)/test_plugins
+
 .PHONY: test-wifi-panel
 test-wifi-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	@$(CXX) -std=c++17 -I./src $(INC) $(DEFINES) tests/test_wifi_panel.cpp $(filter-out $(BUILD_OBJ_DIR)/src/wpa_event.o $(BUILD_OBJ_DIR)/src/net_utils.o,$(MMU_TEST_OBJS)) $(LDFLAGS) $(LDLIBS) -o $(BUILD_DIR)/test_wifi_panel
 	$(BUILD_DIR)/test_wifi_panel
 	$(BUILD_DIR)/test_wifi_panel --small
 
-test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu-lifecycle test-prompt-panel test-print-panel test-wifi-panel
+test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu-lifecycle test-prompt-panel test-print-panel test-plugins test-wifi-panel
 	@mkdir -p $(BUILD_DIR)
 	g++ -std=gnu++17 -O2 -I./src -I$(DEPS_DIR)/include/ tests/test_config.cpp -o $(BUILD_DIR)/test_config
 	$(BUILD_DIR)/test_config

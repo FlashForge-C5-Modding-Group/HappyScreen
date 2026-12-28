@@ -70,7 +70,7 @@ static lv_display_t *create_window() {
 }
 #endif
 
-int main(void) {
+int main() {
 #ifdef GUPPY_FBDEV
     // Klipper, Moonraker and all else that a print needs go first
     setpriority(PRIO_PROCESS, 0, std::max(getpriority(PRIO_PROCESS, 0), 5));

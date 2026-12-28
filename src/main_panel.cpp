@@ -1,7 +1,10 @@
 #include "main_panel.h"
+#include "self_update.h"
 #include "draw.h"
 #include "tabs.h"
 #include "easter_eggs.h"
+#include "message_log.h"
+#include "message_sheet.h"
 #include "party.h"
 #include "preview.h"
 #include "background.h"
@@ -116,6 +119,8 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , state_label(lv_label_create(status_bar))
   , dots(create_row(status_bar))
   , network_label(lv_label_create(status_bar))
+  , bell(create_text_btn(status_bar, LV_SYMBOL_BELL, [](lv_event_t *) { open_message_sheet(); }, nullptr))
+  , bell_dot(lv_obj_create(bell))
   , delete_page_btn(create_text_btn(status_bar, "Delete page", [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->home.remove_current();
     }, this))
@@ -214,6 +219,16 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
 }
 
 MainPanel::~MainPanel() {
+  MessageLog::changed = nullptr;
+#ifdef HAPPY_PLUGINS
+  if (plugins != nullptr) {
+    {
+      std::lock_guard<std::mutex> lock(lv_lock);
+      setting_panel.forget_plugins();
+    }
+    plugins.reset();  // its tiles are on the home pages
+  }
+#endif
   if (mmu_panel != NULL) {
     mmu_panel->slots_changed = nullptr;  // its card goes with this panel
   }
@@ -342,6 +357,23 @@ void MainPanel::enable_home_tile(const char *id, bool enabled) {
   }
 }
 
+// what the bell takes of the status bar's right end
+static int bell_room() { return scale_r(36) + gap(); }
+
+void MainPanel::update_warnings(const json &warnings) {
+  if (!warnings.is_array()) {
+    return;
+  }
+  std::vector<std::string> texts;
+  for (const json &warning : warnings) {
+    const json &text = json_at(warning, {"message"});
+    if (text.is_string() && !text.get_ref<const std::string &>().empty()) {
+      texts.push_back(text.get<std::string>());
+    }
+  }
+  MessageLog::set_warnings(std::move(texts));
+}
+
 void MainPanel::update_status_bar() {
   const bool editing = home.editing();
   const char *text = "Ready";
@@ -367,8 +399,8 @@ void MainPanel::update_status_bar() {
   lv_label_set_text(state_label, line.c_str());
   // the editor's buttons take the bar over, at a height a finger can hit
   lv_obj_set_height(status_bar, scale_r(editing ? 34 : 18));
-  for (auto *label : {state_label, network_label}) {
-    show_if(label, !editing);
+  for (auto *part : {state_label, network_label, bell}) {
+    show_if(part, !editing);
   }
   for (auto *button : {delete_page_btn, done_btn}) {
     show_if(button, editing);
@@ -376,7 +408,7 @@ void MainPanel::update_status_bar() {
   if (tall()) {
     // the state needs more than the half before the middle: beside the clock,
     // but between the editor's buttons
-    lv_obj_align(dots, editing ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, editing ? 0 : -scale_r(48), 0);
+    lv_obj_align(dots, editing ? LV_ALIGN_CENTER : LV_ALIGN_RIGHT_MID, editing ? 0 : -scale_r(48) - bell_room(), 0);
   }
 
   const int pages = home.page_count();
@@ -658,6 +690,7 @@ void MainPanel::init(json &j) {
   fit_chart_range();
   led_panel.settings_arrived();
   setting_panel.show_switches();
+  update_warnings(json_at(j, {"result", "status", "configfile", "warnings"}));
   update_led();
   auto fans = State::get_instance()->get_display_fans();
   print_status_panel.init(fans);
@@ -675,6 +708,9 @@ void MainPanel::init(json &j) {
   dryers.found = [this] { attach_dryers(); };
   dryers.detect();
   attach_dryers();
+#ifdef HAPPY_PLUGINS
+  plugins_ready();
+#endif
 }
 
 void MainPanel::attach_dryers() {
@@ -707,6 +743,12 @@ void MainPanel::consume(json &j) {
   update_overview();
   dryers.consume(j);
   setting_panel.consume(status);
+#ifdef HAPPY_PLUGINS
+  if (plugins != nullptr) {
+    plugins->consume(status);
+  }
+#endif
+  update_warnings(json_at(status, {"configfile", "warnings"}));
 
   const json &pstat_state = json_at(status, {"print_stats", "state"});
   if (!pstat_state.is_null()) {
@@ -1089,13 +1131,32 @@ void MainPanel::create_main(lv_obj_t * parent) {
   lv_obj_align(delete_page_btn, LV_ALIGN_LEFT_MID, 0, 0);
   lv_obj_align(done_btn, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_set_style_text_font(state_label, scale_font(14), 0);
-  lv_obj_set_width(state_label, tall() ? LV_PCT(54) : LV_PCT(41));  // up to the page dots
+  lv_obj_set_width(state_label, tall() ? LV_PCT(42) : LV_PCT(41));  // up to the page dots
   lv_label_set_recolor(state_label, true);
   fit_text(state_label);
   lv_obj_align(state_label, LV_ALIGN_LEFT_MID, gap() / 2, 0);
   lv_obj_set_style_text_color(network_label, col(TEXT_DIM), 0);
   lv_label_set_text(network_label, "");
-  lv_obj_align(network_label, LV_ALIGN_RIGHT_MID, -gap() / 2, 0);
+  lv_obj_align(network_label, LV_ALIGN_RIGHT_MID, -gap() / 2 - bell_room(), 0);
+  lv_obj_set_size(bell, scale_r(36), LV_PCT(100));
+  lv_obj_set_style_text_font(bell, scale_font(16), 0);
+  lv_obj_align(bell, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_set_ext_click_area(bell, gap());
+  lv_obj_add_event_cb(bell, [](lv_event_t *) {
+    if (EasterEggs::start("bell")) {
+      lv_indev_wait_release(lv_indev_active());  // that was no tap
+    }
+  }, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_set_clickable(bell_dot, false);
+  lv_obj_set_ignore_layout(bell_dot, true);
+  lv_obj_add_style(bell_dot, &styles().row, 0);
+  lv_obj_set_style_radius(bell_dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(bell_dot, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(bell_dot, lv_color_hex(0xFF6A13), 0);
+  lv_obj_set_size(bell_dot, scale_r(8), scale_r(8));
+  lv_obj_align(bell_dot, LV_ALIGN_CENTER, scale_r(11), -scale_r(3));
+  MessageLog::changed = [this] { lv_obj_set_hidden(bell_dot, !MessageLog::unread()); };
+  MessageLog::changed();
   update_clock();
   clock_timer = lv_timer_create([](lv_timer_t *t) {
     static_cast<MainPanel *>(t->user_data)->update_clock();
@@ -1134,11 +1195,39 @@ void MainPanel::create_main(lv_obj_t * parent) {
   home.create(std::move(widgets), Config::get_instance()->get<std::string>(HomePages::config_path(), HomePages::default_layout()));
 
   set_klipper_ready(klipper_ready);  // now that there are tiles to switch
+#ifdef HAPPY_PLUGINS
+  tend_plugins();
+#endif
 
   // Keep the keypad wide enough for its three columns of keys.
   lv_obj_update_layout(main_cont);
   numpad.cover_from(lv_obj_get_content_width(main_cont) / 2);
 }
+
+#ifdef HAPPY_PLUGINS
+void MainPanel::tend_plugins() {
+  if (plugins == nullptr) {
+    static const std::string folder = Plugins::default_folder();
+    if (!Plugins::any(folder)) {
+      return;
+    }
+    plugins = std::make_unique<Plugins>(ws, lv_lock, PluginHome{home.shelf(), [this](const HomeWidget &widget) { home.add(widget); },
+                                                                [this](const std::string &id) { home.remove(id); }}, folder);
+    SelfUpdate::before_restart = &Plugins::end_all;
+    setting_panel.show_plugins(*plugins);
+  }
+  plugins->tend();
+  if (plugins_tended) {
+    plugins_tended();
+  }
+}
+
+void MainPanel::plugins_ready() {
+  if (plugins != nullptr) {
+    plugins->klipper_ready();
+  }
+}
+#endif
 
 // The control page's tiles again, for the home pages.
 std::vector<HomeWidget> MainPanel::tile_widgets() {
@@ -1237,7 +1326,7 @@ void MainPanel::poke_greeting() {
     giggle();
   } else if (greeting_pokes == 3 && local_date(&date) &&
              KUtils::holiday_greeting(date.tm_year + 1900, date.tm_mon + 1, date.tm_mday) != nullptr) {
-    EasterEggs::party(Party::confetti);
+    EasterEggs::start("confetti");
     new_greeting();
   } else {
     next_greeting();

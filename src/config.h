@@ -231,8 +231,8 @@ private:
         "/ui/language", "/ui/web_language", "/ui/home_pages", "/ui/home_pages_tall", "/ui/sidebar",
         "/ui/macros", "/ui/calibrations", "/ui/tile_colours", "/ui/first_setup", "/ui/clock_utc_offset_min", "/ui/clock_24h", "/ui/show_ip", "/ui/show_print_complete",
         "/ui/light_off_sec", "/ui/screensaver_sec", "/ui/screensaver_print", "/ui/screensaver_stays",
-        "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/gradients", "/ui/gpu", "/ui/keep_screen_on", "/ui/snake_best", "/ui/stack_best",
-        "/ui/recent_filaments", "/ui/cleared_print", "/ui/files_by_name", "/ui/preheat_presets",
+        "/ui/screensaver_style", "/ui/background", "/ui/background_pause", "/ui/gradients", "/ui/gpu", "/ui/keep_screen_on", "/ui/snake_best", "/ui/stack_best", "/ui/easter_eggs",
+        "/ui/plugins_off", "/ui/recent_filaments", "/ui/cleared_print", "/ui/files_by_name", "/ui/preheat_presets",
         "/theme/mode", "/moonraker/use", "/ui/move_area"};
 
     static std::string printer_suffix(int number) { return number > 1 ? "_" + std::to_string(number) : ""; }

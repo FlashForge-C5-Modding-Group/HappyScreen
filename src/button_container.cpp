@@ -126,14 +126,14 @@ void ButtonContainer::set_values(const std::string &new_names, const std::string
   }
 }
 
-// One size for all lines, in which the longest name fits beside "100%". They
-// take the icon's place when they do not fit over it.
+// One size for all lines, in which the longest name fits beside "100%". The
+// icon moves up beside the tile's name when they do not fit over it.
 void ButtonContainer::fit_values() {
   const std::string text = lv_label_get_text(names);
   if (text.empty()) {
     lv_obj_set_hidden(names_box, true);
     lv_obj_set_hidden(percentages, true);
-    lv_obj_set_hidden(btn, false);
+    place_icon(0);
     return;
   }
   std::string full;
@@ -163,7 +163,16 @@ void ButtonContainer::fit_values() {
   lv_obj_align(percentages, LV_ALIGN_TOP_RIGHT, 0, top);
   lv_obj_set_hidden(names_box, false);
   lv_obj_set_hidden(percentages, false);
-  lv_obj_set_hidden(btn, !over_icon);
+  place_icon(over_icon ? 0 : top);
+}
+
+// Bottom right, or as high as the tile's name and beside it
+void ButtonContainer::place_icon(int32_t beside_name) {
+  const bool beside = beside_name > 0;
+  const int32_t size = beside ? beside_name : scale_r(40);
+  fit_img(btn, size, size);
+  lv_obj_align(btn, beside ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  lv_obj_set_width(label, beside ? std::max<int32_t>(0, lv_obj_get_content_width(btn_cont) - size - gap()) : LV_PCT(100));
 }
 
 void ButtonContainer::use_header(const char *title) {

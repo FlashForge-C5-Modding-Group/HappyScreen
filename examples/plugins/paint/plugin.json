@@ -1,0 +1,6 @@
+{
+  "name": "Paint",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "Draw with a finger: a Python app that has the touches and makes the picture"
+}

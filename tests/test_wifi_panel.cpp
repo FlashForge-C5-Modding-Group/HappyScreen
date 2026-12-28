@@ -1,3 +1,4 @@
+#include "test_settings.h"
 #include "test_display.h"
 #include "simple_dialog.h"
 #include "config.h"
@@ -604,7 +605,7 @@ static void test_ethernet_without_wifi(std::mutex &lock) {
 
 int main(int argc, char **argv) {
   const bool small = argc > 1 && std::strcmp(argv[1], "--small") == 0;
-  assert(Config::get_instance()->load("happyscreen.cfg"));
+  assert(load_shipped_config());
   lv_init();
   auto *display = create_test_display(small ? 480 : 800, small ? 272 : 480);
   auto *theme = lv_theme_default_init(display, Theme::cfg_col("primary_colour"),
@@ -693,7 +694,7 @@ int main(int argc, char **argv) {
   const auto config_path = "/tmp/grumpyscreen-wifi-test-" + std::to_string(getpid()) + ".cfg";
   for (const auto &value : {"", "0", "-1", "invalid", "1", "2", "30", "4294967", "4294968", "9223372036854775807"}) {
     std::ofstream(config_path) << "[ui]\nwifi_scan_timeout_sec: " << value << '\n';
-    assert(Config::get_instance()->load("happyscreen.cfg"));
+    assert(load_shipped_config());
     assert(Config::get_instance()->load_override(config_path));
     WifiPanel panel(lock);
     panel.foreground();

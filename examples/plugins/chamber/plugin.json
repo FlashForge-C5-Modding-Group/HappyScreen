@@ -1,0 +1,6 @@
+{
+  "name": "Chamber",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "The chamber's temperature on a tile, with a graph and presets"
+}

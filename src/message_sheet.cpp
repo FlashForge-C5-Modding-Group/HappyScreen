@@ -2,7 +2,7 @@
 #include "message_log.h"
 #include "config.h"
 #include "error_help.h"
-#include "mmu_panel.h"  // create_popout
+#include "sheet.h"
 #include "theme.h"
 #include "utils.h"
 
@@ -10,15 +10,6 @@
 #include <fmt/format.h>
 
 using namespace Theme;
-
-static lv_obj_t *sheet = nullptr;
-
-static void close_sheet() {
-  if (sheet != nullptr) {
-    lv_obj_delete_async(sheet);
-    sheet = nullptr;
-  }
-}
 
 // "3x  •  17:39  •  12 min ago", the clock only once its zone is chosen
 static std::string when(const MessageLog::Entry &entry) {
@@ -51,7 +42,7 @@ static lv_obj_t *add_line(lv_obj_t *parent, const char *text, bool dim) {
   return label;
 }
 
-static void add_entry(lv_obj_t *list, const MessageLog::Entry &entry) {
+static void add_entry(lv_obj_t *list, const std::string &text, bool error, const char *help, const char *note) {
   auto *row = create_row(list);
   lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -63,67 +54,43 @@ static void add_entry(lv_obj_t *list, const MessageLog::Entry &entry) {
 
   auto *mark = lv_label_create(row);
   (lv_label_set_text)(mark, LV_SYMBOL_WARNING);
-  lv_obj_set_style_text_color(mark, col(entry.error ? DANGER : WARNING), 0);
+  lv_obj_set_style_text_color(mark, col(error ? DANGER : WARNING), 0);
 
   auto *lines = create_row(row);
   lv_obj_set_height(lines, LV_SIZE_CONTENT);
   lv_obj_set_flex_grow(lines, 1);
   lv_obj_set_flex_flow(lines, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_row(lines, scale_r(2), 0);
-  const char *help = error_help(entry.text);
   if (help != nullptr) {
     add_line(lines, I18n::tr(help), false);
   }
-  add_line(lines, entry.text.c_str(), help != nullptr);
-  add_line(lines, when(entry).c_str(), true);
+  add_line(lines, text.c_str(), help != nullptr);
+  add_line(lines, note, true);
 }
 
 void open_message_sheet() {
-  close_sheet();
-  auto *box = create_popout(&sheet, [](lv_event_t *e) {
-    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
-      close_sheet();
-    }
-  }, nullptr);
-  lv_obj_set_parent(sheet, lv_layer_top());  // above the banner that opened it
-  lv_obj_set_style_text_font(sheet, scale_font(14), 0);
-  lv_obj_set_scrollable(box, false);
-  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-
-  auto *head = create_row(box);
-  lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  auto *title = lv_label_create(head);
-  lv_label_set_text(title, "Messages");
-  lv_obj_set_flex_grow(title, 1);
-  lv_obj_set_style_text_font(title, scale_font(18), 0);
+  const Sheet sheet = open_sheet("Notifications");
   if (MessageLog::size() > 0) {
-    auto *empty = create_text_btn(head, LV_SYMBOL_TRASH, [](lv_event_t *) {
+    auto *empty = create_text_btn(sheet.head, LV_SYMBOL_TRASH, [](lv_event_t *) {
       MessageLog::clear();
       close_sheet();
     }, nullptr);
     lv_obj_set_size(empty, scale_r(44), scale_r(34));
+    lv_obj_move_to_index(empty, 1);
   }
-  auto *close = create_text_btn(head, LV_SYMBOL_CLOSE, [](lv_event_t *) { close_sheet(); }, nullptr);
-  lv_obj_set_size(close, scale_r(44), scale_r(34));
-
-  auto *list = create_row(box);
-  lv_obj_set_size(list, LV_PCT(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(list, 0, 0);
+  lv_obj_set_style_pad_row(sheet.list, 0, 0);
+  for (const std::string &warning : MessageLog::warnings()) {
+    add_entry(sheet.list, warning, false, nullptr, I18n::tr("Stays here until it is fixed"));
+  }
   for (size_t i = 0; i < MessageLog::size(); ++i) {
-    add_entry(list, MessageLog::recent(i));
+    const MessageLog::Entry &entry = MessageLog::recent(i);
+    add_entry(sheet.list, entry.text, entry.error, error_help(entry.text), when(entry).c_str());
   }
-  if (MessageLog::size() == 0) {
-    auto *none = add_line(list, I18n::tr("No errors or warnings"), true);
+  if (MessageLog::size() == 0 && MessageLog::warnings().empty()) {
+    auto *none = add_line(sheet.list, I18n::tr("No errors or warnings"), true);
     lv_obj_set_style_pad_ver(none, 4 * gap(), 0);
     lv_obj_set_style_text_align(none, LV_TEXT_ALIGN_CENTER, 0);
   }
-  lv_obj_update_layout(box);
-  if (lv_obj_get_height(box) >= popout_max_h()) {
-    lv_obj_set_height(box, popout_max_h());
-    lv_obj_set_flex_grow(list, 1);
-  }
-  manage_scroll(list);
+  settle_sheet(sheet);
+  MessageLog::mark_read();
 }

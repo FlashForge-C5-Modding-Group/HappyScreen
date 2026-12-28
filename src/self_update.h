@@ -1,6 +1,7 @@
 #ifndef __SELF_UPDATE_H__
 #define __SELF_UPDATE_H__
 
+#include <functional>
 #include <string>
 #include <sys/stat.h>
 
@@ -18,6 +19,7 @@ class SelfUpdate {
   // Becomes the new version: same pid, arguments and environment. Exits if it
   // cannot be started, for whatever launched us to try again.
   [[noreturn]] void restart();
+  static inline std::function<void()> before_restart;
 
  private:
   std::string path;

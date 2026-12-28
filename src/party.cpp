@@ -14,7 +14,7 @@ using namespace Theme;
 
 namespace Party {
 
-enum Show { NOTHING, CONFETTI, BENCHY, SPAGHETTI, EYES };
+enum Show { NOTHING, CONFETTI, BENCHY, SPAGHETTI, EYES, BELL };
 struct Piece {
   float x, y, dx, dy;
   float turned;
@@ -90,19 +90,26 @@ static void draw_confetti(lv_layer_t *ctx) {
   }
 }
 
-// ---- the boat, painted once at the size it has here
-static constexpr int CROSSING = 8 * SECOND;
-static constexpr int LEFT = 362, TOP = 84, WIDTH = 890, HEIGHT = 710;  // of the drawing, and in it:
-static constexpr int WATER = 725, FUNNEL_X = 725, FUNNEL_Y = 84, PORTHOLE_X = 1163, PORTHOLE_Y = 498;
+// ---- a picture that is painted once, at the size it has here
 static std::vector<lv_color32_t> paint;
-static lv_image_dsc_t boat;
+static lv_image_dsc_t painted;
 
-static float boat_px() { return scale_r(125) / static_cast<float>(WIDTH); }
-
-// A picture of paint: each pixel has 16 dots, and is as opaque as many are set.
+// Paints it: each pixel has 16 dots, and is as opaque as many are set. px is
+// how many there are to a unit of the drawing, whose upper left is left, top.
 class Brush {
  public:
-  Brush(int w, int h, float px) : w(w), h(h), px(px), dots(w * h) {}
+  Brush(int width, int height, float px, int left = 0, int top = 0)
+      : w(static_cast<int>(width * px)), h(static_cast<int>(height * px)), left(left), top(top), px(px), dots(w * h) {
+    paint.assign(w * h, lv_color32_t{});
+    painted = {};
+    painted.header.magic = LV_IMAGE_HEADER_MAGIC;
+    painted.header.cf = LV_COLOR_FORMAT_ARGB8888;
+    painted.header.stride = w * sizeof(paint[0]);
+    painted.header.w = w;
+    painted.header.h = h;
+    painted.data_size = paint.size() * sizeof(paint[0]);
+    painted.data = reinterpret_cast<const uint8_t *>(paint.data());
+  }
 
   void fill(const std::vector<BenchyShape::Point> &points) {
     std::vector<float> cross;
@@ -111,9 +118,9 @@ class Brush {
       cross.clear();
       for (size_t i = 0; i < points.size(); i++) {
         const auto &a = points[i], &b = points[(i + 1) % points.size()];
-        const float ay = (a.y - TOP) * px, by = (b.y - TOP) * px;
+        const float ay = (a.y - top) * px, by = (b.y - top) * px;
         if ((ay <= y) != (by <= y)) {
-          const float ax = (a.x - LEFT) * px, bx = (b.x - LEFT) * px;
+          const float ax = (a.x - left) * px, bx = (b.x - left) * px;
           cross.push_back(ax + (y - ay) / (by - ay) * (bx - ax));
         }
       }
@@ -126,15 +133,15 @@ class Brush {
 
   // round at both ends
   void line(BenchyShape::Point from, BenchyShape::Point to, float width) {
-    const float ax = (from.x - LEFT) * px, ay = (from.y - TOP) * px;
+    const float ax = (from.x - left) * px, ay = (from.y - top) * px;
     const float dx = (to.x - from.x) * px, dy = (to.y - from.y) * px;
     const float r = width * px / 2, length = std::max(0.0001f, dx * dx + dy * dy);
     const int first = std::max(0, static_cast<int>(4 * (std::min(ay, ay + dy) - r)));
     const int last = std::min(4 * h - 1, static_cast<int>(4 * (std::max(ay, ay + dy) + r)));
-    const int left = std::max(0, static_cast<int>(4 * (std::min(ax, ax + dx) - r)));
-    const int right = std::min(4 * w - 1, static_cast<int>(4 * (std::max(ax, ax + dx) + r)));
+    const int start = std::max(0, static_cast<int>(4 * (std::min(ax, ax + dx) - r)));
+    const int end = std::min(4 * w - 1, static_cast<int>(4 * (std::max(ax, ax + dx) + r)));
     for (int row = first; row <= last; row++) {
-      for (int col = left; col <= right; col++) {
+      for (int col = start; col <= end; col++) {
         const float x = (col + 0.5f) / 4 - ax, y = (row + 0.5f) / 4 - ay;
         const float along = std::clamp((x * dx + y * dy) / length, 0.0f, 1.0f);
         if (std::hypot(x - along * dx, y - along * dy) <= r) {
@@ -172,16 +179,20 @@ class Brush {
     }
   }
 
-  int w, h;
+  int w, h, left, top;
   float px;
   std::vector<uint16_t> dots;
 };
 
+// ---- the boat
+static constexpr int CROSSING = 8 * SECOND;
+static constexpr int LEFT = 362, TOP = 84, WIDTH = 890, HEIGHT = 710;  // of the drawing, and in it:
+static constexpr int WATER = 725, FUNNEL_X = 725, FUNNEL_Y = 84, PORTHOLE_X = 1163, PORTHOLE_Y = 498;
+
+static float boat_px() { return scale_r(125) / static_cast<float>(WIDTH); }
+
 static void paint_boat() {
-  const float px = boat_px();
-  const int w = static_cast<int>(WIDTH * px), h = static_cast<int>(HEIGHT * px);
-  paint.assign(w * h, lv_color32_t{});
-  Brush brush(w, h, px);
+  Brush brush(WIDTH, HEIGHT, boat_px(), LEFT, TOP);
   for (const auto &area : BenchyShape::areas()) {
     brush.fill(area.points);
     brush.apply(area.colour);
@@ -197,14 +208,6 @@ static void paint_boat() {
     brush.line({PORTHOLE_X, PORTHOLE_Y}, {PORTHOLE_X, PORTHOLE_Y}, width);
     brush.apply(colour);
   }
-  boat = {};
-  boat.header.magic = LV_IMAGE_HEADER_MAGIC;
-  boat.header.cf = LV_COLOR_FORMAT_ARGB8888;
-  boat.header.stride = w * sizeof(paint[0]);
-  boat.header.w = w;
-  boat.header.h = h;
-  boat.data_size = paint.size() * sizeof(paint[0]);
-  boat.data = reinterpret_cast<const uint8_t *>(paint.data());
 }
 
 // its upper left corner
@@ -245,9 +248,9 @@ static void draw_benchy(lv_layer_t *ctx) {
   }
   lv_draw_image_dsc_t picture;
   lv_draw_image_dsc_init(&picture);
-  picture.src = &boat;
-  const lv_area_t area = {at.x, at.y, static_cast<int32_t>(at.x + boat.header.w - 1),
-                          static_cast<int32_t>(at.y + boat.header.h - 1)};
+  picture.src = &painted;
+  const lv_area_t area = {at.x, at.y, static_cast<int32_t>(at.x + painted.header.w - 1),
+                          static_cast<int32_t>(at.y + painted.header.h - 1)};
   lv_draw_image(ctx, &picture, &area);
   // the sea, over the keel
   dsc.bg_opa = LV_OPA_COVER;
@@ -391,6 +394,101 @@ static void draw_eyes(lv_layer_t *ctx) {
   }
 }
 
+// ---- the bell: hangs from the middle of the upper edge
+static constexpr int BELL_W = 120, BELL_H = 152;  // of the drawing, with its rope
+static constexpr int RINGING = 5 * SECOND, SWING = 40;  // steps
+static constexpr float SWINGS_TO = 0.5f;            // to either side
+
+static float bell_px() { return scale_r(130) / static_cast<float>(BELL_H); }
+static float bell_angle(float step) {
+  const float strength = std::clamp(std::min(step, RINGING - step) / 25.0f, 0.0f, 1.0f);
+  return SWINGS_TO * strength * std::sin(step * 6.2832f / SWING);
+}
+// it comes down at first, and goes up again
+static float bell_top() {
+  const float in = std::clamp(std::min(steps, RINGING - steps) / 10.0f, 0.0f, 1.0f);
+  return -(1 - in) * (BELL_H + 16) * bell_px();
+}
+
+static void paint_bell() {
+  constexpr float MID = BELL_W / 2.0f, CROWN = 40, RIM = 138;
+  constexpr int FINE = 10;  // the points are whole numbers
+  Brush brush(BELL_W * FINE, BELL_H * FINE, bell_px() / FINE);
+  const auto at = [](float x, float y) {
+    return BenchyShape::Point{static_cast<int16_t>(x * FINE), static_cast<int16_t>(y * FINE)};
+  };
+  brush.line(at(MID, 0), at(MID, CROWN), 4 * FINE);
+  brush.apply(0x8C96A0);
+  // what is between two parts of its half width, -1 to 1
+  const auto strip = [&](float from, float to, uint32_t colour) {
+    std::vector<BenchyShape::Point> points;
+    const auto half = [](float t) {
+      const float dome = 1 - std::min(t / 0.38f, 1.0f);
+      return 29 * std::sqrt(1 - dome * dome) + 21 * std::pow(std::max(0.0f, (t - 0.4f) / 0.6f), 2.2f);
+    };
+    for (int i = 0; i <= 40; i++) {
+      points.push_back(at(MID + to * half(i / 40.0f), CROWN + (RIM - CROWN) * i / 40.0f));
+    }
+    for (int i = 40; i >= 0; i--) {
+      points.push_back(at(MID + from * half(i / 40.0f), CROWN + (RIM - CROWN) * i / 40.0f));
+    }
+    brush.fill(points);
+    brush.apply(colour);
+  };
+  strip(-1, 1, 0xF4B223);
+  strip(0.5f, 1, 0xD18F12);
+  strip(-0.72f, -0.42f, 0xFFE08A);
+  brush.line(at(MID - 50, RIM), at(MID + 50, RIM), 11 * FINE);
+  brush.apply(0xE09E18);
+  brush.line(at(MID, CROWN - 2), at(MID, CROWN - 2), 14 * FINE);
+  brush.apply(0xD18F12);
+}
+
+static lv_area_t bell_area() {
+  const float reach = (BELL_H * std::sin(SWINGS_TO) + BELL_W / 2.0f + 8) * bell_px();
+  return {static_cast<int32_t>(screen_w() / 2 - reach), 0, static_cast<int32_t>(screen_w() / 2 + reach),
+          static_cast<int32_t>((BELL_H + 16) * bell_px())};
+}
+
+static bool step_bell() {
+  redraw(bell_area());
+  return ++steps < RINGING;
+}
+
+static void draw_bell(lv_layer_t *ctx) {
+  const float px = bell_px(), mid = screen_w() / 2.0f, top = bell_top();
+  // the clapper is behind it, and late
+  const float hangs = 1.15f * bell_angle(std::max(0, steps - 4));
+  lv_draw_rect_dsc_t ball;
+  lv_draw_rect_dsc_init(&ball);
+  ball.radius = LV_RADIUS_CIRCLE;
+  ball.bg_color = lv_color_hex(0x9A6A10);
+  const float down = (BELL_H - 7) * px;
+  const lv_area_t at = around(mid + down * std::sin(hangs), top + down * std::cos(hangs), 10 * px, 10 * px);
+  lv_draw_rect(ctx, &ball, &at);
+
+  lv_draw_image_dsc_t picture;
+  lv_draw_image_dsc_init(&picture);
+  picture.src = &painted;
+  picture.rotation = static_cast<int32_t>(std::lround(-bell_angle(steps) * 572.958f));  // in 0.1 degrees
+  picture.pivot = {painted.header.w / 2, 0};
+  const int32_t x = static_cast<int32_t>(mid) - painted.header.w / 2, y = static_cast<int32_t>(top);
+  const lv_area_t area = {x, y, x + painted.header.w - 1, y + painted.header.h - 1};
+  lv_draw_image(ctx, &picture, &area);
+
+  // on the side it has just left, which is empty
+  const int since = (steps + SWING / 4) % (SWING / 2);
+  if (steps >= SWING / 4 && steps < RINGING - SWING / 4 && since < 13) {
+    const bool right = bell_angle(steps - since) > 0;
+    const lv_font_t *font = scale_font(20);
+    const int32_t height = lv_font_get_line_height(font);
+    const int32_t text_x = static_cast<int32_t>(mid) + (right ? -1 : 1) * scale_r(68);
+    const int32_t text_y = static_cast<int32_t>(0.6f * BELL_H * px) - since * scale_r(1);
+    draw_text(ctx, {text_x - scale_r(40), text_y, text_x + scale_r(40), text_y + height}, right ? "Ding!" : "Dong!",
+              font, lv_color_hex(0xFFD45E), LV_TEXT_ALIGN_CENTER);
+  }
+}
+
 // ----
 static void draw(lv_event_t *e) {
   lv_layer_t *ctx = lv_event_get_layer(e);
@@ -399,6 +497,7 @@ static void draw(lv_event_t *e) {
     case BENCHY: draw_benchy(ctx); break;
     case SPAGHETTI: draw_spaghetti(ctx); break;
     case EYES: draw_eyes(ctx); break;
+    case BELL: draw_bell(ctx); break;
     case NOTHING: break;
   }
 }
@@ -452,11 +551,16 @@ void eyes() {
   pieces.resize(2);
 }
 
+void bell() {
+  start(BELL);
+  paint_bell();
+}
+
 bool showing() { return show != NOTHING; }
 
 void step() {
   const bool more = show == CONFETTI ? step_confetti() : show == BENCHY ? step_benchy()
-                    : show == SPAGHETTI ? step_spaghetti() : show == EYES && step_eyes();
+                    : show == SPAGHETTI ? step_spaghetti() : show == BELL ? step_bell() : show == EYES && step_eyes();
   if (!more) {
     stop();
   }
@@ -476,7 +580,7 @@ void stop() {
   noodles.clear();
   headings.clear();
   if (!paint.empty()) {
-    lv_image_cache_drop(&boat);
+    lv_image_cache_drop(&painted);
     paint = {};
   }
 }

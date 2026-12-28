@@ -1,0 +1,6 @@
+{
+  "name": "Bricks",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "A small game: the screen moves everything, the plugin keeps the score"
+}

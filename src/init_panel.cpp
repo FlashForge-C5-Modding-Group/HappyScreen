@@ -79,7 +79,7 @@ static json fields_of(const std::string &object) {
     const char *prefix;  // the whole name, unless it ends in a space
     std::vector<const char *> fields;
   } READ[] = {
-    {"configfile", {"settings"}},  // its raw config is the same again
+    {"configfile", {"settings", "warnings"}},  // its raw config is the settings again
     {"toolhead", {"extruder", "homed_axes", "position", "axis_minimum", "axis_maximum"}},
     {"gcode_move", {"speed_factor", "extrude_factor", "homing_origin", "gcode_position"}},
     {"motion_report", {"live_velocity", "live_extruder_velocity"}},
@@ -106,6 +106,49 @@ static json fields_of(const std::string &object) {
   return nullptr;
 }
 
+#ifdef HAPPY_PLUGINS
+bool InitPanel::add_wanted(json &objects) const {
+  const json &there = State::get_instance()->get({"printer_objs", "objects"});
+  bool more = false;
+  for (const auto &object : main_panel.wanted_by_plugins()) {
+    if (!there.is_array() || std::find(there.begin(), there.end(), object.first) == there.end()) {
+      continue;  // Klipper refuses all of it for one that it does not have
+    }
+    json &fields = objects.contains(object.first) ? objects[object.first] : (objects[object.first] = json::array());
+    for (const auto &field : object.second) {
+      if (fields.is_array() && std::find(fields.begin(), fields.end(), field) == fields.end()) {
+        fields.push_back(field);
+        more = true;
+      }
+    }
+  }
+  return more;
+}
+
+// A plugin came later, or was not ready in time. Another subscription takes the
+// place of the last one.
+void InitPanel::ask_more() {
+  if (connection == nullptr || lifecycle != Lifecycle::Ready || !subscribed.is_object()) {
+    return;
+  }
+  json objects = subscribed;
+  if (!add_wanted(objects)) {
+    return;
+  }
+  subscribed = objects;
+  const uint64_t generation = lifecycle_generation;
+  connection->send_jsonrpc("printer.objects.subscribe", {{"objects", objects}}, [this, generation](json &data) {
+    if (!initialization_current(generation)) {
+      return;
+    }
+    drop_unused_settings(data);
+    State::get_instance()->set_data("printer_state", data, "/result/status");
+    std::lock_guard<std::mutex> lock(lv_lock);
+    main_panel.plugins_ready();
+  });
+}
+#endif
+
 InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
   : cont(lv_obj_create(lv_screen_active()))
   , title(lv_label_create(cont))
@@ -115,6 +158,9 @@ InitPanel::InitPanel(MainPanel &mp, std::mutex& l)
   , main_panel(mp)
   , lv_lock(l)
 {
+#ifdef HAPPY_PLUGINS
+  main_panel.plugins_tended = [this] { ask_more(); };
+#endif
   // a centred card: what it waits for while Klipper starts; why, in Klipper's
   // words and in plain ones, and the buttons for it when it does not
   lv_obj_add_style(cont, &styles().panel, 0);
@@ -306,6 +352,13 @@ void InitPanel::start_initialization(KWebSocketClient &ws) {
         this->main_panel.set_spoolman_available(available);
       });
 
+#ifdef HAPPY_PLUGINS
+      {
+        std::lock_guard<std::mutex> lock(lv_lock);
+        add_wanted(sub_objs);
+        subscribed = sub_objs;
+      }
+#endif
       json subs = {{ "objects", sub_objs }};
       if (get_log_level() <= LogLevel::DEBUG) {
         LOG_DEBUG("subscribing to {}", subs.dump());
