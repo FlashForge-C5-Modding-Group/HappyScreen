@@ -20,6 +20,20 @@ static int32_t shade(uint8_t from, uint8_t to, int32_t y, int32_t h) {
   return from * 64 + (to - from) * 64 * y / LV_MAX(1, h - 1);
 }
 
+void smooth_gradient_row(lv_color32_t *row, int32_t w, lv_color_t from, lv_color_t to, int32_t x, int32_t screen_y,
+                         int32_t y, int32_t h) {
+  const int32_t r = shade(from.red, to.red, y, h);
+  const int32_t g = shade(from.green, to.green, y, h);
+  const int32_t b = shade(from.blue, to.blue, y, h);
+  for (int32_t i = 0; i < LV_MIN(w, SMOOTH_GRADIENT_W); i++) {
+    const int32_t more = BAYER[screen_y & 7][(x + i) & 7];
+    row[i] = lv_color32_make((r + more) >> 6, (g + more) >> 6, (b + more) >> 6, 0xff);
+  }
+  for (int32_t i = SMOOTH_GRADIENT_W; i < w; i++) {
+    row[i] = row[i - SMOOTH_GRADIENT_W];
+  }
+}
+
 static void draw_gradient(lv_draw_task_t *t) {
   const lv_draw_fill_dsc_t *dsc = t->draw_dsc;
   const lv_area_t bg = t->area;
@@ -67,16 +81,7 @@ static void draw_gradient(lv_draw_task_t *t) {
         blend.opa = LV_OPA_COVER;
       }
     }
-    const int32_t r = shade(from.red, to.red, y - bg.y1, h);
-    const int32_t g = shade(from.green, to.green, y - bg.y1, h);
-    const int32_t b = shade(from.blue, to.blue, y - bg.y1, h);
-    for (int32_t x = 0; x < LV_MIN(w, 8); x++) {
-      const int32_t more = BAYER[y & 7][(clipped.x1 + x) & 7];
-      row[x] = lv_color32_make((r + more) >> 6, (g + more) >> 6, (b + more) >> 6, 0xff);
-    }
-    for (int32_t x = 8; x < w; x++) {
-      row[x] = row[x - 8];
-    }
+    smooth_gradient_row(row, w, from, to, clipped.x1, y, y - bg.y1, h);
     lv_draw_sw_blend(t, &blend);
   }
 
@@ -87,16 +92,16 @@ static void draw_gradient(lv_draw_task_t *t) {
   lv_free(row);
 }
 
+bool smooth_gradient_suits(const lv_draw_fill_dsc_t *dsc) {
+  const lv_grad_stop_t *stops = dsc->grad.stops;
+  return dsc->grad.dir == LV_GRAD_DIR_VER && dsc->opa > LV_OPA_MIN && dsc->grad.stops_count == 2 &&
+         stops[0].frac == 0 && stops[1].frac == 255 && stops[0].opa == LV_OPA_COVER && stops[1].opa == LV_OPA_COVER &&
+         !lv_color_eq(stops[0].color, stops[1].color);
+}
+
 static int32_t evaluate(lv_draw_unit_t *unit, lv_draw_task_t *t) {
   LV_UNUSED(unit);
-  if (t->type != LV_DRAW_TASK_TYPE_FILL) {
-    return 0;
-  }
-  const lv_draw_fill_dsc_t *dsc = t->draw_dsc;
-  const lv_grad_stop_t *stops = dsc->grad.stops;
-  if (dsc->grad.dir != LV_GRAD_DIR_VER || dsc->opa <= LV_OPA_MIN || dsc->grad.stops_count != 2 ||
-      stops[0].frac != 0 || stops[1].frac != 255 || stops[0].opa != LV_OPA_COVER || stops[1].opa != LV_OPA_COVER ||
-      lv_color_eq(stops[0].color, stops[1].color)) {
+  if (t->type != LV_DRAW_TASK_TYPE_FILL || !smooth_gradient_suits(t->draw_dsc)) {
     return 0;
   }
   t->preference_score = 90;  // ahead of LVGL's own, which is 100

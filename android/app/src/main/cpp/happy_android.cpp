@@ -27,6 +27,7 @@
 #include "config.h"
 #include "first_config.h"
 #include "self_update.h"
+#include "gpu_screen.h"
 #include "smooth_gradient.h"
 #include "guppyscreen.h"
 #include "linux_panel.h"
@@ -38,10 +39,13 @@ extern "C" void happy_icons_init(int hor_res, int ver_res);
 
 namespace fs = std::experimental::filesystem;
 
+static void call_activity(const char *method, const bool *value = nullptr);
+
 namespace {
 
 std::mutex window_lock;          // guards window and surface_w/h
 ANativeWindow *window = nullptr;
+unsigned window_serial = 0;      // another for every window
 int surface_w = 0;
 int surface_h = 0;
 
@@ -50,7 +54,8 @@ int surface_h = 0;
 // the compositor scales it.
 int disp_w = 0;
 int disp_h = 0;
-std::vector<uint32_t> frame;     // the whole screen, RGBA_8888
+std::atomic<bool> gpu{false};    // it draws, not the processor
+std::vector<uint32_t> frame;     // the whole screen, RGBA_8888; the processor's
 std::string files;               // the app's own folder
 
 std::atomic<int32_t> touch_x{0};
@@ -110,7 +115,9 @@ void hint_frame_rate_locked() {
 }
 
 void present_locked() {
-  if (window == nullptr) return;
+  if (window == nullptr || frame.empty()) return;
+  // here and not for the GPU, which has its own way to set up a window
+  ANativeWindow_setBuffersGeometry(window, disp_w, disp_h, WINDOW_FORMAT_RGBX_8888);
   ANativeWindow_Buffer buffer;
   if (ANativeWindow_lock(window, &buffer, nullptr) != 0) return;
   const int rows = buffer.height < disp_h ? buffer.height : disp_h;
@@ -150,6 +157,45 @@ void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels) {
   lv_display_flush_ready(disp);
 }
 
+// Whether to try the GPU. A driver can crash on what others draw: a start with
+// it that did not get anywhere is counted, and after three in a row the
+// processor draws until the app is updated. Leaving the app is no failure.
+std::string gpu_tries_path() { return files + "/gpu_tries"; }
+constexpr int GPU_TRIES = 3;
+constexpr int GPU_PROVEN = 10;  // pictures
+
+void gpu_works() {
+  std::error_code ec;
+  fs::remove(gpu_tries_path(), ec);
+}
+
+bool may_try_gpu() {
+  std::string version;
+  int tries = 0;
+  std::ifstream(gpu_tries_path()) >> version >> tries;
+  if (version != GUPPYSCREEN_VERSION) tries = 0;
+  if (tries >= GPU_TRIES) {
+    LOG_INFO("the GPU failed before: the processor draws");
+    return false;
+  }
+  std::ofstream(gpu_tries_path()) << GUPPYSCREEN_VERSION << " " << tries + 1;
+  return true;
+}
+
+void gpu_flush_cb(lv_display_t *disp, const lv_area_t *, uint8_t *) {
+  if (lv_display_flush_is_last(disp)) {
+    std::lock_guard<std::mutex> g(window_lock);
+    const gpu_shown_t shown = gpu_screen_show(window, window_serial);
+    static int proven = 0;
+    if (shown == GPU_SHOWN && proven < GPU_PROVEN && ++proven == GPU_PROVEN) gpu_works();
+    if (shown == GPU_LOST) {
+      LOG_ERROR("Android took the GPU away, starting again");
+      call_activity("restartFromNative");
+    }
+  }
+  lv_display_flush_ready(disp);
+}
+
 void touch_read_cb(lv_indev_t *, lv_indev_data_t *data) {
   data->point.x = touch_x.load();
   data->point.y = touch_y.load();
@@ -159,15 +205,29 @@ void touch_read_cb(lv_indev_t *, lv_indev_data_t *data) {
 
 void hal_init(lv_color_t primary, lv_color_t secondary) {
   lv_tick_set_cb(&custom_tick_get);
-  smooth_gradient_init();
 
   lv_display_t *disp = lv_display_create(disp_w, disp_h);
+  if (!Config::get_instance()->get<bool>("/ui/gpu", true)) {
+    gpu_works();  // turned on again, it gets all its tries
+  } else {
+    gpu = may_try_gpu() && gpu_screen_init(disp_w, disp_h);
+  }
   lv_display = disp;
   lv_display_set_dpi(disp, LV_DPI_DEF * LV_MAX(disp_w, disp_h) / 480);  // as main.cpp: scale with the screen
-  lv_display_set_flush_cb(disp, flush_cb);
-  // single buffered: flush_cb copies the pixels before returning
-  static std::vector<lv_color32_t> buf(static_cast<size_t>(disp_w) * disp_h / 4);
-  lv_display_set_buffers(disp, buf.data(), nullptr, buf.size() * sizeof(lv_color32_t), LV_DISPLAY_RENDER_MODE_PARTIAL);
+  if (gpu) {
+    lv_display_set_flush_cb(disp, gpu_flush_cb);
+    gpu_screen_attach(disp);
+  } else {
+    smooth_gradient_init();
+    {
+      std::lock_guard<std::mutex> g(window_lock);
+      frame.assign(static_cast<size_t>(disp_w) * disp_h, 0xFF000000u);
+    }
+    lv_display_set_flush_cb(disp, flush_cb);
+    // single buffered: flush_cb copies the pixels before returning
+    static std::vector<lv_color32_t> buf(static_cast<size_t>(disp_w) * disp_h / 4);
+    lv_display_set_buffers(disp, buf.data(), nullptr, buf.size() * sizeof(lv_color32_t), LV_DISPLAY_RENDER_MODE_PARTIAL);
+  }
   // before anything asks an icon its size
   happy_icons_init(disp_w, disp_h);
 
@@ -209,9 +269,10 @@ bool load_config(const Start &s) {
   conf->set_session("moonraker", "use", 1);
   conf->set_session("moonraker", "thumbnail_path", s.thumbnails);
   conf->drop_section("commands");
-  // the phone turns its screen off by itself
+  // a setting of its own here
   conf->set_session("ui", "display_sleep_sec", -1);
   conf->set_session("ui", "screensaver_sec", -1);
+  AndroidApp::keep_screen_on(conf->get<bool>("/ui/keep_screen_on", true));
   return true;
 }
 
@@ -251,8 +312,8 @@ std::string jstr(JNIEnv *env, jstring s) {
 
 }  // namespace
 
-// Calls a void method without arguments on the activity from the UI thread.
-static void call_activity(const char *method) {
+// Calls a void method on the activity from the UI thread, with a boolean or nothing.
+static void call_activity(const char *method, const bool *value) {
   if (java_vm == nullptr) return;
   JNIEnv *env = nullptr;
   // the UI thread lives as long as the process, so it stays attached
@@ -263,8 +324,10 @@ static void call_activity(const char *method) {
   std::lock_guard<std::mutex> g(activity_lock);
   if (activity == nullptr) return;
   jclass cls = env->GetObjectClass(activity);
-  jmethodID m = env->GetMethodID(cls, method, "()V");
-  if (m != nullptr) {
+  jmethodID m = env->GetMethodID(cls, method, value != nullptr ? "(Z)V" : "()V");
+  if (m != nullptr && value != nullptr) {
+    env->CallVoidMethod(activity, m, static_cast<jboolean>(*value));
+  } else if (m != nullptr) {
     env->CallVoidMethod(activity, m);
   }
   if (env->ExceptionCheck()) env->ExceptionClear();
@@ -274,6 +337,7 @@ static void call_activity(const char *method) {
 const std::string &AndroidApp::files_dir() { return files; }
 int AndroidApp::frame_ms() { return ::frame_ms.load(); }
 void AndroidApp::show_printers() { call_activity("showPrintersFromNative"); }
+void AndroidApp::keep_screen_on(bool on) { call_activity("keepScreenOnFromNative", &on); }
 
 bool AndroidApp::hidden() {
   std::lock_guard<std::mutex> g(window_lock);
@@ -353,6 +417,7 @@ Java_io_github_opencreatorcfw_happyscreen_HappyNative_surfaceChanged(
     std::lock_guard<std::mutex> g(window_lock);
     if (window != nullptr) ANativeWindow_release(window);
     window = ANativeWindow_fromSurface(env, surface);
+    window_serial++;
     surface_w = width;
     surface_h = height;
 
@@ -360,12 +425,10 @@ Java_io_github_opencreatorcfw_happyscreen_HappyNative_surfaceChanged(
       // native resolution: any scaling by the compositor visibly blurs text
       disp_w = width;
       disp_h = height;
-      frame.assign(static_cast<size_t>(disp_w) * disp_h, 0xFF000000u);
     }
     if (window != nullptr) {
-      ANativeWindow_setBuffersGeometry(window, disp_w, disp_h, WINDOW_FORMAT_RGBX_8888);
       hint_frame_rate_locked();
-      present_locked();  // whatever was last drawn, until LVGL redraws
+      present_locked();  // whatever the processor drew last, until LVGL redraws
     }
   }
 
@@ -404,6 +467,7 @@ Java_io_github_opencreatorcfw_happyscreen_HappyNative_surfaceDestroyed(JNIEnv *,
   if (window != nullptr) {
     ANativeWindow_release(window);
     window = nullptr;
+    if (gpu) gpu_works();
   }
 }
 

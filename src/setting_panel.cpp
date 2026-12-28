@@ -603,6 +603,16 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   add_button(test_row, "Test", [](lv_event_t *) { Screensaver::testing = true; });
   screensaver_rows = {style_row, test_row, lv_obj_get_parent(saver_stays), lv_obj_get_parent(saver_print)};
 #ifdef __ANDROID__  // the phone turns its screen off
+  lv_obj_t *keep_on = add_switch(display_cont, "Keep the screen on", "keep_screen_on", true,
+                                 "While HappyScreen is open");
+  lv_obj_add_event_cb(keep_on, [](lv_event_t *e) {
+    AndroidApp::keep_screen_on(lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
+  }, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_t *gpu = add_switch(display_cont, "Draw with the GPU", "gpu", true,
+                             "Scrolls more smoothly, but takes more memory");
+  lv_obj_add_event_cb(gpu, [](lv_event_t *e) {
+    static_cast<SettingPanel *>(lv_event_get_user_data(e))->restart_here();  // saved by now
+  }, LV_EVENT_VALUE_CHANGED, this);
   lv_obj_set_hidden(sleep_row, true);
   lv_obj_set_hidden(lv_obj_get_child(display_cont, lv_obj_get_index(style_row) - 1), true);
 #endif

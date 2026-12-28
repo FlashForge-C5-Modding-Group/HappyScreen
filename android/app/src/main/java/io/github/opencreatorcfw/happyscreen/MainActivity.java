@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        applyKeepScreenOn();
         saved = new SavedPrinters(getSharedPreferences(PREFS, MODE_PRIVATE));
         HappyNative.setActivity(this);
         File files = getFilesDir();
@@ -277,6 +278,24 @@ public class MainActivity extends Activity {
     @SuppressWarnings("unused")
     void showPrintersFromNative() {
         runOnUiThread(this::showPrinters);
+    }
+
+    // A printer's screen is looked at more than touched. The setting, once the
+    // native side has read it; kept for the next activity.
+    private static volatile boolean keepScreenOn = true;
+
+    @SuppressWarnings("unused")
+    void keepScreenOnFromNative(boolean on) {
+        keepScreenOn = on;
+        runOnUiThread(this::applyKeepScreenOn);
+    }
+
+    private void applyKeepScreenOn() {
+        if (keepScreenOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
     }
 
     /** A setting that only counts after a restart; its thread waits for it. */

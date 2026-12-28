@@ -69,6 +69,17 @@ int fast_draw_rotate(const uint32_t *in, uint32_t *out, int32_t w, int32_t h, in
 #define LV_DRAW_ROTATE270_ARGB8888(in, out, w, h, in_stride, out_stride)  fast_draw_rotate(in, out, w, h, in_stride, out_stride, 1)
 #endif
 
+/* On a phone the GPU draws (android/app/src/main/cpp/gpu_screen.c), and the
+ * processor where it can't */
+#if defined(__ANDROID__) || defined(GUPPY_GPU)
+#define LV_USE_DRAW_NANOVG          1
+#define LV_NANOVG_BACKEND           LV_NANOVG_BACKEND_GLES3
+#define LV_USE_NANOVG               1
+#define LV_USE_OPENGLES             1
+#define LV_USE_MATRIX               1
+#define LV_USE_FLOAT                1
+#endif
+
 /*=====================
  *  THE DISPLAY
  *=====================*/
@@ -77,6 +88,7 @@ int fast_draw_rotate(const uint32_t *in, uint32_t *out, int32_t w, int32_t h, in
 #ifdef GUPPY_SDL
 #define LV_USE_SDL                  1
 #define LV_SDL_INCLUDE_PATH         <SDL2/SDL.h>
+#define LV_SDL_USE_EGL              0   /* src/gpu_window.cpp does that */
 #define LV_SDL_ACCELERATED          0   /* what it takes is then the screen's own, as on a printer */
 #elif !defined(__ANDROID__)
 #define LV_USE_LINUX_FBDEV          1

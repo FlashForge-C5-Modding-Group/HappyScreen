@@ -154,6 +154,10 @@ lv_result_t open(lv_image_decoder_t *decoder, lv_image_decoder_dsc_t *dsc) {
   if (picture == nullptr) {
     return LV_RESULT_INVALID;
   }
+  // a GPU's copy is told apart by where this is in memory, which another may get
+  // once it has made room
+  static uint16_t serial = 0;
+  picture->header.reserved_2 = ++serial;
   dsc->decoded = picture;
   if (dsc->args.no_cache || !lv_image_cache_is_enabled()) {
     return LV_RESULT_OK;

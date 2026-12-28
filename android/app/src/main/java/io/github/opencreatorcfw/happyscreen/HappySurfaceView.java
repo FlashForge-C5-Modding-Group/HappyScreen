@@ -9,6 +9,7 @@ import android.view.SurfaceView;
 /** The full-screen surface happyscreen renders into. */
 @SuppressLint("ViewConstructor")
 public class HappySurfaceView extends SurfaceView implements SurfaceHolder.Callback {
+    private static HappySurfaceView shown;  // whose surface the native side has
     private final HappyNative.Start start;
 
     public HappySurfaceView(Context context, HappyNative.Start start) {
@@ -25,13 +26,18 @@ public class HappySurfaceView extends SurfaceView implements SurfaceHolder.Callb
         if (getDisplay() != null) {
             HappyNative.setRefreshRate(getDisplay().getRefreshRate());
         }
+        shown = this;
         HappyNative.surfaceChanged(holder.getSurface(), width, height,
                 start.filesDir, start.printerConfig, start.saved, start.host, start.port, start.thumbnails);
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        HappyNative.surfaceDestroyed();
+        // Android can start the next activity before it is done with the last
+        if (shown == this) {
+            shown = null;
+            HappyNative.surfaceDestroyed();
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

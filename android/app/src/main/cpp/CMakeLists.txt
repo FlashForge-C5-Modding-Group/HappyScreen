@@ -45,6 +45,7 @@ add_subdirectory(${LIBHV_COPY} ${CMAKE_CURRENT_BINARY_DIR}/libhv)
 # Everything under lvgl/src, with lv_conf.h at the repo root, as in the
 # Makefile. fast_draw.c is written for GCC: here LVGL draws every pixel itself.
 file(GLOB_RECURSE LVGL_SRC ${HAPPY_ROOT}/lvgl/src/*.c)
+list(REMOVE_ITEM LVGL_SRC ${HAPPY_ROOT}/lvgl/src/draw/nanovg/lv_draw_nanovg.c)  # gpu_screen.c has it
 add_library(lvgl STATIC ${LVGL_SRC})
 target_include_directories(lvgl PUBLIC ${HAPPY_ROOT} ${HAPPY_ROOT}/lvgl)
 target_compile_definitions(lvgl PUBLIC FAST_DRAW_OFF)
@@ -107,7 +108,7 @@ file(READ ${HAPPY_ROOT}/happyscreen.cfg DEFAULT_CONFIG)
 file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/default_config.inc CONTENT "R\"CFG(${DEFAULT_CONFIG})CFG\"\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HAPPY_ROOT}/happyscreen.cfg)
 
-add_library(happyscreen SHARED ${HAPPY_SRC} smooth_gradient.c happy_android.cpp happy_icons.c ${ICONS_C}
+add_library(happyscreen SHARED ${HAPPY_SRC} smooth_gradient.c gpu_screen.c happy_android.cpp happy_icons.c ${ICONS_C}
     ${CONSOLE_FONTS} happy_fonts.cpp ${FONTS_S})
 
 target_include_directories(happyscreen PRIVATE
@@ -142,5 +143,7 @@ target_link_libraries(happyscreen
     hv_static
     freetype
     android
+    EGL
+    GLESv3
     log
     m)

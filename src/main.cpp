@@ -2,6 +2,7 @@
 #include "theme.h"
 #ifdef GUPPY_SDL
 #include <SDL2/SDL.h>
+#include "gpu_window.h"
 #include <cstdio>
 #else
 #include "linux_panel.h"
@@ -58,7 +59,14 @@ static lv_display_t *create_window() {
         width = 800;
         height = 480;
     }
+#ifdef GUPPY_GPU
+    GpuWindow::before_window();
+    lv_display_t *disp = lv_sdl_window_create(width, height);
+    GpuWindow::draw_in(disp);
+    return disp;
+#else
     return lv_sdl_window_create(width, height);
+#endif
 }
 #endif
 

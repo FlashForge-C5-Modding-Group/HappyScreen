@@ -39,13 +39,6 @@
 static int icon_px = 64;
 static int nav_px = 40;
 
-typedef struct {
-  const void *src;
-  lv_draw_buf_t *picture;
-} entry_t;
-static entry_t *entries;
-static int n_entries, cap_entries;
-
 // what an icon descriptor's data points at (embed_assets.cmake)
 typedef struct {
   const char *svg;  // NUL-terminated
@@ -107,33 +100,34 @@ static lv_result_t icon_info(lv_image_decoder_t *decoder, lv_image_decoder_dsc_t
   return LV_RESULT_OK;
 }
 
-/* Drawn on first use and kept, outside LVGL's image cache. */
+/* Drawn on first use and then in LVGL's cache of pictures: what is in there is
+ * also kept on the GPU, where that draws. */
 static lv_result_t icon_open(lv_image_decoder_t *decoder, lv_image_decoder_dsc_t *dsc) {
-  LV_UNUSED(decoder);
   if (!is_ours(dsc->src)) return LV_RESULT_INVALID;
-  for (int i = 0; i < n_entries; i++) {
-    if (entries[i].src == dsc->src) {
-      dsc->decoded = entries[i].picture;
-      return LV_RESULT_OK;
-    }
-  }
   lv_draw_buf_t *picture = render((const lv_image_dsc_t *)dsc->src);
   if (!picture) return LV_RESULT_INVALID;
-  if (n_entries == cap_entries) {
-    int cap = cap_entries ? cap_entries * 2 : 64;
-    entry_t *grown = realloc(entries, sizeof(entry_t) * cap);
-    if (!grown) {
-      lv_draw_buf_destroy(picture);
-      return LV_RESULT_INVALID;
-    }
-    entries = grown;
-    cap_entries = cap;
-  }
-  entries[n_entries].src = dsc->src;
-  entries[n_entries].picture = picture;
-  n_entries++;
+  // the GPU's copies are told apart by where they were in memory, which another
+  // may get later
+  static uint16_t serial;
+  picture->header.reserved_2 = ++serial;
   dsc->decoded = picture;
+  if (dsc->args.no_cache) return LV_RESULT_OK;
+  lv_image_cache_data_t key = {0};
+  key.src_type = dsc->src_type;
+  key.src = dsc->src;
+  key.slot.size = picture->data_size;
+  dsc->cache_entry = lv_image_decoder_add_to_cache(decoder, &key, picture, NULL);
+  if (!dsc->cache_entry) {
+    lv_draw_buf_destroy(picture);
+    dsc->decoded = NULL;
+    return LV_RESULT_INVALID;
+  }
   return LV_RESULT_OK;
+}
+
+static void icon_close(lv_image_decoder_t *decoder, lv_image_decoder_dsc_t *dsc) {
+  LV_UNUSED(decoder);
+  if (dsc->args.no_cache) lv_draw_buf_destroy((lv_draw_buf_t *)dsc->decoded);
 }
 
 void happy_icons_init(int hor_res, int ver_res) {
@@ -145,5 +139,6 @@ void happy_icons_init(int hor_res, int ver_res) {
   lv_image_decoder_t *d = lv_image_decoder_create();
   lv_image_decoder_set_info_cb(d, icon_info);
   lv_image_decoder_set_open_cb(d, icon_open);
+  lv_image_decoder_set_close_cb(d, icon_close);
   __android_log_print(ANDROID_LOG_INFO, "happyscreen", "icons at %dpx", icon_px);
 }

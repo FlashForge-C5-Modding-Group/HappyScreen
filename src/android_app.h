@@ -16,6 +16,8 @@ const std::string &files_dir();
 int frame_ms();
 // nobody sees it: another app is in front
 bool hidden();
+// or the phone turns it off as with any other app
+void keep_screen_on(bool on);
 // the app's list of printers, over the screen
 void show_printers();
 // Montserrat of any size, with every letter the phone has a font for

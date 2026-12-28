@@ -739,7 +739,9 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   paint(tile, col(RAISED), 0);
   lv_obj_set_style_pad_all(tile, 0, 0);
   lv_obj_set_style_pad_row(tile, 0, 0);
+#if !LV_USE_DRAW_NANOVG
   lv_obj_set_style_clip_corner(tile, true, 0);
+#endif
   lv_obj_set_size(tile, width, height);
   lv_obj_set_scrollable(tile, false);
   lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
@@ -752,6 +754,11 @@ PrintPanel::FileTile PrintPanel::create_tile(int width, int height) {
   lv_obj_set_style_radius(preview_box, 0, 0);
   lv_obj_set_clickable(preview_box, false);
   auto *preview = lv_image_create(preview_box);
+#if LV_USE_DRAW_NANOVG
+  // only this gets as far as the tile's corners. To clip them takes a GPU two
+  // pictures of their own a tile, and to round this one nothing.
+  lv_obj_set_style_radius(preview, lv_obj_get_style_radius(tile, LV_PART_MAIN), 0);
+#endif
   lv_image_set_src(preview, LV_SYMBOL_FILE);
   lv_obj_set_style_text_font(preview, scale_font(28), 0);
   lv_obj_set_style_text_color(preview, col(TEXT_DIM), 0);

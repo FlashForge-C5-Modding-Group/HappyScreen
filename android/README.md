@@ -52,6 +52,11 @@ signed with another one is refused by every phone that has the app.
 * Icons are drawn from `assets/material_svg` and text from Montserrat at the size the
   screen needs, so both are sharp on any screen. Letters neither has, such as
   Japanese, come from the phone's own fonts.
+* The phone's GPU draws (OpenGL ES 3), or the processor where that does not work or
+  **Settings**, **Display**, **Draw with the GPU** is off. `adb logcat -s happyscreen` says which.
+* The same GPU drawing runs on a Linux PC, to test and profile it without a phone:
+  `make GUPPY_SDL=true GUPPY_GPU=true BUILD_DIR=build/gpu`. `GPU_OFF=1` draws with the
+  processor there, to compare.
 * `bash android/tools/test-printer-config.sh` tests how the app reads a printer's
   config. `python3 tools/fake_moonraker.py --host 0.0.0.0` is a printer to try it with.
 * `adb logcat -s happyscreen` shows the log, `android/tools/measure.sh` the memory and

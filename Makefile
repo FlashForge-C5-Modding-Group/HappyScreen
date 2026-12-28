@@ -87,6 +87,10 @@ endif
 CSRCS			+= $(shell find $(LVGL_DIR)/lvgl/src -name '*.c')
 
 CSRCS 			+= $(wildcard $(LVGL_DIR)/assets/*.c) $(LVGL_DIR)/src/fast_draw.c
+ifdef GUPPY_GPU
+CSRCS			:= $(filter-out %/lv_draw_nanovg.c,$(CSRCS))  # gpu_screen.c has it
+CSRCS			+= $(addprefix $(LVGL_DIR)/android/app/src/main/cpp/,gpu_screen.c smooth_gradient.c)
+endif
 ifdef COSMOS
 CSRCS			:= $(filter-out $(LVGL_DIR)/assets/lang_accents_%.c,$(CSRCS))
 CSRCS			:= $(filter-out $(LVGL_DIR)/assets/dejavusans_mono_hh_14.c,$(CSRCS))
@@ -172,6 +176,11 @@ LDFLAGS				:= $(filter-out -static,$(LDFLAGS))
 INC					+= $(SDL_CFLAGS)
 LDFLAGS				+= $(SDL_LIBS)
 DEFINES				+= -D GUPPY_SDL
+# the Android app's GPU drawing, in the window
+ifdef GUPPY_GPU
+DEFINES				+= -D GUPPY_GPU
+LDFLAGS				+= -lEGL -lGLESv2
+endif
 else
 # the framebuffer drives the display and blanks it for the screen timeout
 # wherever there is no SDL window
