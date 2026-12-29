@@ -219,10 +219,16 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
   }
 #endif
 
-  // Connect last. The websocket callbacks build the panels from the network
-  // thread under lv_lock, but nothing above takes that lock, so connecting
-  // any earlier lets a quick Moonraker reply race this function's own LVGL
-  // calls and corrupt LVGL's event list.
+  // Plugins and the connection last. Both have a thread that builds things on the
+  // screen under lv_lock, but nothing above holds that lock, so any earlier a quick
+  // plugin or Moonraker reply races this function's own LVGL calls and corrupts
+  // LVGL's event list.
+#ifdef HAPPY_PLUGINS
+  {
+    std::lock_guard<std::mutex> lock(lv_lock);
+    gs->main_panel.tend_plugins();
+  }
+#endif
   const Config::Printer printer = conf->printer(conf->printer_in_use());
   std::string ws_url = fmt::format("ws://{}:{}/websocket", printer.host, printer.port);
 

@@ -1195,9 +1195,6 @@ void MainPanel::create_main(lv_obj_t * parent) {
   home.create(std::move(widgets), Config::get_instance()->get<std::string>(HomePages::config_path(), HomePages::default_layout()));
 
   set_klipper_ready(klipper_ready);  // now that there are tiles to switch
-#ifdef HAPPY_PLUGINS
-  tend_plugins();
-#endif
 
   // Keep the keypad wide enough for its three columns of keys.
   lv_obj_update_layout(main_cont);
