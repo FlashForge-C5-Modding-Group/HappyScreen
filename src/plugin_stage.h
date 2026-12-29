@@ -3,9 +3,11 @@
 
 #include "hv/json.hpp"
 #include "lvgl/lvgl.h"
+#include "plugin_fingers.h"
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -21,7 +23,8 @@ class PluginStage {
   static constexpr size_t MOST = 300;  // things on it
 
   // emit is given what happens on it, without the "id" of the stage
-  PluginStage(lv_obj_t *parent, const json &props, std::string folder, std::function<void(json)> emit);
+  // room: what the page has for it
+  PluginStage(lv_obj_t *parent, const lv_point_t &room, const json &props, std::string folder, std::function<void(json)> emit);
   ~PluginStage();
   PluginStage(const PluginStage &) = delete;
   PluginStage &operator=(const PluginStage &) = delete;
@@ -68,6 +71,7 @@ class PluginStage {
   bool move(int id, Sprite &sprite, float dt);
   void find_hits();
   void touched(lv_event_t *e);
+  void say_touch(int finger, const lv_point_t &at, bool down);
   void draw(lv_layer_t *layer);
   void send(json event, std::initializer_list<int> moved);
   void wake();
@@ -84,6 +88,7 @@ class PluginStage {
   bool running = false, printing = false;
   float frame_time = 0;
   uint32_t stepped = 0;
+  std::unique_ptr<PluginFingers> fingers;  // for one that wants more than one
 };
 
 #endif  // __PLUGIN_STAGE_H__

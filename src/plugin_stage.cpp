@@ -18,7 +18,7 @@ static float number(const nlohmann::json &props, const char *key, float usual) {
   return it != props.end() && it->is_number() ? std::clamp(it->get<float>(), -1e5F, 1e5F) : usual;
 }
 
-PluginStage::PluginStage(lv_obj_t *parent, const json &props, std::string dir, std::function<void(json)> e)
+PluginStage::PluginStage(lv_obj_t *parent, const lv_point_t &room, const json &props, std::string dir, std::function<void(json)> e)
   : obj(create_row(parent))
   , folder(std::move(dir))
   , emit(std::move(e))
@@ -33,8 +33,7 @@ PluginStage::PluginStage(lv_obj_t *parent, const json &props, std::string dir, s
 {
   lv_timer_pause(timer);
   const float share = std::clamp(number(props, "share", 1), 0.1F, 1.0F);  // of the page's height
-  const float room_w = static_cast<float>(lv_display_get_horizontal_resolution(nullptr) - 2 * gap());
-  const float room_h = static_cast<float>(lv_display_get_vertical_resolution(nullptr) - scale_r(34) - 2 * gap()) * share;
+  const float room_w = static_cast<float>(room.x), room_h = static_cast<float>(room.y) * share;
   scale = std::min(room_w / width, room_h / height);
   lv_obj_set_size(obj, static_cast<int32_t>(width * scale), static_cast<int32_t>(height * scale));
   lv_obj_set_style_bg_color(obj, col(SURFACE), 0);
@@ -50,6 +49,10 @@ PluginStage::PluginStage(lv_obj_t *parent, const json &props, std::string dir, s
     lv_obj_add_event_cb(obj, [](lv_event_t *event) {
       static_cast<PluginStage *>(lv_event_get_user_data(event))->touched(event);
     }, code, this);
+  }
+  const int most = std::clamp(static_cast<int>(number(props, "fingers", 1)), 1, 10);
+  if (most > 1 && PluginFingers::all) {
+    fingers = std::make_unique<PluginFingers>(obj, most, [this](int finger, const lv_point_t &at, bool down) { say_touch(finger, at, down); });
   }
   set(props);
 }
@@ -246,6 +249,9 @@ void PluginStage::run(bool on) {
   }
   running = on;
   frame_time = 0;
+  if (fingers) {
+    fingers->run(on);
+  }
   if (on) {
     lv_obj_invalidate(obj);
   }
@@ -430,8 +436,15 @@ void PluginStage::touched(lv_event_t *e) {
       invalidate(sprite);
     }
   }
+  if (!fingers) {
+    say_touch(0, finger, down);
+  }
+}
+
+void PluginStage::say_touch(int finger, const lv_point_t &at, bool down) {
   if (wants_touch) {
-    emit({{"e", "touch"}, {"x", x}, {"y", y}, {"down", down}});
+    emit({{"e", "touch"}, {"finger", finger}, {"x", static_cast<float>(at.x - obj->coords.x1) / scale},
+          {"y", static_cast<float>(at.y - obj->coords.y1) / scale}, {"down", down}});
   }
 }
 

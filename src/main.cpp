@@ -6,6 +6,9 @@
 #include <cstdio>
 #else
 #include "linux_panel.h"
+#ifdef HAPPY_PLUGINS
+#include "plugin_fingers.h"
+#endif
 #endif
 #ifdef GUPPY_CALIBRATE
 #include "lv_tc.h"
@@ -175,6 +178,9 @@ static void hal_init(lv_color_t primary, lv_color_t secondary) {
         device = LinuxPanel::TOUCH_DEVICE;
     }
     lv_indev_t *touch = LinuxPanel::create_touch(device);
+#ifdef HAPPY_PLUGINS
+    PluginFingers::all = &LinuxPanel::fingers;
+#endif
 #ifdef GUPPY_CALIBRATE
     lv_tc_indev_init(touch, &LinuxPanel::read_touch);
 #else

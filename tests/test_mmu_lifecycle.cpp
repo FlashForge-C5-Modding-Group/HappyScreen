@@ -476,7 +476,7 @@ static void test_print_again() {
     reply("server.history.list", answer);
   };
   reconnect(job("000012"));
-  auto *card = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(again)));
+  auto *card = lv_obj_get_parent(lv_obj_get_parent(again));
   auto *forget = lv_obj_get_parent(find_label(card, LV_SYMBOL_CLOSE));
   auto *preview = lv_obj_get_child(card, 0);
   assert(!lv_obj_is_visible(preview));  // it has none
@@ -491,6 +491,20 @@ static void test_print_again() {
   pictured["result"]["jobs"][0]["metadata"] = {{"thumbnails", {{{"width", 300}, {"relative_path", ".thumbs/cube.png"}}}}};
   reconnect(pictured);
   assert(lv_obj_is_visible(again) && lv_obj_is_visible(preview));
+  // the buttons are beside it, or on a card too narrow for that below it, where
+  // the file's name is all that is said
+  const auto below = [&] {
+    lv_obj_update_layout(card);
+    lv_area_t picture, button;
+    lv_obj_get_coords(preview, &picture);
+    lv_obj_get_coords(again, &button);
+    return button.y1 > picture.y2;
+  };
+  assert(!below() && showing("Last print: cube") && !showing("cube"));
+  lv_obj_set_width(card, Theme::scale_w(200));
+  assert(below() && showing("cube") && !showing("Last print: cube"));
+  lv_obj_set_width(card, LV_PCT(100));
+  assert(!below() && showing("Last print: cube"));
   lv_obj_send_event(forget, LV_EVENT_CLICKED, nullptr);
   assert(!lv_obj_is_visible(preview));
   reconnect(job("000014"));

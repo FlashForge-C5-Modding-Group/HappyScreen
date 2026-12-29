@@ -72,6 +72,7 @@ class PluginUi {
     int id;
     std::string kind;
     int parent = 0;
+    bool full = false;  // a page that is the whole screen
     int page = 0;                          // a tile's: opened by a tap
     lv_obj_t *obj = nullptr;
     lv_obj_t *control = nullptr;           // the switch, slider, bar, table or chart
@@ -97,7 +98,7 @@ class PluginUi {
 
   std::string create(int id, const std::string &kind, int parent, const json &props);
   std::string create_tile(Item &item, const json &props);
-  std::string create_app(std::unique_ptr<Item> item, lv_obj_t *parent, const json &props);
+  std::string create_app(std::unique_ptr<Item> item, const Item *page, const json &props);
   void create_page(Item &item, const json &props);
   void create_graph(Item &item, lv_obj_t *parent, const json &props);
   std::string set(Item &item, const json &props);

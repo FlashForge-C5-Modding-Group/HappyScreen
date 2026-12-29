@@ -6,12 +6,17 @@
 #include "engine_2d.h"
 #include "logger.h"
 #include "lvgl/lvgl_private.h"
+#ifdef GUPPY_CALIBRATE
+#include "lv_tc.h"
+extern "C" lv_point_t lv_tc_transform_point(lv_point_t point);
+#endif
 
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <deque>
 #include <fcntl.h>
+#include <iterator>
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
@@ -143,6 +148,29 @@ Finger finger;
 lv_indev_state_t last_state = LV_INDEV_STATE_RELEASED;  // with the changes below
 std::deque<Finger> changes;  // each down and up, or a quick tap would go unseen
 
+// Of a panel that has more than one. LVGL gets the one that came down on its own, and
+// not another until all are gone.
+constexpr int FINGERS = 10;
+struct {
+  lv_point_t at{};
+  bool down = false;
+} each[FINGERS];
+int slot = 0;           // that the next events are about
+int leading = 0;        // the slot that LVGL gets, -1 for none
+bool has_slots = false;
+
+void finger_came_or_went(bool down) {
+  const bool alone = std::none_of(std::begin(each), std::end(each), [](const auto &other) { return other.down; });
+  each[slot].down = down;
+  if (down && alone) {
+    leading = slot;
+    finger.state = LV_INDEV_STATE_PRESSED;
+  } else if (!down && slot == leading) {
+    leading = -1;
+    finger.state = LV_INDEV_STATE_RELEASED;
+  }
+}
+
 void take_events() {
   input_event in;
   while (touch != -1 && read(touch, &in, sizeof(in)) == static_cast<ssize_t>(sizeof(in))) {
@@ -150,14 +178,28 @@ void take_events() {
       finger.at.x += in.value;
     } else if (in.type == EV_REL && in.code == REL_Y) {
       finger.at.y += in.value;
-    } else if (in.type == EV_ABS && (in.code == ABS_X || in.code == ABS_MT_POSITION_X)) {
+    } else if (in.type == EV_ABS && in.code == ABS_MT_SLOT) {
+      has_slots = true;
+      slot = std::clamp(in.value, 0, FINGERS - 1);
+    } else if (in.type == EV_ABS && (in.code == ABS_MT_POSITION_X || in.code == ABS_MT_POSITION_Y)) {
+      const bool across = in.code == ABS_MT_POSITION_X;
+      (across ? each[slot].at.x : each[slot].at.y) = in.value;
+      if (!has_slots || slot == leading) {
+        (across ? finger.at.x : finger.at.y) = in.value;
+      }
+    } else if (in.type == EV_ABS && in.code == ABS_X && !has_slots) {
       finger.at.x = in.value;
-    } else if (in.type == EV_ABS && (in.code == ABS_Y || in.code == ABS_MT_POSITION_Y)) {
+    } else if (in.type == EV_ABS && in.code == ABS_Y && !has_slots) {
       finger.at.y = in.value;
     } else if (in.type == EV_ABS && in.code == ABS_MT_TRACKING_ID) {
-      finger.state = in.value == -1 ? LV_INDEV_STATE_RELEASED : LV_INDEV_STATE_PRESSED;
+      finger_came_or_went(in.value != -1);
     } else if (in.type == EV_KEY && (in.code == BTN_MOUSE || in.code == BTN_TOUCH)) {
       finger.state = in.value == 0 ? LV_INDEV_STATE_RELEASED : LV_INDEV_STATE_PRESSED;
+      if (in.value == 0) {  // the last one is gone, also from a panel that does not say so
+        for (auto &one : each) {
+          one.down = false;
+        }
+      }
     } else if (in.type == EV_SYN && in.code == SYN_REPORT && finger.state != last_state) {
       last_state = finger.state;
       changes.push_back(finger);
@@ -229,6 +271,26 @@ int LinuxPanel::touch_fd() {
 bool LinuxPanel::touch_changed() {
   take_events();
   return !changes.empty();
+}
+
+std::vector<std::pair<int, lv_point_t>> LinuxPanel::fingers() {
+  take_events();
+  std::vector<std::pair<int, lv_point_t>> down;
+  for (int i = 0; i < FINGERS && has_slots; i++) {
+    if (each[i].down) {
+      down.emplace_back(i, each[i].at);
+    }
+  }
+  if (!has_slots && finger.state == LV_INDEV_STATE_PRESSED) {
+    down.emplace_back(0, finger.at);
+  }
+  for (auto &one : down) {  // as LVGL does with the one it gets
+#ifdef GUPPY_CALIBRATE
+    one.second = lv_tc_transform_point(one.second);
+#endif
+    lv_display_rotate_point(lv_display_get_default(), &one.second);
+  }
+  return down;
 }
 
 void LinuxPanel::read_touch(lv_indev_t *, lv_indev_data_t *data) {

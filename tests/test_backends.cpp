@@ -1171,13 +1171,6 @@ static void test_tool_helpers() {
   CHECK(mmu_colour_distance("", "FF0000") < 0);
   CHECK(mmu_colour_distance("F44336", "E53935") <= MMU_COLOUR_MISMATCH);  // two reds
   CHECK(mmu_colour_distance("F44336", "212121") > MMU_COLOUR_MISMATCH);   // red, near-black
-
-  // the lanes a spool is in
-  slots[0].spool_id = 3;
-  slots[1].spool_id = 3;
-  CHECK(mmu_slots_with_spool(slots, 3) == std::vector<int>({0, 1}));
-  CHECK(mmu_slots_with_spool(slots, 4).empty());
-  CHECK(mmu_slots_with_spool(slots, -1).empty());   // -1 is "no spool", never a match
 }
 
 // The status a Creator 5 with an ACE 2 Pro reports: the three direct heads
@@ -1218,6 +1211,19 @@ static MmuFileTool file_tool(int tool, const char *material, const char *colour)
   t.colour = colour;
   t.grams = 10;
   return t;
+}
+
+// Slots that share a head are multiplexed; one with a head to itself is not.
+static void test_sharing_head() {
+  std::vector<MmuSlot> slots(5);
+  const int heads[] = {1, 0, 0, 2, 0};
+  for (size_t i = 0; i < slots.size(); i++) {
+    slots[i].head = heads[i];
+  }
+  CHECK(mmu_sharing_head(slots, 0).empty() && mmu_sharing_head(slots, 3).empty());
+  CHECK(mmu_sharing_head(slots, 2) == std::vector<size_t>({1, 4}));
+  // with one head there is nothing to tell apart
+  CHECK(mmu_sharing_head(std::vector<MmuSlot>(4), 0).empty());
 }
 
 static void test_creator5(KWebSocketClient &ws) {
@@ -1387,6 +1393,7 @@ int main() {
   test_spoolman_brands(ws);
   test_hostile_status(ws);
   test_tool_helpers();
+  test_sharing_head();
   test_creator5(ws);
   test_file_tools();
   test_tool_map_verbs(ws);

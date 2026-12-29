@@ -35,10 +35,6 @@ enum Colour {
   COLOUR_COUNT
 };
 
-// Install a palette in code instead of reading [theme]. For the one binary that
-// has no happyscreen.cfg (bootstrap); call before the first col().
-void set_palette(const lv_color_t (&palette)[COLOUR_COUNT]);
-
 lv_color_t col(Colour c);
 // A colour from the [theme] section of happyscreen.cfg, e.g. "primary_colour",
 // or the default one when it has none.
@@ -246,8 +242,6 @@ void fit_first_icon(lv_event_t *e);
 int touch_h();
 // Shared image size for icon-and-label action buttons on every panel.
 int action_icon_size();
-// Height of an icon-and-label action tile.
-int action_tile_h();
 // a finger-sized slider's track height; no slider in the UI is taller, so the
 // shared slider style insets every track by this one's knob overhang
 int slider_h();

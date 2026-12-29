@@ -235,22 +235,6 @@ void ButtonContainer::stack() {
   lv_obj_set_align(label, LV_ALIGN_DEFAULT);
 }
 
-void ButtonContainer::match_height(lv_obj_t *root, lv_obj_t *other) {
-  lv_obj_update_layout(root);
-  lv_obj_set_height(btn_cont, lv_obj_get_height(other));
-}
-
-void ButtonContainer::float_bottom_right() {
-  use_plain();
-  lv_obj_set_floating(btn_cont, true);
-  // a fixed square, wide enough for a one-word label on one line, so Back and
-  // Refresh are the same shape whatever their text and the caller can place
-  // one beside the other without measuring; fit_icon sizes the icon to the rest
-  lv_obj_set_size(btn_cont, float_w(), float_w());
-  lv_obj_set_style_pad_all(btn_cont, gap(), 0);
-  lv_obj_align(btn_cont, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-}
-
 int ButtonContainer::float_w() { return scale_w(76); }
 
 // The theme sets the shared icon size. Available space still bounds the image

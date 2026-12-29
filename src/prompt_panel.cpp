@@ -17,9 +17,6 @@ static std::string hex(lv_color_t c) {
   return fmt::format("{:06X}", lv_color_to_u32(c) & 0xFFFFFF);
 }
 
-// uncomment for helper boxes
-// #define DEBUG_LINES
-
 // a row of prompt buttons; the footer and every button group
 static lv_obj_t *button_row(lv_obj_t *parent, lv_flex_align_t align) {
   lv_obj_t *row = create_row(parent);
@@ -90,15 +87,6 @@ PromptPanel::PromptPanel(KWebSocketClient &websocket_client, std::mutex &lock, l
   lv_obj_set_flex_align(flex, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   manage_scroll(flex);
 
-#ifdef DEBUG_LINES
-  // for debugging
-  lv_obj_set_style_border_width(header, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-  lv_obj_set_style_border_color(header, lv_palette_main(LV_PALETTE_RED), LV_PART_MAIN | LV_STATE_DEFAULT);
-  lv_obj_set_style_border_width(flex, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-  lv_obj_set_style_border_color(flex, lv_palette_main(LV_PALETTE_YELLOW), LV_PART_MAIN | LV_STATE_DEFAULT);
-  lv_obj_set_style_border_width(footer_cont, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-  lv_obj_set_style_border_color(footer_cont, lv_palette_main(LV_PALETTE_BLUE), LV_PART_MAIN | LV_STATE_DEFAULT);
-#endif
 
   ws.register_notify_update(this);
   ws.register_method_callback("notify_gcode_response", "MainPanel",[this](json& d) { this->handle_macro_response(d); });
@@ -467,11 +455,6 @@ lv_obj_t *PromptPanel::add_text(const std::string &text) {
   lv_label_set_long_mode(textfield, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_set_style_text_line_space(textfield, scale_r(3), 0);
   lv_label_set_text(textfield, text.c_str());
-#ifdef DEBUG_LINES
-  lv_obj_set_style_border_width(textfield, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-  lv_obj_set_style_border_color(textfield, lv_palette_main(LV_PALETTE_GREEN), LV_PART_MAIN | LV_STATE_DEFAULT);
-  lv_obj_set_style_bg_color(textfield, lv_palette_lighten(LV_PALETTE_GREEN, 2), LV_PART_MAIN | LV_STATE_DEFAULT);
-#endif
   return textfield;
 }
 
@@ -632,12 +615,6 @@ void PromptPanel::handle_macro_response(json &j) {
         button_group_cont = button_row(flex, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(button_group_cont, scale_r(4), 0);
 
-#ifdef DEBUG_LINES
-        lv_obj_set_style_border_width(button_group_cont, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_style_border_color(button_group_cont, lv_palette_main(LV_PALETTE_PINK), LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_style_bg_color(button_group_cont, lv_palette_lighten(LV_PALETTE_PINK, 2), LV_PART_MAIN | LV_STATE_DEFAULT);
-#endif
-        // lv_obj_set_style_min_height(button_group_cont, lv_pct(5), 0);
       } else if (command.find("prompt_button_group_end") == 0) {
         // does nothing since start creates a new one
         LOG_DEBUG("Button group ended");

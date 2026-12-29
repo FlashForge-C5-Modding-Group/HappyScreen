@@ -156,9 +156,6 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   , password_input(lv_textarea_create(password_row))
   , password_visibility_btn(Theme::create_text_btn(password_row, LV_SYMBOL_EYE_OPEN,
         &WifiPanel::_handle_password_visibility, this))
-#ifdef GUPPY_BOOTSTRAP
-  , footer_label(options.footer_text != nullptr ? lv_label_create(cont) : nullptr)
-#endif
   , kb(lv_keyboard_create(credential_box))
 {
   if (options.flush) {
@@ -310,13 +307,6 @@ WifiPanel::WifiPanel(std::mutex &l, const WifiPanelOptions &options)
   lv_obj_add_event_cb(kb, &WifiPanel::_handle_kb_input, LV_EVENT_VALUE_CHANGED, this);
   lv_obj_move_to_index(cont, 0);
 
-#ifdef GUPPY_BOOTSTRAP
-  if (footer_label != nullptr) {
-    lv_label_set_text(footer_label, options.footer_text);
-    lv_obj_set_style_text_color(footer_label, Theme::col(Theme::TEXT_DIM), 0);
-    lv_obj_move_to_index(footer_label, -1);  // under the list
-  }
-#endif
 
   wpa_event.register_callback("WifiPanel",
       [this](const std::string &event) { this->handle_wpa_event(event); });

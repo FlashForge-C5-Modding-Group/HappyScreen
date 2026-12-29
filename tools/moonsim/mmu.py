@@ -69,17 +69,37 @@ CREATOR5_LANES = [
 CREATOR5_DIRECT = [("extruder0", "Tools", "extruder0", "T0", "PLA", "#FFEB3B", True, 1000)] + CREATOR5_LANES[:3]
 
 
-def build_creator5(afc, ace):
-    rows = CREATOR5_LANES if ace else CREATOR5_DIRECT
-    afc.update(units=["ACE2 ACE_1"] * ace + ["Toolchanger Tools"],
+def ace_rows(heads):
+    """The ACEs' lanes into the given heads, four a unit, numbered as Kalico does: the
+    first of a head has its number, the others count up from T4. The other heads are
+    direct."""
+    more = [("PLA", "#F44336"), ("PETG", "#3B93C4"), ("ABS", "#101010"), ("PLA", "#4CAF50"), ("ASA", "#FF9800"),
+            ("TPU", "#9A6BCB")]
+    rows, used, spare = [], set(), 4
+    for i, head in enumerate(heads.split(",")):
+        if head.strip() == "-":
+            continue
+        head = int(head)
+        tool, spare = (spare, spare + 1) if head in used else (head, spare)
+        used.add(head)
+        look = CREATOR5_LANES[3 + i][4:] if i < 4 else more[i % len(more)] + (i % 5 != 0, 200 + 50 * i)
+        rows.append(("lane%d" % (i + 1), "ACE_%d" % (i // 4 + 1), "extruder%d" % head, "T%d" % tool) + look)
+    return [r for r in CREATOR5_DIRECT if int(r[0][-1]) not in used] + rows
+
+
+def build_creator5(afc, ace, heads):
+    rows = ace_rows(heads) if ace else CREATOR5_DIRECT
+    units = sorted({r[1] for r in rows if r[1] != "Tools"})
+    afc.update(units=["ACE2 " + u for u in units] + ["Toolchanger Tools"],
                extruders=["extruder%d" % i for i in range(4)],
-               hubs=["ACE_1_hub%d" % i for i in range(1, 5)] if ace else [],
+               hubs=["%s_hub%d" % (u, i) for u in units for i in range(1, 5)],
                lanes=[r[0] for r in rows], maps=[r[3] for r in rows])
     STATE["AFC_Toolchanger Tools"] = {}
     for name, unit, extruder, tool, material, colour, filled, weight in rows:
-        lane = make_lane(name, int(name[-1]), tool, material, colour, filled, filled, weight)
+        number = int(name[-1]) if unit == "Tools" else (int(name[4:]) - 1) % 4 + 1
+        lane = make_lane(name, number, tool, material, colour, filled, filled, weight)
         lane.update(unit=unit, extruder=extruder, tool_loaded=filled and unit == "Tools",
-                    hub="direct" if unit == "Tools" else "ACE_1_hub" + name[-1])
+                    hub="direct" if unit == "Tools" else "%s_hub%d" % (unit, number))
         STATE[lane_key(name)] = lane
     for name, vendor in (("extruder1", "Polymaker"), ("lane3", "Bambu Lab")):
         if lane_key(name) in STATE:
@@ -106,7 +126,7 @@ def build_afc(a):
            "led_state": True, "multiple_tool_mapping": bool(a.afc_multi_map)}
     STATE["AFC"] = afc
     if a.creator5:
-        build_creator5(afc, not a.no_ace and not a.vds)
+        build_creator5(afc, not a.no_ace and not a.vds, a.ace_heads)
         refresh_message()
         return
     taken = set()
@@ -216,13 +236,30 @@ async def afc_prep():
     await console(logo + '  ' + unit + '\n')
 
 
+def afc_loaded(extruder):
+    """The lane in a head: each has its own, as AFC_extruder.lane_loaded."""
+    return next((n for n in STATE["AFC"]["lanes"] if STATE[lane_key(n)]["tool_loaded"]
+                 and STATE[lane_key(n)]["extruder"] == extruder), None)
+
+
+async def afc_select(name):
+    """A toolchanger takes the lane's head. What the others hold stays in them."""
+    extruder = STATE[lane_key(name)]["extruder"].replace("extruder0", "extruder")
+    if extruder in STATE and STATE["toolhead"]["extruder"] != extruder:
+        await klipper.g_activate(klipper.Cmd("ACTIVATE_EXTRUDER EXTRUDER=%s" % extruder))
+
+
 async def afc_load(name, toolchange=False):
     afc = STATE["AFC"]
     lane = STATE.get(lane_key(name))
     if lane is None:
         raise GcodeError("%s Unknown" % name)
-    if afc["current_load"] == name:
-        await respond_info("%s already loaded" % name)
+    if lane["tool_loaded"]:
+        if afc["current_load"] == name:
+            await respond_info("%s already loaded" % name)
+        await afc_select(name)
+        afc["current_load"] = name
+        mark("AFC")
         return
     if not lane["load"]:
         # AFC.TOOL_LOAD: handle_lane_failure, pausing when in a print
@@ -242,8 +279,12 @@ async def afc_load(name, toolchange=False):
     afc["current_state"] = "Tool Changing" if toolchange else "Loading"
     afc["current_lane"] = name
     mark("AFC")
-    if afc["current_load"]:
-        await afc_unload(during_change=True)
+    await afc_select(name)
+    held = afc_loaded(lane["extruder"])
+    if held:
+        await afc_unload(held, during_change=True)
+        afc.update(current_lane=name, current_state="Tool Changing" if toolchange else "Loading")
+        mark("AFC")
     await asyncio.sleep(LOAD_TIME)
     lane.update(prep=True, load=True, tool_loaded=True, loaded_to_hub=True)
     afc.update(current_load=name, current_lane=None, current_state="Idle")
@@ -253,18 +294,18 @@ async def afc_load(name, toolchange=False):
     await respond_info("%s is now loaded in toolhead" % name)
 
 
-async def afc_unload(during_change=False):
+async def afc_unload(name, during_change=False):
     afc = STATE["AFC"]
-    if not afc["current_load"]:
+    if not name:
         await respond_info("No lane is currently loaded")
         return
-    name = afc["current_load"]
+    await afc_select(name)
     afc.update(current_lane=name, current_state="Unloading")
     mark("AFC")
     await asyncio.sleep(LOAD_TIME)
     lane = STATE[lane_key(name)]
     lane["tool_loaded"] = False
-    afc["current_load"] = None
+    afc.update(current_load=None, current_lane=None)
     if not during_change:
         afc["current_state"] = "Idle"
     mark("AFC", lane_key(name))
@@ -275,7 +316,7 @@ async def afc_eject(name):
     if lane is None:
         raise GcodeError("%s Unknown" % name)
     afc = STATE["AFC"]
-    if afc["current_load"] == name:
+    if lane["tool_loaded"]:
         await afc_error("Cannot eject %s, it is loaded in the toolhead" % name)
         return
     await asyncio.sleep(LOAD_TIME / 2)
@@ -364,9 +405,7 @@ async def handle_afc(cmd):
         await afc_load(cmd.get("LANE"), toolchange=cmd.name == "CHANGE_TOOL")
     elif cmd.name == "TOOL_UNLOAD":
         lane = STATE.get(lane_key(cmd.get("LANE", "")))
-        if lane is not None and lane["tool_loaded"] and lane["name"] != afc["current_load"]:
-            afc["current_load"] = lane["name"]     # TOOL_UNLOAD picks up that lane's head
-        await afc_unload()
+        await afc_unload(lane["name"] if lane is not None and lane["tool_loaded"] else afc["current_load"])
     elif cmd.name == "SIM_INSERT":
         afc_insert(cmd.get("LANE"), not cmd.get_int("REMOVE", 0))
     elif cmd.name == "AFC_RESET_MAPPING":

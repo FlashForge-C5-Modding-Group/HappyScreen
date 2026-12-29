@@ -18,7 +18,11 @@ class FilamentCard {
   void update(const std::vector<MmuSlot> &slots, int loaded, const std::string &detail);
 
  private:
+  // the discs as big as there is room for all of them
+  void fit();
+
   lv_obj_t *cont;
+  lv_obj_t *title;
   lv_obj_t *discs;
   lv_obj_t *detail_label;
   // what is on screen, so the frequent status updates redraw nothing

@@ -189,6 +189,24 @@ static std::string format_hours(double secs) {
   return minutes < 60 ? fmt::format("{}m", minutes) : fmt::format("{}h", minutes / 60);
 }
 
+// The colours that can be chosen under Display, a row of swatches each. The row
+// has its entry as user data.
+struct ColourSetting {
+  const char *key;
+  const char *name;
+  const char *detail;
+  const char *const *presets;
+  size_t count;
+};
+static constexpr ColourSetting COLOURS[] = {
+  {"primary_colour", "Colour", nullptr, Accent::PRESETS, std::size(Accent::PRESETS)},
+  {"secondary_colour", "Second colour", "Some prompt buttons, and the gear on macros with settings",
+   Accent::SECOND_PRESETS, std::size(Accent::SECOND_PRESETS)}};
+
+static const ColourSetting &colour_setting_of(lv_obj_t *swatch) {
+  return *static_cast<const ColourSetting *>(lv_obj_get_user_data(lv_obj_get_parent(swatch)));
+}
+
 SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   : ws(c)
   , lv_lock(l)
@@ -371,56 +389,62 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     }
   }
 
-  lv_obj_t *colour_row = add_choices(display_cont, "Colour");
-  const std::string accent = Theme::cfg_hex("primary_colour");
-  // the chosen one is ticked and has a line round it
-  const auto add_swatch = [this, colour_row](const char *symbol, bool chosen, lv_event_cb_t cb) {
-    lv_obj_t *swatch = lv_button_create(colour_row);
-    lv_obj_set_size(swatch, 0, Theme::scale_r(34));
-    lv_obj_set_flex_grow(swatch, 1);
-    lv_obj_set_style_border_color(swatch, Theme::col(Theme::TEXT), 0);
-    lv_obj_set_style_border_width(swatch, chosen ? Theme::scale_r(2) : 0, 0);
-    lv_obj_center(lv_label_create(swatch));
-    (lv_label_set_text)(lv_obj_get_child(swatch, 0), chosen ? LV_SYMBOL_OK : symbol);
-    lv_obj_add_event_cb(swatch, cb, LV_EVENT_CLICKED, this);
-    return swatch;
-  };
-  const auto paint_swatch = [](lv_obj_t *swatch, const std::string &hex) {
-    const lv_color_t colour = lv_color_hex(std::strtoul(hex.c_str(), nullptr, 16));
-    lv_obj_add_style(swatch, &Theme::styles().swatch, 0);
-    lv_obj_set_style_bg_color(swatch, colour, 0);
-    lv_obj_set_style_text_color(swatch, lv_color_brightness(colour) > 170 ? lv_color_black() : lv_color_white(), 0);
-  };
-  bool preset = false;
-  for (const char *hex : Accent::PRESETS) {
-    preset = preset || accent == hex;
-    paint_swatch(add_swatch("", accent == hex, [](lv_event_t *e) {
-      lv_obj_t *swatch = lv_event_get_target_obj(e);
-      if (!save_theme("primary_colour", Accent::PRESETS[lv_obj_get_index(swatch)])) {
-        return;
-      }
-      // the tick is there before the screen starts again
-      lv_obj_t *row = lv_obj_get_parent(swatch);
-      for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
-        lv_obj_t *other = lv_obj_get_child(row, i);
-        lv_obj_set_style_border_width(other, other == swatch ? Theme::scale_r(2) : 0, 0);
-        (lv_label_set_text)(lv_obj_get_child(other, 0), other == swatch ? LV_SYMBOL_OK : "");
-      }
-      lv_refr_now(NULL);
-      static_cast<SettingPanel *>(lv_event_get_user_data(e))->restart_here();
-    }), hex);
-  }
-  lv_obj_t *custom = add_swatch(LV_SYMBOL_PLUS, !preset, [](lv_event_t *e) {
-    auto *self = static_cast<SettingPanel *>(lv_event_get_user_data(e));
-    const std::string now = Theme::cfg_hex("primary_colour");
-    self->colour_picker.open(now.size() > 2 ? now.substr(2) : "", [self](const std::string &hex) {
-      if (save_theme("primary_colour", fmt::format("0x{:06X}", Accent::readable(std::strtoul(hex.c_str(), nullptr, 16))))) {
-        self->restart_here();
-      }
+  for (const ColourSetting &setting : COLOURS) {
+    lv_obj_t *colour_row = add_choices(display_cont, setting.name, setting.detail);
+    lv_obj_set_user_data(colour_row, const_cast<ColourSetting *>(&setting));
+    const std::string now = Theme::cfg_hex(setting.key);
+    // the chosen one is ticked and has a line round it
+    const auto add_swatch = [this, colour_row](const char *symbol, bool chosen, lv_event_cb_t cb) {
+      lv_obj_t *swatch = lv_button_create(colour_row);
+      lv_obj_set_size(swatch, 0, Theme::scale_r(34));
+      lv_obj_set_flex_grow(swatch, 1);
+      lv_obj_set_style_border_color(swatch, Theme::col(Theme::TEXT), 0);
+      lv_obj_set_style_border_width(swatch, chosen ? Theme::scale_r(2) : 0, 0);
+      lv_obj_center(lv_label_create(swatch));
+      (lv_label_set_text)(lv_obj_get_child(swatch, 0), chosen ? LV_SYMBOL_OK : symbol);
+      lv_obj_add_event_cb(swatch, cb, LV_EVENT_CLICKED, this);
+      return swatch;
+    };
+    const auto paint_swatch = [](lv_obj_t *swatch, const std::string &hex) {
+      const lv_color_t colour = lv_color_hex(std::strtoul(hex.c_str(), nullptr, 16));
+      lv_obj_add_style(swatch, &Theme::styles().swatch, 0);
+      lv_obj_set_style_bg_color(swatch, colour, 0);
+      lv_obj_set_style_text_color(swatch, lv_color_brightness(colour) > 170 ? lv_color_black() : lv_color_white(), 0);
+    };
+    bool preset = false;
+    for (size_t i = 0; i < setting.count; i++) {
+      const bool chosen = now == setting.presets[i];
+      preset = preset || chosen;
+      paint_swatch(add_swatch("", chosen, [](lv_event_t *e) {
+        lv_obj_t *swatch = lv_event_get_target_obj(e);
+        const ColourSetting &mine = colour_setting_of(swatch);
+        if (!save_theme(mine.key, mine.presets[lv_obj_get_index(swatch)])) {
+          return;
+        }
+        // the tick is there before the screen starts again
+        lv_obj_t *row = lv_obj_get_parent(swatch);
+        for (uint32_t k = 0; k < lv_obj_get_child_count(row); k++) {
+          lv_obj_t *other = lv_obj_get_child(row, k);
+          lv_obj_set_style_border_width(other, other == swatch ? Theme::scale_r(2) : 0, 0);
+          (lv_label_set_text)(lv_obj_get_child(other, 0), other == swatch ? LV_SYMBOL_OK : "");
+        }
+        lv_refr_now(NULL);
+        static_cast<SettingPanel *>(lv_event_get_user_data(e))->restart_here();
+      }), setting.presets[i]);
+    }
+    lv_obj_t *custom = add_swatch(LV_SYMBOL_PLUS, !preset, [](lv_event_t *e) {
+      auto *self = static_cast<SettingPanel *>(lv_event_get_user_data(e));
+      const char *key = colour_setting_of(lv_event_get_target_obj(e)).key;
+      const std::string shown = Theme::cfg_hex(key);
+      self->colour_picker.open(shown.size() > 2 ? shown.substr(2) : "", [self, key](const std::string &hex) {
+        if (save_theme(key, fmt::format("0x{:06X}", Accent::readable(std::strtoul(hex.c_str(), nullptr, 16))))) {
+          self->restart_here();
+        }
+      });
     });
-  });
-  if (!preset) {
-    paint_swatch(custom, accent);
+    if (!preset) {
+      paint_swatch(custom, now);
+    }
   }
   add_button(add_setting(display_cont, "Tile colours", "Of Move, Extruder and the others. Holding a tile does the same."),
              "Edit", [](lv_event_t *e) {

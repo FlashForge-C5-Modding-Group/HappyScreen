@@ -154,6 +154,16 @@ bool mmu_has_filament(const MmuSlot &slot) {
   return slot.prepped || slot.ready || slot.tool_loaded;
 }
 
+std::vector<size_t> mmu_sharing_head(const std::vector<MmuSlot> &slots, size_t idx) {
+  std::vector<size_t> others;
+  for (size_t i = 0; i < slots.size() && slots[idx].head >= 0; i++) {
+    if (i != idx && slots[i].head == slots[idx].head) {
+      others.push_back(i);
+    }
+  }
+  return others;
+}
+
 int mmu_slot_for_tool(const std::vector<MmuSlot> &slots, int tool) {
   const std::string want = "T" + std::to_string(tool);
   for (size_t i = 0; i < slots.size(); i++) {
@@ -244,19 +254,6 @@ std::vector<int> mmu_suggest_slots(const std::vector<MmuSlot> &slots,
     }
   }
   return want;
-}
-
-std::vector<int> mmu_slots_with_spool(const std::vector<MmuSlot> &slots, int spool_id) {
-  std::vector<int> out;
-  if (spool_id < 0) {
-    return out;
-  }
-  for (size_t i = 0; i < slots.size(); i++) {
-    if (slots[i].spool_id == spool_id) {
-      out.push_back((int)i);
-    }
-  }
-  return out;
 }
 
 // a slicer list field: an array, a JSON array in a string, or "a;b" (as

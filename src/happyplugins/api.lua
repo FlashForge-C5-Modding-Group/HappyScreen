@@ -107,7 +107,7 @@ local function new(kind, parent, props)
   return widget
 end
 
-for _, kind in ipairs {"text", "button", "switch", "slider", "bar", "graph", "list", "image", "row", "stage",
+for _, kind in ipairs {"text", "button", "switch", "slider", "bar", "graph", "list", "image", "row", "column", "stage",
                        "rect", "circle", "app"} do
   Widget[kind] = function(self, props) return new(kind, self, props) end
 end
@@ -272,7 +272,7 @@ return function(event)
     elseif kind == "edge" then
       fn(widget, objects[event.a], event.side)
     elseif kind == "touch" then
-      fn(widget, event.x, event.y, event.down)
+      fn(widget, event.x, event.y, event.down, event.finger)
     else
       fn(widget, event.value)
     end

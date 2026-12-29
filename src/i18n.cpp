@@ -29,6 +29,7 @@ constexpr const char *NAME_KEY = "_language";
 constexpr const char *AMERICAN[][2] = {
   {"Colour", "Color"},
   {"Colour: {}", "Color: {}"},
+  {"Second colour", "Second color"},
   {"Tile colours", "Tile colors"},
   {"Match colours", "Match colors"},
   {"Choose material and colour", "Choose material and color"},

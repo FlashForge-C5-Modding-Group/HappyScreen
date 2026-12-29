@@ -4,6 +4,7 @@
 #include "config.h"
 #include "home_pages.h"
 #include "message_log.h"
+#include "plugin_fingers.h"
 #include "plugins.h"
 #include "plugins_page.h"
 #include "simple_dialog.h"
@@ -396,9 +397,10 @@ static void test_apps(size_t before) {
   // messages, arguments, and that it ends by itself
   write("talk", R"(
     local helper
-    helper = app {run = "helper.py", args = {"--by", 3},
+    helper = app {run = "helper.py", args = {"--by", 2},
       on_message = function(_, value) ui.tile {title = "answer " .. value.answer} if value.answer == 12 then helper:send("bye") end end,
       on_exit = function(_, why) ui.tile {id = "end", title = "ended " .. tostring(why)} end}
+    helper:set("args", {"--by", 3})
     helper:send {n = 4}  -- before it runs
     after(0.5, function() helper:send {n = 4, text = "a \"quote\"\n"} end)
   )", {{"name", "Talk"}});
@@ -422,6 +424,7 @@ for event in app:
   write("draw", R"(
     local page = ui.page {title = "Draw"}
     local picture = page:app {run = "draw.py", width = 40, height = 20, fps = 60, on_message = function(_, v) ui.tile {id = "t" .. v, title = "touch " .. v} end}
+    page:row {}:column {}:text "in a column"
     ui.tile {title = "Open draw", page = page}
   )", {{"name", "Draw"}});
   std::ofstream(folder + "/draw/draw.py") << R"(import happyapp
@@ -437,7 +440,7 @@ for event in app:
         app.send("%d-%d" % (event["x"], event["y"]))
 )";
   tend();
-  assert(until([] { return shows("Open draw"); }));
+  assert(until([] { return shows("Open draw") && shows("in a column"); }));
   assert(process_of("draw.py") == 0);  // only with its page
   tap("Open draw");
   assert(until([] { return pixel(0.1, 0.1) == 0x102030 && pixel(0.51, 0.51) == 0xff8800 && pixel(0.99, 0.99) == 0xff8800 &&
@@ -459,6 +462,76 @@ for event in app:
   assert(until([] { return process_of("draw.py") == 0 && find_image(lv_screen_active()) == nullptr; }));
   assert(!said("Draw: "));
   erase("draw");
+
+  // the whole screen, and two fingers on it: each has its own number
+  write("game", R"(
+    local page = ui.page {title = "Game", full = true}
+    local said = ui.tile {id = "said", title = "Said", value = "-"}
+    page:app {run = "game.py", width = 80, height = 24, fingers = 2, on_message = function(_, v) said:set("value", v) end}
+    ui.tile {title = "Open game", page = page}
+  )", {{"name", "Game"}, {"api", 2}});
+  std::ofstream(folder + "/game/game.py") << R"(import happyapp
+app = happyapp.connect()
+app.rect(0, 0, 80, 24, 0x102030)
+down = {}
+for event in app:
+    if event["e"] == "draw":
+        app.show()
+    elif event["e"] == "touch":
+        if event["down"]:
+            down[event["finger"]] = event["x"] * 100 + event["y"]
+        else:
+            del down[event["finger"]]
+        app.send("+".join("%d:%d" % each for each in sorted(down.items())) or "none")
+)";
+  static std::vector<std::pair<int, lv_point_t>> on_panel;
+  PluginFingers::all = [] { return on_panel; };
+  tend();
+  assert(until([] { return shows("Open game"); }));
+  tap("Open game");
+  assert(until([] { return pixel(0.5, 0.5) == 0x102030; }, 15000));
+  const auto fingers = [](std::vector<std::pair<int, lv_point_t>> now) {
+    std::lock_guard<std::mutex> guard(lock);
+    on_panel = std::move(now);
+  };
+  // 80x24 on 800x480 is ten times as large, with 120 above and below
+  fingers({{0, {105, 125}}});
+  assert(until([] { return shows("0:1000"); }));
+  fingers({{0, {105, 125}}, {1, {705, 235}}, {2, {400, 240}}});  // the third is one too many
+  assert(until([] { return shows("0:1000+1:7011"); }));
+  fingers({{1, {715, 235}}});  // the first leaves, the other moves on
+  assert(until([] { return shows("1:7111"); }));
+  fingers({});
+  assert(until([] { return shows("none"); }));
+  fingers({{0, {20, 20}}});  // the way out is not the app's
+  assert(!until([] { return shows("0:200"); }, 300));
+  fingers({});
+  tap(LV_SYMBOL_CLOSE);
+  assert(until([] { return process_of("game.py") == 0 && find_image(lv_screen_active()) == nullptr; }));
+  erase("game");
+
+  // the same for a game in Lua
+  write("lua", R"(
+    local page = ui.page {title = "Full", full = true}
+    local said = ui.tile {id = "said", title = "Said", value = "-"}
+    page:stage {width = 80, height = 48, fingers = 3, on_touch = function(_, x, y, down, finger)
+      said:set("value", ("%d:%d.%d%s"):format(finger, x, y, down and "" or "!")) end}
+    ui.tile {title = "Open full", page = page}
+  )", {{"name", "Full"}, {"api", 2}});
+  tend();
+  assert(until([] { return shows("Open full"); }));
+  tap("Open full");
+  fingers({{4, {799, 479}}});  // to the last corner
+  assert(until([] { return shows("4:79.47"); }));
+  fingers({{4, {799, 479}}, {6, {200, 100}}});
+  assert(until([] { return shows("6:20.10"); }));
+  fingers({{6, {200, 100}}});
+  assert(until([] { return shows("4:79.47!"); }));
+  fingers({});
+  assert(until([] { return shows("6:20.10!"); }));
+  tap(LV_SYMBOL_CLOSE);
+  PluginFingers::all = nullptr;
+  erase("lua");
 
   // a native one, with the header
   assert(std::system(("cp -r examples/plugins/plasma " + folder + "/ && cc -std=c99 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -I adapters -o " +

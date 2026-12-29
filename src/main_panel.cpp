@@ -1352,6 +1352,64 @@ void MainPanel::giggle() {
   lv_anim_start(&shake);
 }
 
+// In two lines, at the space nearest its middle, when even the smallest font is too
+// wide for one.
+static void break_text(lv_obj_t *label, int32_t width) {
+  std::string text = lv_label_get_text(label);
+  std::replace(text.begin(), text.end(), '\n', ' ');
+  lv_point_t size;
+  lv_text_get_size(&size, text.c_str(), fit_font(text.c_str(), lv_obj_get_style_text_font(label, LV_PART_MAIN), width),
+                   0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  if (size.x > width) {
+    const size_t middle = text.size() / 2, before = text.rfind(' ', middle), after = text.find(' ', middle);
+    const size_t at = before == std::string::npos ? after
+                    : after == std::string::npos || middle - before < after - middle ? before : after;
+    if (at != std::string::npos) {
+      text[at] = '\n';
+    }
+  }
+  if (text != lv_label_get_text(label)) {
+    (lv_label_set_text)(label, text.c_str());  // translated already
+  }
+}
+
+// The buttons are beside the picture. Where that leaves too little room for their
+// texts they are below it, and only the file's name is beside it.
+void MainPanel::fit_idle_card() {
+  auto *words = lv_obj_get_parent(greeting), *card = lv_obj_get_parent(words);
+  const int across = lv_obj_get_content_width(card), space = lv_obj_get_style_pad_column(card, LV_PART_MAIN);
+  if (across <= 0) {
+    return;  // not laid out yet
+  }
+  const bool picture = !lv_obj_is_hidden(preview_box);
+  const bool below = !tall() && picture && across * 68 / 100 - space < scale_w(160);
+  const int share = below ? 25 : 32;
+  const int beside = picture ? across - across * share / 100 - space : across;
+  const int height = lv_obj_get_content_height(card) - (below ? touch_h() + space : 0);
+  lv_obj_set_size(preview_box, LV_PCT(share), height);
+  lv_obj_set_height(words, height);
+  lv_obj_set_width(idle_buttons, below ? across : beside);
+  const int both = lv_obj_is_hidden(again_btn) ? 1 : 2;
+  const int each = std::min(scale_w(150), ((below ? across : beside) -
+                            (both - 1) * lv_obj_get_style_pad_column(idle_buttons, LV_PART_MAIN)) / both);
+  for (int i = 0; i < both; i++) {
+    break_text(lv_obj_get_child(lv_obj_get_child(idle_buttons, i), 0), each - gap());
+  }
+  if (tall()) {
+    return;  // the hint is under the button at the right there
+  }
+  show_if(greeting, !below);
+  show_if(greeting_hint, !below);
+  show_if(last_name, below);
+  const int corner = last_print.empty() ? scale_r(42) + gap() : scale_r(30);
+  const int clear = std::min(beside * 85 / 100, beside - corner - gap());
+  for (auto *label : {greeting, greeting_hint, last_name}) {
+    lv_obj_set_width(label, clear);
+  }
+  const int line = lv_font_get_line_height(lv_obj_get_style_text_font(last_name, LV_PART_MAIN));
+  lv_obj_set_height(last_name, std::max(1, height / line) * line);  // whole lines
+}
+
 void MainPanel::next_greeting() {
   static constexpr const char *LINES[] = {
     "Ready to print", "Ready for your command!", "What are we making today?", "Let's make something!",
@@ -1406,6 +1464,8 @@ void MainPanel::show_last_print() {
   } else {
     lv_label_set_text(greeting_hint, fmt::format(I18n::tr("Last print: {}"), print_name(last_print)).c_str());
   }
+  (lv_label_set_text)(last_name, print_name(last_print).c_str());
+  fit_idle_card();
 }
 
 // Never at once: the tool map asks first, or a question where there is none.
@@ -1493,10 +1553,14 @@ void MainPanel::create_home_widgets() {
       show_if(hint, room >= scale_r(26) + lv_font_get_line_height(scale_font(14)));
     }, LV_EVENT_SIZE_CHANGED, greeting_hint);
   }
-  auto *buttons = create_row(ready);
-  lv_obj_set_size(buttons, LV_PCT(100), touch_h());
+  last_name = lv_label_create(ready);
+  lv_label_set_long_mode(last_name, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_set_hidden(last_name, true);
+  auto *buttons = idle_buttons = create_row(card);
+  lv_obj_set_ignore_layout(buttons, true);
+  lv_obj_set_height(buttons, touch_h());
   lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
-  lv_obj_align(buttons, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_align(buttons, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
   auto *start = create_text_btn(buttons, "Choose a file", [](lv_event_t *e) {
     auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
     Tabs::select(self->tabview, lv_obj_get_index(self->print_tab));
@@ -1510,6 +1574,7 @@ void MainPanel::create_home_widgets() {
     lv_obj_set_size(button, 0, LV_PCT(100));
     lv_obj_set_flex_grow(button, 1);
     lv_obj_set_style_max_width(button, scale_w(150), 0);
+    lv_obj_set_style_text_align(button, LV_TEXT_ALIGN_CENTER, 0);
   }
   forget_btn = create_text_btn(ready, LV_SYMBOL_CLOSE, [](lv_event_t *e) {
     auto *self = static_cast<MainPanel *>(lv_event_get_user_data(e));
@@ -1527,6 +1592,11 @@ void MainPanel::create_home_widgets() {
   lv_obj_set_style_image_recolor(picture, col(RAISED), 0);
   fit_img(picture, scale_r(tall() ? 24 : 42), scale_r(tall() ? 24 : 42));
   lv_obj_align(picture, LV_ALIGN_TOP_RIGHT, -gap(), 0);  // clear of the buttons
+  for (auto *box : {card, ready}) {  // resized on the home screen, or the picture went or came
+    lv_obj_add_event_cb(box, [](lv_event_t *e) {
+      static_cast<MainPanel *>(lv_event_get_user_data(e))->fit_idle_card();
+    }, LV_EVENT_SIZE_CHANGED, this);
+  }
   print_status_panel.set_idle_card(card);
   show_last_print();
 

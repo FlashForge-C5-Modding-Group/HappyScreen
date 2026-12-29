@@ -134,14 +134,11 @@ fi
 
 if [ "$SETUP" = "true" ]; then
     docker_make clean || exit $?
-    #docker_make "bootstrap" clean || exit $?
-
     docker_make libhv.a || exit $?
     docker_make wpaclient || exit $?
 fi
 
 docker_make "${MAKE_ARGS[@]}" || exit $?
-#docker_make "bootstrap" $1 || exit $?
 
 cp $CURRENT_DIR/happyscreen.cfg "$BUILD_DIR/bin/"
 

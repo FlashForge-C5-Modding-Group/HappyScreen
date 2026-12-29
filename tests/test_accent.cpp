@@ -17,6 +17,9 @@ int main() {
     assert(reads(rgb));
     assert(Accent::readable(rgb) == rgb);
   }
+  for (const char *hex : Accent::SECOND_PRESETS) {
+    assert(Accent::contrast(std::strtoul(hex, nullptr, 16), Accent::DARK_CARD) >= 3);
+  }
 
   // whatever the colour wheel gives ends up readable
   for (uint32_t r = 0; r <= 0xFF; r += 0x11) {

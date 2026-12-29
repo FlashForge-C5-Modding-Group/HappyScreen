@@ -110,7 +110,7 @@ std::string PluginApp::wrong_with(const json &props, const std::string &folder) 
   return "";
 }
 
-PluginApp::PluginApp(lv_obj_t *parent, const json &props, std::string f, Links l)
+PluginApp::PluginApp(lv_obj_t *parent, const lv_point_t &room, const json &props, std::string f, Links l)
   : folder(std::move(f))
   , run(props["run"])
   , links(std::move(l))
@@ -119,18 +119,12 @@ PluginApp::PluginApp(lv_obj_t *parent, const json &props, std::string f, Links l
   , background(parent == nullptr || props.value("background", json()) == true)
   , wanted(background)
 {
-  const auto list = props.find("args");
-  if (list != props.end() && list->is_array()) {
-    for (const auto &argument : *list) {
-      arguments.push_back(PluginUi::text_of(argument));
-    }
-  }
   if (parent == nullptr) {
     return;
   }
-  const int room_w = lv_display_get_horizontal_resolution(nullptr) - 2 * gap();
+  const int room_w = room.x;
   const double share = std::clamp(number(props, "share", 1), 0.1, 1.0);  // of the page's height
-  const int room_h = static_cast<int>((lv_display_get_vertical_resolution(nullptr) - scale_r(34) - 2 * gap()) * share);
+  const int room_h = static_cast<int>(room.y * share);
   width = static_cast<int>(std::clamp(number(props, "width", room_w), 1.0, 1920.0));
   height = static_cast<int>(std::clamp(number(props, "height", room_h), 1.0, 1920.0));
   const double scale = std::min(static_cast<double>(room_w) / width, static_cast<double>(room_h) / height);
@@ -160,6 +154,11 @@ PluginApp::PluginApp(lv_obj_t *parent, const json &props, std::string f, Links l
       static_cast<PluginApp *>(lv_event_get_user_data(event))->touched(event);
     }, code, this);
   }
+  const int most = std::clamp(static_cast<int>(number(props, "fingers", 1)), 1, 10);
+  if (most > 1 && PluginFingers::all) {
+    fingers = std::make_unique<PluginFingers>(obj, most, [this](int finger, const lv_point_t &at, bool down) { say_touch(finger, at, down); });
+    fingers->busy = [this] { return !talk.out.empty(); };
+  }
 }
 
 // The object goes with its page or by PluginUi
@@ -182,6 +181,9 @@ void PluginApp::open(bool on) {
     return;
   }
   visible = on;
+  if (fingers) {
+    fingers->run(on);
+  }
   if (!background) {
     on ? start() : stop();
   } else {
@@ -201,6 +203,13 @@ void PluginApp::stop() {
   if (wanted) {
     wanted = false;
     links.wake();
+  }
+}
+
+void PluginApp::set_arguments(const json &list) {
+  arguments.clear();
+  for (const auto &argument : list.is_array() ? list : json::array()) {
+    arguments.push_back(PluginUi::text_of(argument));
   }
 }
 
@@ -291,7 +300,7 @@ std::string PluginApp::begin() {
   processor = used = checked = 0;
   heavy = 0;
   last_x = last_y = -1;
-  say({{"e", "start"}, {"api", 1}, {"width", width}, {"height", height}, {"printing", printing}, {"open", visible},
+  say({{"e", "start"}, {"api", 2}, {"width", width}, {"height", height}, {"printing", printing}, {"open", visible},
        {"data", links.data}});
   hint_text("Starting...");
   LOG_INFO("plugin app {} started, pid {}", run, pid);
@@ -471,18 +480,27 @@ void PluginApp::touched(lv_event_t *e) {
     }
     return;
   }
-  if (code == LV_EVENT_CLICKED) {
+  if (code == LV_EVENT_CLICKED || fingers) {
     return;
   }
   lv_point_t finger;
   lv_indev_get_point(lv_indev_active(), &finger);
-  const int x = std::clamp((finger.x - obj->coords.x1) * width / shown_w, 0, width - 1);
-  const int y = std::clamp((finger.y - obj->coords.y1) * height / shown_h, 0, height - 1);
-  if (code == LV_EVENT_PRESSING && ((x == last_x && y == last_y) || !talk.out.empty())) {
+  const lv_point_t at = in_picture(finger);
+  if (code == LV_EVENT_PRESSING && ((at.x == last_x && at.y == last_y) || !talk.out.empty())) {
     return;  // held, or it has not read where the finger was before
   }
-  last_x = x;
-  last_y = y;
-  say({{"e", "touch"}, {"x", x}, {"y", y}, {"down", code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING}});
+  last_x = at.x;
+  last_y = at.y;
+  say_touch(0, finger, code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING);
+}
+
+lv_point_t PluginApp::in_picture(const lv_point_t &at) const {
+  return {std::clamp((at.x - obj->coords.x1) * width / shown_w, 0, width - 1),
+          std::clamp((at.y - obj->coords.y1) * height / shown_h, 0, height - 1)};
+}
+
+void PluginApp::say_touch(int finger, const lv_point_t &on_screen, bool down) {
+  const lv_point_t at = in_picture(on_screen);
+  say({{"e", "touch"}, {"finger", finger}, {"x", at.x}, {"y", at.y}, {"down", down}});
 }
 #endif

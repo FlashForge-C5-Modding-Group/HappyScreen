@@ -126,6 +126,12 @@ PluginUi::Item::~Item() {
   }
 }
 
+// What a page has for something that fills it
+static lv_point_t room_of(bool full) {
+  const int32_t w = lv_display_get_horizontal_resolution(nullptr), h = lv_display_get_vertical_resolution(nullptr);
+  return full ? lv_point_t{w, h} : lv_point_t{w - 2 * gap(), h - scale_r(34) - 2 * gap()};
+}
+
 PluginUi::PluginUi(std::string p, std::string f, PluginHome &h, Links l)
   : plugin(std::move(p)), folder(std::move(f)), home(h), links(std::move(l)) {}
 
@@ -269,7 +275,7 @@ std::string PluginUi::create(int id, const std::string &kind, int parent_id, con
       return "an app has to be on a page";
     }
     const bool open = on->second->open;
-    const std::string wrong = create_app(std::move(item), parent, props);
+    const std::string wrong = create_app(std::move(item), on->second.get(), props);
     if (wrong.empty() && open) {
       made.app->open(true);
     }
@@ -362,10 +368,14 @@ std::string PluginUi::create(int id, const std::string &kind, int parent_id, con
     made.obj = made.body = create_row(parent);
     lv_obj_set_size(made.obj, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(made.obj, LV_FLEX_FLOW_ROW);
+  } else if (kind == "column") {
+    made.obj = made.body = create_row(parent);
+    lv_obj_set_size(made.obj, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(made.obj, LV_FLEX_FLOW_COLUMN);
   } else if (kind == "graph") {
     create_graph(made, parent, props);
   } else if (kind == "stage") {
-    made.stage = std::make_unique<PluginStage>(parent, props, folder, [this, id](json event) {
+    made.stage = std::make_unique<PluginStage>(parent, room_of(on->second->full), props, folder, [this, id](json event) {
       event["id"] = id;
       links.emit(std::move(event));
     });
@@ -383,14 +393,14 @@ std::string PluginUi::create(int id, const std::string &kind, int parent_id, con
   return set(made, props);
 }
 
-std::string PluginUi::create_app(std::unique_ptr<Item> item, lv_obj_t *parent, const json &props) {
+std::string PluginUi::create_app(std::unique_ptr<Item> item, const Item *page, const json &props) {
   const std::string wrong = PluginApp::wrong_with(props, folder);
   if (!wrong.empty()) {
     return wrong;
   }
   Item &made = *item;
   made.kind = "app";
-  made.app = std::make_unique<PluginApp>(parent, props, folder, PluginApp::Links{
+  made.app = std::make_unique<PluginApp>(page != nullptr ? page->body : nullptr, room_of(page != nullptr && page->full), props, folder, PluginApp::Links{
       [&made](const char *event, json value) { made.ui->tell(made, event, std::move(value)); }, links.wake, links.left, links.data});
   made.obj = made.app->get_container();
   made.app->set_printing(printing);
@@ -440,6 +450,7 @@ std::string PluginUi::create_tile(Item &item, const json &props) {
 }
 
 void PluginUi::create_page(Item &item, const json &props) {
+  item.full = props.value("full", json()) == true;
   item.obj = create_screen(NULL);
   lv_obj_set_hidden(item.obj, true);
   item.button = std::make_unique<ButtonContainer>(item.obj, Icons::BACK, "", [](lv_event_t *e) {
@@ -452,6 +463,22 @@ void PluginUi::create_page(Item &item, const json &props) {
   lv_obj_set_flex_flow(item.body, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(item.body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   manage_scroll(item.body);
+  if (!item.full) {
+    return;
+  }
+  // Nothing of the screen's own but a small way out, over whatever the plugin has there
+  lv_obj_set_hidden(item.button->get_container(), true);
+  lv_obj_set_style_pad_all(item.body, 0, 0);
+  lv_obj_set_flex_align(item.body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  auto *leave = create_text_btn(item.obj, LV_SYMBOL_CLOSE, [](lv_event_t *e) {
+    auto *self = static_cast<Item *>(lv_event_get_user_data(e));
+    self->ui->close(*self);
+  }, &item);
+  lv_obj_set_floating(leave, true);
+  lv_obj_set_size(leave, scale_r(28), scale_r(28));
+  lv_obj_align(leave, LV_ALIGN_TOP_LEFT, gap() / 2, gap() / 2);
+  lv_obj_set_style_bg_opa(leave, LV_OPA_50, 0);
+  lv_obj_set_ext_click_area(leave, gap());
 }
 
 // The values come by themselves and are kept here: the plugin only says which.
@@ -620,6 +647,8 @@ std::string PluginUi::set(Item &item, const json &props) {
     } else if (key == "align" && item.kind == "text") {
       lv_obj_set_style_text_align(item.obj, value == "center" ? LV_TEXT_ALIGN_CENTER : value == "right" ? LV_TEXT_ALIGN_RIGHT
                                                                                                         : LV_TEXT_ALIGN_LEFT, 0);
+    } else if (key == "args" && item.app != nullptr) {
+      item.app->set_arguments(value);
     } else if (key == "disabled" && item.kind == "button") {
       value == true ? lv_obj_add_state(item.obj, LV_STATE_DISABLED) : lv_obj_remove_state(item.obj, LV_STATE_DISABLED);
     } else if (key == "lines" && item.kind == "tile") {

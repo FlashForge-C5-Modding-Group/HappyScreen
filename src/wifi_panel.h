@@ -11,9 +11,6 @@
 
 struct WifiPanelOptions {
   lv_obj_t *parent = nullptr;
-#ifdef GUPPY_BOOTSTRAP
-  const char *footer_text = nullptr;
-#endif
   bool flush = false;
 };
 
@@ -139,9 +136,6 @@ class WifiPanel {
   lv_obj_t *password_row;
   lv_obj_t *password_input;
   lv_obj_t *password_visibility_btn;
-#ifdef GUPPY_BOOTSTRAP
-  lv_obj_t *footer_label;
-#endif
   lv_obj_t *kb;
   std::string selected_network;
   std::string cur_network;

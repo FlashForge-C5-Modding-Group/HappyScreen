@@ -129,12 +129,9 @@ int KWebSocketClient::send_jsonrpc(const std::string &method,
 				   std::function<void(json&)> cb) {
   const auto &entry = callbacks.find(id);
   if (entry == callbacks.end()) {
-    // LOG_DEBUG("registering consume %d, %x\n", id, consumer);
     callbacks.insert({id, cb});
     // XXX: check success, remove consumer if send is unsuccessfull
     return send_jsonrpc(method, params);
-  } else {
-    // LOG_DEBUG("WARN: id %d is already register with a consumer\n", id);
   }
 
   return 0;
@@ -143,12 +140,9 @@ int KWebSocketClient::send_jsonrpc(const std::string &method,
 int KWebSocketClient::send_jsonrpc(const std::string &method, std::function<void(json&)> cb) {
   const auto &entry = callbacks.find(id);
   if (entry == callbacks.end()) {
-    // LOG_DEBUG("registering consume %d, %x\n", id, consumer);
     callbacks.insert({id, cb});
     // XXX: check success, remove consumer if send is unsuccessfull
     return send_jsonrpc(method);
-  } else {
-    // LOG_DEBUG("WARN: id %d is already register with a consumer\n", id);
   }
   return 0;
 }

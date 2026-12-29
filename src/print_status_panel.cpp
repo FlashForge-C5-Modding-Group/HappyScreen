@@ -189,8 +189,6 @@ PrintStatusPanel::~PrintStatusPanel() {
 }
 
 void PrintStatusPanel::foreground() {
-  // populate();
-
   // if there was a filament runout on resume we need to re-enable resume button
   State* s = State::get_instance();
   auto &pstate = s->get_data("/printer_state/print_stats/state"_json_pointer);

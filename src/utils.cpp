@@ -228,8 +228,4 @@ namespace KUtils {
     }
     return nullptr;
   }
-
-  size_t bytes_to_mb(size_t s) {
-    return s / 1024 / 1024;
-  }
 }  // namespace KUtils

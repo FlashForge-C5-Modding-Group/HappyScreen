@@ -2,9 +2,8 @@
 import asyncio
 
 from . import state as S
-from .state import STATE
+from .state import STATE, GcodeError
 
-ACES = "AFC_ACE2 ACE_1", "AFC_ACE ACE_1"
 SPEED = 60  # a minute passes in a second
 
 
@@ -15,12 +14,16 @@ def build(a):
             "chambers": {name: {"drying": False, "state": 0, "mode": 0, "temperature": 24, "humidity": humidity,
                                 "remaining_minutes": 0} for name, humidity in (("A", 30), ("B", 29))}}
     if a.creator5 and not a.no_ace and not a.vds:
-        STATE[ACES[a.ace_pro]] = {"ace_connected": True, "ace_status": "ready", "ace_temp": 24.0, **({} if a.ace_pro else {"ace_humidity": 41.0}),
-                      "ace_dryer": "stop", "ace_dryer_target": 0, "ace_dryer_remain": 0, "ace_dryer_duration": 0}
+        for i in range((len(a.ace_heads.split(",")) + 3) // 4):
+            pro = a.ace_pro and i == 0
+            STATE["AFC_ACE%s ACE_%d" % ("" if pro else "2", i + 1)] = {
+                "ace_connected": True, "ace_status": "ready", "ace_temp": 24.0 + i,
+                **({} if pro else {"ace_humidity": 41.0 - 6 * i}),
+                "ace_dryer": "stop", "ace_dryer_target": 0, "ace_dryer_remain": 0, "ace_dryer_duration": 0}
 
 
-def ace_object():
-    return next((name for name in ACES if name in STATE), None)
+def ace_objects():
+    return [name for name in STATE if name.startswith(("AFC_ACE ", "AFC_ACE2 "))]
 
 
 async def handle(cmd):
@@ -36,11 +39,18 @@ async def handle(cmd):
         STATE["creator5_dryer"]["chambers"] = chambers
         S.mark("creator5_dryer")
         return True
-    if cmd.name in ("AFC_ACE_DRY", "AFC_ACE_DRY_STOP") and ace_object():
+    if cmd.name in ("AFC_ACE_DRY", "AFC_ACE_DRY_STOP") and ace_objects():
+        units = {name.split(" ", 1)[1]: name for name in ace_objects()}
+        # with one unit Kalico does not need to be told which
+        unit = cmd.get("UNIT", next(iter(units)) if len(units) == 1 else "")
+        if unit not in units:
+            raise GcodeError("%s needs to know which unit: %s" % (cmd.name, " or ".join("UNIT=" + u for u in units)))
+        name = units[unit]
         minutes = cmd.get_float("DURATION", 90.0) if cmd.name == "AFC_ACE_DRY" else 0
-        STATE[ace_object()].update(ace_dryer="drying" if minutes else "stop", ace_dryer_duration=minutes * (60 if ace_object().startswith("AFC_ACE2") else 1),
-                          ace_dryer_target=cmd.get_float("TEMP", 50.0) if minutes else 0, ace_dryer_remain=minutes * 60)
-        S.mark(ace_object())
+        STATE[name].update(ace_dryer="drying" if minutes else "stop",
+                           ace_dryer_duration=minutes * (60 if name.startswith("AFC_ACE2") else 1),
+                           ace_dryer_target=cmd.get_float("TEMP", 50.0) if minutes else 0, ace_dryer_remain=minutes * 60)
+        S.mark(name)
         return True
     return False
 
@@ -65,8 +75,8 @@ async def tick():
                     c["drying"] = c["remaining_minutes"] > 0
             STATE["creator5_dryer"]["chambers"] = chambers
             S.mark("creator5_dryer")
-        if ace_object():
-            ace = STATE[ace_object()]
+        for name in ace_objects():
+            ace = STATE[name]
             drying = ace["ace_dryer"] == "drying"
             ace["ace_temp"] = toward(ace["ace_temp"], ace["ace_dryer_target"] if drying else 24.0, 3.0)
             if drying:
@@ -75,4 +85,4 @@ async def tick():
                 ace["ace_dryer_remain"] = max(0, ace["ace_dryer_remain"] - 2 * SPEED)
                 if not ace["ace_dryer_remain"]:
                     ace["ace_dryer"] = "stop"
-            S.mark(ace_object())
+            S.mark(name)

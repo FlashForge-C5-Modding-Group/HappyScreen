@@ -3,6 +3,9 @@
 
 #include "lvgl/lvgl.h"
 
+#include <utility>
+#include <vector>
+
 // The printer's screen: its framebuffer and its touch device.
 namespace LinuxPanel {
   constexpr const char *TOUCH_DEVICE = "/dev/input/event0";
@@ -23,6 +26,9 @@ namespace LinuxPanel {
   // Takes in what the device has. Whether a finger came down or up that LVGL has
   // not read yet: that can not wait for its next read, where a move can.
   bool touch_changed();
+  // Every finger that is down, with a number it keeps, where it is on the screen.
+  // LVGL has only the first one. A panel that does not tell them apart has one.
+  std::vector<std::pair<int, lv_point_t>> fingers();
 }
 
 #endif // __LINUX_PANEL_H__

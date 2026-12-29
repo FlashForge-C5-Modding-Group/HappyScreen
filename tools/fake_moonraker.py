@@ -249,6 +249,9 @@ def parse_args(argv=None):
                         "heads and an ACE on the first (use with --extruders 4)")
     g.add_argument("--vds", action="store_true", help="add FlashForge's two-chamber filament dryer, instead of the ACE")
     g.add_argument("--ace-pro", action="store_true", help="--creator5 with the first ACE Pro, which has no humidity sensor")
+    g.add_argument("--ace-heads", default="0,0,0,0", metavar="LIST",
+                   help="--creator5: the head each ACE slot feeds, - for unused. 0,1,2,3 is direct feed; "
+                        "more than four slots are more ACEs")
     g.add_argument("--no-ace", action="store_true", help="--creator5 with four direct heads instead")
     g.add_argument("--afc-multi-map", action="store_true", help="AFC enable_multiple_mapping (two tools on one lane)")
     g.add_argument("--spoolman", choices=["off", "readonly", "push", "pull"], default="push",

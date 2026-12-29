@@ -58,17 +58,6 @@ namespace KUtils {
   std::string clock_text(int64_t local, bool hours_24);
   // the same for something that ends later: "9:05 +1d" when that is tomorrow
   std::string finish_text(int64_t local_now, int64_t local_end, bool hours_24);
-  size_t bytes_to_mb(size_t s);
-
-  template<typename T, typename U> void sort_map_values(std::map<T, U> v,
-							std::vector<U> &out_vect,
-							std::function<bool(U&, U&)> sorter) {
-    for (auto &el : v) {
-      out_vect.push_back(el.second);
-    }
-
-    std::sort(out_vect.begin(), out_vect.end(), sorter);
-  };
 };
 
 #endif // __K_UTILS_H__

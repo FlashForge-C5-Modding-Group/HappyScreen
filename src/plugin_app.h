@@ -3,9 +3,11 @@
 
 #include "hv/json.hpp"
 #include "lvgl/lvgl.h"
+#include "plugin_fingers.h"
 #include "plugin_process.h"
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <sys/types.h>
 #include <vector>
@@ -26,7 +28,8 @@ class PluginApp {
 
   // parent: nullptr for one without a picture. "" or what is wrong with the props
   static std::string wrong_with(const json &props, const std::string &folder);
-  PluginApp(lv_obj_t *parent, const json &props, std::string folder, Links links);
+  // room: what the page has for it
+  PluginApp(lv_obj_t *parent, const lv_point_t &room, const json &props, std::string folder, Links links);
   ~PluginApp();
   PluginApp(const PluginApp &) = delete;
   PluginApp &operator=(const PluginApp &) = delete;
@@ -37,6 +40,7 @@ class PluginApp {
   void stop();
   std::string send(json value);  // to the program; "" or why not
   void set_printing(bool on);
+  void set_arguments(const json &list);  // from its next start on
 
   // For the thread that has the processes. Starts, ends and limits it, and asks for
   // the next picture; when to call again
@@ -56,6 +60,8 @@ class PluginApp {
   void say(json event);
   void show(const json &op);
   void touched(lv_event_t *e);
+  void say_touch(int finger, const lv_point_t &at, bool down);
+  lv_point_t in_picture(const lv_point_t &at) const;
   void hint_text(const std::string &text);
   double period() const;
 
@@ -82,6 +88,7 @@ class PluginApp {
   double checked = 0, used = 0;
   int heavy = 0;
   int last_x = -1, last_y = -1;
+  std::unique_ptr<PluginFingers> fingers;  // for one that wants more than one
 };
 
 #endif  // __PLUGIN_APP_H__

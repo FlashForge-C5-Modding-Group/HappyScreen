@@ -13,6 +13,10 @@ namespace Accent {
 // the first is the one it comes with
 constexpr const char *PRESETS[] = {"0x3B93C4", "0x6A7FDB", "0x9A6BCB", "0xD0557F",
                                    "0xD9772B", "0xA98518", "0x4C9F50", "0x2A9D8F"};
+// and those of the second colour. It comes as the red, and as the orange from
+// OpenCreator: too bright for white text, which paint() sees to.
+constexpr const char *SECOND_PRESETS[] = {"0xF44336", "0x3B93C4", "0x6A7FDB", "0x9A6BCB",
+                                          "0xFF9800", "0xA98518", "0x4C9F50", "0x2A9D8F"};
 
 constexpr uint32_t DARK_CARD = 0x2A2F36, WHITE = 0xFFFFFF;
 

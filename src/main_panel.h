@@ -99,16 +99,6 @@ class MainPanel : public NotifyConsumer {
   void open_filament_tab();
   void handle_emergency_cb(lv_event_t *event);
 
-  lv_obj_t *create_button(lv_obj_t *parent,
-			  const void *btn_img,
-			  const char* text,
-			  lv_event_cb_t cb);
-
-  lv_obj_t *create_heater_info(lv_obj_t *parent,
-			       const void *heater_img,
-			       const char* text,
-			       lv_color_t color);
-  
   static void _handle_homing_cb(lv_event_t *event) {
     MainPanel *panel = (MainPanel*)event->user_data;
     panel->handle_homing_cb(event);
@@ -144,6 +134,7 @@ class MainPanel : public NotifyConsumer {
   void create_home_widgets();
   void new_greeting();
   void next_greeting();
+  void fit_idle_card();
   // here, where a zone was chosen; false while the clock is not set
   static bool local_date(std::tm *date);
   void poke_greeting();
@@ -267,6 +258,8 @@ class MainPanel : public NotifyConsumer {
   lv_obj_t *hero;
   lv_obj_t *greeting = nullptr;  // on the card shown while nothing prints
   lv_obj_t *greeting_hint = nullptr;
+  lv_obj_t *last_name = nullptr;  // in place of both on a narrow card
+  lv_obj_t *idle_buttons = nullptr;
   lv_obj_t *again_btn = nullptr;
   lv_obj_t *forget_btn = nullptr;  // puts it away until the next print
   std::string last_print;  // its file, "" when there is none

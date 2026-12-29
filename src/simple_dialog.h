@@ -29,7 +29,6 @@ struct SimpleDialogContext {
 static inline bool is_simple_dialog(lv_obj_t *obj) {
     return lv_obj_get_user_flag(obj, 1);
 }
-static inline lv_obj_t *simple_dialog_title(lv_obj_t *mbox) { return lv_obj_get_child(mbox, 0); }
 static inline lv_obj_t *simple_dialog_content(lv_obj_t *mbox) { return lv_obj_get_child(mbox, 1); }
 static inline lv_obj_t *simple_dialog_text(lv_obj_t *mbox) { return lv_obj_get_child(simple_dialog_content(mbox), 0); }
 static inline lv_obj_t *simple_dialog_buttons(lv_obj_t *mbox) { return lv_obj_get_child(mbox, 2); }

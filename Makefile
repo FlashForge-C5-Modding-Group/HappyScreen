@@ -50,7 +50,7 @@ DEPS_LIB_DIR	= $(DEPS_DIR)/lib
 LIBHV_A			= $(DEPS_LIB_DIR)/libhv.a
 WPA_CLIENT_A	= $(DEPS_LIB_DIR)/libwpa_client.a
 LIBHV_INPUTS	:= $(shell find libhv \( -path libhv/include -o -path libhv/lib \) -prune -o -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' -o -name 'Makefile*' -o -name 'config.mk' \) -print)
-WPA_CLIENT_INPUTS := $(shell find wpa_supplicant -type f \( -name '*.c' -o -name '*.h' -o -name 'Makefile*' -o -name '.config' \))
+WPA_CLIENT_SRCS	:= $(addprefix wpa_supplicant/src/,common/wpa_ctrl.c utils/os_unix.c utils/common.c utils/wpa_debug.c)
 LDFLAGS 		?= -static -Wl,--gc-sections -lm -L$(DEPS_LIB_DIR) -l:libhv.a -latomic -lpthread -L$(DEPS_LIB_DIR) -l:libwpa_client.a -lstdc++fs
 BIN 			= happyscreen
 BUILD_DIR 		?= ./build
@@ -182,7 +182,7 @@ TARGET 			= $(addprefix $(BUILD_OBJ_DIR)/, $(patsubst ./%, %, $(OBJS)))
 INC 				:= -I$(BUILD_DIR)/gen -I./ -I./lvgl/ -I./lv_touch_calibration -I./fmt/include -I$(DEPS_DIR)/include -I./wpa_supplicant/src/common
 LDLIBS	 			:= -lm
 
-DEFINES				+= -D _GNU_SOURCE -DSPDLOG_COMPILED_LIB
+DEFINES				+= -D _GNU_SOURCE
 
 ifdef GUPPY_SDL
 SDL_CFLAGS := $(shell pkg-config --cflags sdl2 2>/dev/null)
@@ -228,11 +228,13 @@ $(LIBHV_A): $(LIBHV_INPUTS)
 	@cp libhv/lib/libhv.a $(LIBHV_A)
 	@cp -r libhv/include $(DEPS_DIR)/
 
-$(WPA_CLIENT_A): $(WPA_CLIENT_INPUTS)
-	$(MAKE) -C wpa_supplicant/wpa_supplicant clean
-	$(MAKE) -C wpa_supplicant/wpa_supplicant -j$$(nproc) libwpa_client.a
-	@mkdir -p $(DEPS_LIB_DIR)
-	@cp wpa_supplicant/wpa_supplicant/libwpa_client.a $(WPA_CLIENT_A)
+# of wpa_supplicant (2.12.2) only what talks to it: these files and what they include
+$(WPA_CLIENT_A): $(WPA_CLIENT_SRCS) $(wildcard wpa_supplicant/src/*/*.h)
+	@mkdir -p $(DEPS_LIB_DIR) $(DEPS_DIR)/wpa
+	@rm -f $@ $(DEPS_DIR)/wpa/*.o
+	$(foreach c,$(WPA_CLIENT_SRCS),$(CC) -Os -ffunction-sections -fdata-sections -Iwpa_supplicant/src -Iwpa_supplicant/src/utils \
+		-DCONFIG_CTRL_IFACE -DCONFIG_CTRL_IFACE_UNIX -c $(c) -o $(DEPS_DIR)/wpa/$(notdir $(c:.c=.o)) &&) true
+	$(AR) crs $@ $(DEPS_DIR)/wpa/*.o
 
 # Without what would take a plugin out of its limits (the C interface), and with
 # what stops compiled code that does not end, and with what it has of Lua 5.2. In a
@@ -293,7 +295,7 @@ libhvclean:
 	rm -rf $(DEPS_DIR)/include
 
 wpaclean:
-	$(MAKE) -C wpa_supplicant/wpa_supplicant clean
+	rm -rf $(DEPS_DIR)/wpa
 	rm -f $(WPA_CLIENT_A)
 
 clean:

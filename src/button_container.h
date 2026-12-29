@@ -20,18 +20,10 @@ class ButtonContainer {
 
   lv_obj_t *get_container();
   lv_obj_t *get_button();
-  // Stand as tall as another control sharing this tile's row. The row is
-  // content-sized in the panels that need this, so stretching into it would be
-  // circular -- it is deriving its height from us. Measuring settles it, which
-  // needs the layout resolved first, hence the root.
-  void match_height(lv_obj_t *root, lv_obj_t *other);
   // Lay the tile out as icon over label using the theme's shared icon size:
   // no box, and the icon turns the accent colour when pressed.
   void use_plain();
-  // A tile pinned to the parent's bottom-right corner, over the content:
-  // the Back button on panels whose content is a list rather than a grid.
-  void float_bottom_right();
-  static int float_w();  // the width of such a tile
+  static int float_w();
   void disable();
   void enable();
   void hide();

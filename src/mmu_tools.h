@@ -35,10 +35,11 @@ double mmu_colour_distance(const std::string &a, const std::string &b);
 static const double MMU_COLOUR_MISMATCH = 30;  // not the same colour: warn
 
 bool mmu_has_filament(const MmuSlot &slot);
+// The other slots that go into the same head, through an adapter: multiplexing.
+// None when the slot has a head to itself (direct feed), or there is one head only.
+std::vector<size_t> mmu_sharing_head(const std::vector<MmuSlot> &slots, size_t idx);
 // the slot whose map holds T<tool>, -1 if none
 int mmu_slot_for_tool(const std::vector<MmuSlot> &slots, int tool);
-// the slots holding spoolman spool <spool_id>, in order; none for a negative id
-std::vector<int> mmu_slots_with_spool(const std::vector<MmuSlot> &slots, int spool_id);
 
 // The slot to print each tool from, -1 for none. A tool stays where it is
 // mapped when that slot holds its material and colour; the rest take the

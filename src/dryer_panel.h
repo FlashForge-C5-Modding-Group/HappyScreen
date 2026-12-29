@@ -82,6 +82,8 @@ class DryerPanel {
   void build();
   void refresh();
   void add_card(size_t index);
+  // more than fit one under the other: two side by side, with less said
+  bool compact() const { return page == Page::Ace && aces.size() > 2; }
   void show_progress(Card &card, const Box &box);
   void press(size_t index);
   void stop(const Box &box);

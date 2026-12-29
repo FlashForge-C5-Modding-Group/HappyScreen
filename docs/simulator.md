@@ -74,6 +74,7 @@ Useful `SIM_ARGS` flags (`python3 tools/fake_moonraker.py --help` lists all):
 | `--update MODE` | COSMOS update check: `none`, `ok`, `fail`, `refuse`, `nightly`, `invalid`, `busy`, `missing`; a comma-separated list moves on each refresh |
 | `--klippy STATE` | Start `ready`, `shutdown` or `disconnected` |
 | `--afc-multi-map` | AFC `enable_multiple_mapping` |
+| `--ace-heads LIST` | With `--creator5`, the head (0-3) each ACE slot feeds, `-` for none. Four to a unit: `0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3` is four ACEs. Every head keeps its own lane loaded |
 | `--creator5` | A Creator 5's AFC lanes: three heads fed directly and an ACE on the first (with `--extruders 4`, `SIM_SPOOLMAN=off`) |
 | `--message TEXT`, `--message-type error` | Seed the AFC message queue |
 | `--spoolman-lanes 1,3` | Give AFC lanes a Spoolman spool |

@@ -47,6 +47,7 @@ enum {
 typedef struct {
   int kind;
   int x, y, down;     /* a touch, in the picture's pixels */
+  int finger;         /* which one: 0, unless the app asked for several */
   const char *json;   /* a message as json, until the next event */
 } happy_event;
 
@@ -134,6 +135,7 @@ static inline int happy_next(happy_app *app, happy_event *event, int ms) {
     event->x = happy_int_(line, "x");
     event->y = happy_int_(line, "y");
     event->down = happy_int_(line, "down");
+    event->finger = happy_int_(line, "finger");
   } else if (event->kind == HAPPY_MESSAGE) {
     char *value = (char *)happy_find_(line, "value");
     if (value != NULL) {

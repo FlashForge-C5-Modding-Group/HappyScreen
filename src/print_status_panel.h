@@ -46,7 +46,6 @@ class PrintStatusPanel : public NotifyConsumer {
 
   void consume(json &j);
   void update_time_progress(uint32_t time_passed);
-  void update_flow_rate(double filament_used);
   void update_layers(const json &info);
   int max_layer(const json &info);
   int current_layer(const json &info);
@@ -110,8 +109,6 @@ class PrintStatusPanel : public NotifyConsumer {
   bool new_print_ = false;   // begun, and not on this page yet
 
   // flow rate
-  std::time_t flow_ts;
-  double last_filament_used;
   double filament_diameter;
   double flow;
   int extruder_target;

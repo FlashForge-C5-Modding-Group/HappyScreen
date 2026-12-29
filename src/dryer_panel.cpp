@@ -51,13 +51,35 @@ static std::string ace_name(const std::string &object) {
 
 // what is in the slots of a unit, as AFC has it, or in all of them
 static std::vector<DryerPanel::Box::Spool> spools_of(const json &printer, const std::string *unit) {
-  std::vector<DryerPanel::Box::Spool> spools;
+  std::vector<std::pair<int, DryerPanel::Box::Spool>> found;  // by the number on the unit: lane10 comes before lane9
   for (auto lane = printer.begin(); lane != printer.end(); ++lane) {
     if (lane.key().rfind("AFC_lane ", 0) == 0 && lane->is_object() && (unit == nullptr || text(*lane, "unit") == *unit)) {
-      spools.push_back({text(*lane, "material"), text(*lane, "spool_vendor"), text(*lane, "color"), yes(*lane, "prep") || yes(*lane, "load")});
+      found.push_back({static_cast<int>(number(*lane, "lane")),
+                       {text(*lane, "material"), text(*lane, "spool_vendor"), text(*lane, "color"), yes(*lane, "prep") || yes(*lane, "load")}});
     }
   }
+  std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+  std::vector<DryerPanel::Box::Spool> spools;
+  for (auto &spool : found) {
+    spools.push_back(std::move(spool.second));
+  }
   return spools;
+}
+
+// The units as AFC lists them ("ACE2 ACE_1"), which is how the filament page counts them.
+static std::vector<std::string> aces_in_order(const json &printer) {
+  std::vector<std::string> names;
+  const auto afc = printer.find("AFC");
+  if (afc != printer.end() && afc->is_object() && afc->contains("units") && (*afc)["units"].is_array()) {
+    for (const json &unit : (*afc)["units"]) {
+      const std::string name = unit.is_string() ? unit.get<std::string>() : "";
+      const size_t space = name.find(' ');
+      if (name.rfind("ACE", 0) == 0 && space != std::string::npos) {
+        names.push_back(name.substr(space + 1));
+      }
+    }
+  }
+  return names;
 }
 
 void DryerPanel::detect() {
@@ -118,8 +140,12 @@ void DryerPanel::read() {
       units.push_back(box);
     }
   }
+  const std::vector<std::string> order = printer.is_object() ? aces_in_order(printer) : std::vector<std::string>();
+  const auto place = [&order](const Box &box) { return std::find(order.begin(), order.end(), box.name) - order.begin(); };
+  std::stable_sort(units.begin(), units.end(), [&](const Box &a, const Box &b) { return place(a) < place(b); });
   for (size_t i = 0; i < units.size(); i++) {
-    units[i].title = units.size() > 1 ? fmt::format("ACE {}", i + 1) : "ACE";
+    const size_t at = place(units[i]) < static_cast<long>(order.size()) ? place(units[i]) : i;
+    units[i].title = std::max(units.size(), order.size()) > 1 ? fmt::format("ACE {}", at + 1) : "ACE";
   }
   aces = std::move(units);
 
@@ -288,7 +314,9 @@ void DryerPanel::build() {
   auto *list = create_row(body);
   lv_obj_set_width(list, LV_PCT(100));
   lv_obj_set_flex_grow(list, 1);
-  lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+  const bool pairs = compact() && !tall();
+  lv_obj_set_flex_flow(list, pairs ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+  lv_obj_update_layout(body);  // half of the height, for the cards of a pair
   for (size_t i = 0; i < shown().size(); i++) {
     add_card(i);
   }
@@ -323,22 +351,33 @@ DryerPanel::Box DryerPanel::both() const {
 void DryerPanel::add_card(size_t index) {
   const Box &box = shown()[index];
   Card card;
-  auto *frame = lv_obj_create(lv_obj_get_child(body, 0));
+  const bool small = compact(), pair = page == Page::Ace && aces.size() == 2;
+  auto *list = lv_obj_get_child(body, 0);
+  auto *frame = lv_obj_create(list);
   lv_obj_add_style(frame, &styles().row_card, 0);
   lv_obj_set_scrollable(frame, false);
-  lv_obj_set_width(frame, LV_PCT(100));
-  lv_obj_set_style_min_height(frame, scale_r(box.spools.empty() ? 72 : 130), 0);
-  lv_obj_set_style_max_height(frame, scale_r(box.spools.empty() ? 110 : 220), 0);
-  lv_obj_set_flex_grow(frame, 1);
+  if (small && !tall()) {
+    lv_obj_set_size(frame, (lv_obj_get_content_width(list) - gap()) / 2,
+                    std::max<int32_t>(scale_r(90), (lv_obj_get_content_height(list) - gap()) / 2));
+  } else {
+    lv_obj_set_width(frame, LV_PCT(100));
+    lv_obj_set_style_min_height(frame, scale_r(box.spools.empty() ? 72 : small ? 90 : pair ? 112 : 130), 0);
+    lv_obj_set_style_max_height(frame, scale_r(box.spools.empty() ? 110 : 220), 0);
+    lv_obj_set_flex_grow(frame, 1);
+  }
   lv_obj_set_flex_flow(frame, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(frame, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_hor(frame, 2 * gap(), 0);
+  lv_obj_set_style_pad_hor(frame, (small ? 1 : 2) * gap(), 0);
+  if (small) {
+    lv_obj_set_style_pad_ver(frame, scale_r(3), 0);
+    lv_obj_set_style_pad_row(frame, scale_r(2), 0);
+  }
 
   auto *row = create_row(frame);
   lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(row, 2 * gap(), 0);
+  lv_obj_set_style_pad_column(row, (small ? 1 : 2) * gap(), 0);
 
   auto *column = create_row(row);
   lv_obj_set_size(column, 0, LV_SIZE_CONTENT);
@@ -347,7 +386,7 @@ void DryerPanel::add_card(size_t index) {
   lv_obj_set_style_pad_row(column, 0, 0);
   auto *title = lv_label_create(column);
   (lv_label_set_text)(title, box.title.c_str());
-  lv_obj_set_style_text_font(title, scale_font(20), 0);
+  lv_obj_set_style_text_font(title, scale_font(small ? 14 : 20), 0);
   card.status = lv_label_create(column);
   lv_obj_set_width(card.status, LV_PCT(100));
   lv_obj_set_style_text_font(card.status, scale_font(12), 0);
@@ -370,8 +409,26 @@ void DryerPanel::add_card(size_t index) {
     fit_text(figure);
     return figure;
   };
-  card.humidity = box.humidity < 0 ? nullptr : value("Humidity");
-  card.temperature = value("Temperature");
+  if (small) {  // the figures say what they are by their signs
+    auto *figures = create_row(row);
+    lv_obj_set_size(figures, 0, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(figures, 2);
+    lv_obj_set_flex_flow(figures, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(figures, 0, 0);
+    const auto figure = [&] {
+      auto *label = lv_label_create(figures);
+      lv_obj_set_width(label, LV_PCT(100));
+      lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
+      lv_obj_set_style_text_font(label, scale_font(12), 0);
+      fit_text(label);
+      return label;
+    };
+    card.temperature = figure();
+    card.humidity = box.humidity < 0 ? nullptr : figure();
+  } else {
+    card.humidity = box.humidity < 0 ? nullptr : value("Humidity");
+    card.temperature = value("Temperature");
+  }
 
   card.button = create_text_btn(row, "Dry", [](lv_event_t *e) {
     auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
@@ -382,7 +439,7 @@ void DryerPanel::add_card(size_t index) {
       }
     }
   }, this);
-  lv_obj_set_size(card.button, scale_w(86), touch_h());
+  lv_obj_set_size(card.button, scale_w(small ? 64 : 86), touch_h());
 
   card.progress = create_row(frame);
   lv_obj_set_size(card.progress, LV_PCT(100), LV_SIZE_CONTENT);
@@ -411,11 +468,12 @@ void DryerPanel::add_card(size_t index) {
       lv_obj_set_style_pad_row(slot, scale_r(3), 0);
       lv_color_t colour;
       const bool known = parse_colour(spool.colour, &colour) && spool.filled;
-      paint_spool(create_spool(slot, scale_r(38)), colour, known);
+      paint_spool(create_spool(slot, scale_r(small ? 22 : pair ? 30 : 38)), colour, known);
       auto *label = lv_label_create(slot);
       (lv_label_set_text)(label, !spool.filled ? I18n::tr("Empty") : spool.material.empty() ? I18n::tr("Not set") : spool.material.c_str());
       auto *vendor = lv_label_create(slot);
       (lv_label_set_text)(vendor, spool.filled ? spool.vendor.c_str() : "");
+      lv_obj_set_hidden(vendor, small);
       for (auto *line : {label, vendor}) {
         lv_obj_set_width(line, LV_PCT(100));
         lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
@@ -483,8 +541,9 @@ void DryerPanel::refresh() {
     any = any || box.drying;
     std::string status = I18n::tr(!box.connected ? "Not connected" : !usable ? box.problem.c_str() : box.drying ? "Drying" : "Idle");
     if (box.drying && box.minutes_left > 0) {
-      status += box.minutes_left < 60 ? fmt::format("  {}m", box.minutes_left)
-                                      : fmt::format("  {}h {}m", box.minutes_left / 60, box.minutes_left % 60);
+      const std::string left = box.minutes_left < 60 ? fmt::format("{}m", box.minutes_left)
+                                                     : fmt::format("{}h {}m", box.minutes_left / 60, box.minutes_left % 60);
+      status = compact() ? left : status + "  " + left;
     }
     set_label_if_changed(card.status, status.c_str());
     lv_obj_set_style_text_color(card.status, box.drying ? col(WARNING) : usable ? col(SUCCESS) : col(TEXT_DIM), 0);

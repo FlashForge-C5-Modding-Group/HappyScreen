@@ -55,9 +55,9 @@ only after a `show`.
 
 | From the screen, `e` | With |
 | --- | --- |
-| `start` | Always the first. `api` (1), `width` and `height` (0 without an area), `printing`, `open`, `data`: a folder for files |
+| `start` | Always the first. `api` (2), `width` and `height` (0 without an area), `printing`, `open`, `data`: a folder for files |
 | `draw` | The screen is ready for a picture. Comes again after the next `show` |
-| `touch` | `x`, `y`, `down`. While the finger moves it comes again, and positions that were not read in time are left out |
+| `touch` | `x`, `y`, `down`, and `finger`: which one, for an app with `fingers`. While the finger moves it comes again, and positions that were not read in time are left out |
 | `message` | `value`: what Lua sent |
 | `open`, `close` | The page, for an app with `background` |
 | `print` | `value`: whether one runs |

@@ -30,7 +30,7 @@
 
 namespace {
 
-constexpr int API = 1;
+constexpr int API = 2;
 // what a native app has to be built for
 constexpr const char *ARCH =
 #if defined(__mips__)
@@ -644,6 +644,9 @@ void Plugins::give(Plugin &plugin, json event) {
   if (kind == "watch" || kind == "touch" || kind == "frame" || kind == "change" || kind == "print") {
     for (auto it = plugin.events.rbegin(); it != plugin.events.rend(); ++it) {
       if (it->value("e", "") != kind || it->value("id", 0) != event.value("id", 0)) {
+        continue;
+      }
+      if (kind == "touch" && (*it)["finger"] != event["finger"]) {
         continue;
       }
       if (kind == "touch" && (*it)["down"] != event["down"]) {

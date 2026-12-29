@@ -120,19 +120,41 @@ class MmuPanel : public NotifyConsumer {
   };
 
  private:
+  // What a card stands for: a slot, a head, or both when the head has its own spool.
+  struct Place {
+    int slot = -1;
+    int head = -1;
+  };
+  struct Page {
+    std::vector<Place> rows[2];
+    size_t pages = 1;
+    bool wired = false;  // the units' slots above, the heads below, and wires between
+    std::vector<int> shares;  // of the width, a head each, when every head is a column with its slots in it
+  };
   struct Card {
+    Place place;
     lv_obj_t *cont;
-    lv_obj_t *title;
-    lv_obj_t *spool;
+    lv_obj_t *title;     // NULL on a line without the room
+    lv_obj_t *feed;      // direct or multiplexed, NULL where it is not said
+    lv_obj_t *spool;     // NULL on a line, and on a head without a spool, which has a nozzle
+    lv_obj_t *nozzle;
+    lv_obj_t *swatch;    // the colour of a line in a head's column; NULL on the others
+    bool many;           // of those, one of so many that it has to be brief
     lv_obj_t *material;
     lv_obj_t *vendor;    // NULL while no slot has one
-    lv_obj_t *left;      // a bar of what remains
+    lv_obj_t *left;      // a bar of what remains, NULL on a line
     lv_obj_t *left_text;
   };
 
   void refresh();
   void populate();
-  void rebuild_grid(size_t page_count);
+  Page page(size_t number) const;
+  void rebuild_grid(const Page &page);
+  void dress_card(lv_obj_t *box);
+  void build_line(Card &card, lv_obj_t *parent);
+  int loaded_into(int head) const;  // the unit's slot in a head, -1 for none
+  void draw_wires(lv_event_t *e) const;
+  void draw_columns(lv_layer_t *layer) const;
   void update_nav(size_t total_pages);
 
   // Full-screen native panels
@@ -160,6 +182,7 @@ class MmuPanel : public NotifyConsumer {
   std::unique_ptr<ButtonContainer> spoolman_btn;
   bool spoolman_available = false;
   lv_obj_t *cards_row1;
+  lv_obj_t *wires;
   lv_obj_t *cards_row2;
   lv_obj_t *nav_row;
   lv_obj_t *nav_prev_btn;
@@ -167,8 +190,8 @@ class MmuPanel : public NotifyConsumer {
   lv_obj_t *nav_label;
   std::vector<Card> visible_cards;
   size_t current_page;
-  bool built_vendors = false;
-  size_t built_page_count; // card count the current grid was built for
+  std::string built_shape;  // what the current cards were built for
+  std::string wires_shown;
 
   // Full-Screen Native Spool Edit Panel (attached to lv_screen_active())
   lv_obj_t *edit_panel_cont;
@@ -177,6 +200,7 @@ class MmuPanel : public NotifyConsumer {
   lv_obj_t *edit_material_lbl;
   lv_obj_t *edit_colour_lbl;
   lv_obj_t *edit_left_lbl;     // grams and percent
+  lv_obj_t *edit_feed_lbl;     // which slots share its head
   lv_obj_t *edit_backup_lbl;   // which slots stand in for which
   // built with the edit screen rather than in the constructor, hence pointers
   std::unique_ptr<ButtonContainer> edit_load_btn;    // Load, Swap or Unload

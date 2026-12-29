@@ -3112,6 +3112,44 @@ static void test_dryers() {
     assert(sent.back() == (pla ? "AFC_ACE_DRY UNIT=two TEMP=55 DURATION=480" : "AFC_ACE_DRY UNIT=two TEMP=70 DURATION=480"));
   }
 
+  // Four units: each by the number AFC gives it, whatever its kind, with its slots in
+  // order past lane 9, and a dryer of its own.
+  json four = {{"AFC", {{"units", {"ACE2 left", "ACE2 back", "ACE old", "ACE2 right", "Toolchanger Tools"}}}}};
+  for (const char *unit : {"AFC_ACE2 left", "AFC_ACE2 back", "AFC_ACE old", "AFC_ACE2 right"}) {
+    four[unit] = {{"ace_connected", true}, {"ace_dryer", "stop"}, {"ace_temp", 25}, {"ace_humidity", 40}};
+  }
+  for (int i = 0; i < 16; i++) {
+    const char *units[] = {"left", "back", "old", "right"};
+    four["AFC_lane lane" + std::to_string(i + 1)] = {{"unit", units[i / 4]}, {"lane", i % 4 + 1}, {"prep", true},
+                                                     {"material", "M" + std::to_string(i + 1)}};
+  }
+  report(four);
+  panel.detect();
+  panel.attach(tab, true);
+  panel.show(false);
+  const auto &all_four = panel.units(false);
+  assert(all_four.size() == 4);
+  for (size_t i = 0; i < 4; i++) {
+    assert(all_four[i].title == "ACE " + std::to_string(i + 1) && all_four[i].spools.size() == 4);
+    for (size_t k = 0; k < 4; k++) {
+      assert(all_four[i].spools[k].material == "M" + std::to_string(4 * i + k + 1));
+    }
+  }
+  assert(all_four[2].name == "old");
+  lv_obj_update_layout(tab);
+  for (int i = 0; i < 4; i++) {  // all in sight
+    auto *title = find_label(tab, ("ACE " + std::to_string(i + 1)).c_str());
+    assert(title && (screen_width == 480 || lv_obj_is_visible(title)));
+  }
+  panel.start(all_four[2], 50, 4, false);
+  assert(sent.back() == "AFC_ACE_DRY UNIT=old TEMP=50 DURATION=240");
+  // one that has not answered yet does not change the others' numbers
+  four["AFC_ACE2 left"]["ace_connected"] = false;
+  DryerPanel later([](const std::string &) {});
+  report(four);
+  later.detect();
+  assert(later.units(false).size() == 3 && later.units(false)[0].title == "ACE 2");
+
   // a VDS only without an ACE
   report({{"creator5_dryer", vds}});
   panel.detect();

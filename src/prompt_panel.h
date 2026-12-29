@@ -67,7 +67,6 @@ class PromptPanel : public NotifyConsumer {
         lv_obj_t *info_label = NULL;
         lv_obj_t *z_min_label = NULL;
         lv_obj_t *z_max_label = NULL;
-        lv_obj_t *promptpanel_cont;
         lv_obj_t *prompt_cont;
         lv_obj_t *box;
         lv_obj_t *flex;

@@ -71,11 +71,7 @@ std::string cfg_hex(const char *key) {
   if (!s.empty()) {
     LOG_ERROR("[theme] {}: '{}' is not a hex colour like 0x2196F3", key, s);
   }
-#ifdef GUPPY_BOOTSTRAP
-  return "";  // has a palette of its own, set_palette()
-#else
   return FirstConfig::default_value(key);
-#endif
 }
 
 lv_color_t cfg_col(const char *key) { return lv_color_hex(std::strtoul(cfg_hex(key).c_str(), NULL, 16)); }
@@ -84,11 +80,6 @@ namespace {
 lv_color_t cache[COLOUR_COUNT];
 bool ready = false;
 }  // namespace
-
-void set_palette(const lv_color_t (&palette)[COLOUR_COUNT]) {
-  std::copy(std::begin(palette), std::end(palette), cache);
-  ready = true;
-}
 
 lv_color_t col(Colour c) {
   if (!ready) {
@@ -853,8 +844,6 @@ void fit_first_icon(lv_event_t *e) {
 int touch_h() { return scale_r(44); }
 
 int action_icon_size() { return scale_r(34); }
-
-int action_tile_h() { return scale_r(76); }
 
 int slider_h() { return scale_r(16); }
 int knob_overhang(int track_h) { return track_h / 2 + knob_pad(); }
