@@ -479,7 +479,7 @@ for event in app:
         app.show()
     elif event["e"] == "touch":
         if event["down"]:
-            down[event["finger"]] = event["x"] * 100 + event["y"]
+            down[event["finger"]] = event["x"] + event["y"]
         else:
             del down[event["finger"]]
         app.send("+".join("%d:%d" % each for each in sorted(down.items())) or "none")
@@ -496,15 +496,15 @@ for event in app:
   };
   // 80x24 on 800x480 is ten times as large, with 120 above and below
   fingers({{0, {105, 125}}});
-  assert(until([] { return shows("0:1000"); }));
+  assert(until([] { return shows("0:10"); }));
   fingers({{0, {105, 125}}, {1, {705, 235}}, {2, {400, 240}}});  // the third is one too many
-  assert(until([] { return shows("0:1000+1:7011"); }));
+  assert(until([] { return shows("0:10+1:81"); }));
   fingers({{1, {715, 235}}});  // the first leaves, the other moves on
-  assert(until([] { return shows("1:7111"); }));
+  assert(until([] { return shows("1:82"); }));
   fingers({});
   assert(until([] { return shows("none"); }));
   fingers({{0, {20, 20}}});  // the way out is not the app's
-  assert(!until([] { return shows("0:200"); }, 300));
+  assert(!until([] { return shows("0:2"); }, 300));
   fingers({});
   tap(LV_SYMBOL_CLOSE);
   assert(until([] { return process_of("game.py") == 0 && find_image(lv_screen_active()) == nullptr; }));

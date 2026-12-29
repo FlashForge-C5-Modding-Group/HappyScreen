@@ -27,9 +27,14 @@ namespace Engine2D {
   // For all of them. False when the engine failed, and what it had is not drawn.
   bool wait();
 
-  // A picture with alpha, in the engine's memory if there is any
-  lv_draw_buf_t *create_picture(uint32_t w, uint32_t h);
-  // Has LVGL leave such pictures to the engine, on a display that draws into its memory
+  // A picture in the engine's memory if there is any, and elsewhere if not
+  lv_draw_buf_t *create_picture(uint32_t w, uint32_t h, lv_color_format_t format = LV_COLOR_FORMAT_ARGB8888);
+  // Makes one picture as large as another, both XRGB8888: each pixel the nearest, or a mix
+  // when smooth, which takes three times as long. False when it can't, or its driver is
+  // older. Until wait(), leave from alone and draw to only with the engine.
+  bool scale(const lv_draw_buf_t *from, const lv_draw_buf_t *to, bool smooth);
+  // Has LVGL leave previews and pictures as above to the engine, on a display that draws
+  // into its memory
   void draw_pictures();
 }
 

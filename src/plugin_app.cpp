@@ -1,5 +1,6 @@
 #ifdef HAPPY_PLUGINS
 #include "plugin_app.h"
+#include "engine_2d.h"
 #include "logger.h"
 #include "message_log.h"
 #include "plugin_ui.h"
@@ -116,6 +117,7 @@ PluginApp::PluginApp(lv_obj_t *parent, const lv_point_t &room, const json &props
   , links(std::move(l))
   , pictures(std::clamp(number(props, "fps", 30), 1.0, 60.0))
   , most_memory_kb(static_cast<long>(std::clamp(number(props, "memory", 32), 4.0, 256.0) * 1024))
+  , smooth(props.value("smooth", json()) == true)
   , background(parent == nullptr || props.value("background", json()) == true)
   , wanted(background)
 {
@@ -274,7 +276,10 @@ std::string PluginApp::begin() {
       return "No memory for its picture (" + why + ")";
     }
     void *at = mmap(nullptr, drawn_size, PROT_READ, MAP_SHARED, how.picture, 0);
-    shown = lv_draw_buf_create(static_cast<uint32_t>(shown_w), static_cast<uint32_t>(shown_h), LV_COLOR_FORMAT_XRGB8888, LV_STRIDE_AUTO);
+    shown = Engine2D::create_picture(static_cast<uint32_t>(shown_w), static_cast<uint32_t>(shown_h), LV_COLOR_FORMAT_XRGB8888);
+    if (shown_w != width && Engine2D::ready()) {
+      unscaled = Engine2D::create_picture(static_cast<uint32_t>(width), static_cast<uint32_t>(height), LV_COLOR_FORMAT_XRGB8888);
+    }
     if (at == MAP_FAILED || shown == nullptr) {
       close(how.picture);
       if (at != MAP_FAILED) {
@@ -312,9 +317,12 @@ void PluginApp::end() {
     lv_obj_delete(image);
     image = nullptr;
   }
-  if (shown != nullptr) {
-    lv_draw_buf_destroy(shown);
-    shown = nullptr;
+  Engine2D::wait();  // what it still draws in them
+  for (auto **picture : {&shown, &unscaled}) {
+    if (*picture != nullptr) {
+      lv_draw_buf_destroy(*picture);
+      *picture = nullptr;
+    }
   }
   if (drawn != nullptr) {
     munmap(const_cast<uint32_t *>(drawn), drawn_size);
@@ -443,6 +451,40 @@ void PluginApp::show(const json &op) {
   if (x1 == x2 || y1 == y2) {
     return;
   }
+  Engine2D::wait();  // the last one may still be on its way from here to there
+  if (!enlarge()) {
+    copy(x1, y1, x2, y2);
+  }
+  if (image == nullptr) {
+    image = lv_image_create(obj);
+    lv_obj_set_clickable(image, false);
+    lv_obj_set_ignore_layout(image, true);
+    lv_image_set_src(image, shown);
+    hint_text("");
+    return;
+  }
+  lv_area_t changed = {image->coords.x1 + x1, image->coords.y1 + y1, image->coords.x1 + x2 - 1, image->coords.y1 + y2 - 1};
+  lv_obj_invalidate_area(image, &changed);
+}
+
+// By the 2D engine, all of it: a part would take no less of the processor's time
+bool PluginApp::enlarge() {
+  if (unscaled == nullptr) {
+    return false;
+  }
+  const size_t row = static_cast<size_t>(width) * sizeof(uint32_t);
+  for (int y = 0; y < height; y++) {
+    std::memcpy(unscaled->data + static_cast<size_t>(y) * unscaled->header.stride, drawn + static_cast<size_t>(y) * static_cast<size_t>(width), row);
+  }
+  if (Engine2D::scale(unscaled, shown, smooth)) {
+    return true;
+  }
+  lv_draw_buf_destroy(unscaled);
+  unscaled = nullptr;
+  return false;
+}
+
+void PluginApp::copy(int x1, int y1, int x2, int y2) {
   const uint32_t *before = nullptr;
   const uint32_t *made = nullptr;
   for (int y = y1; y < y2; y++) {
@@ -460,16 +502,6 @@ void PluginApp::show(const json &op) {
     before = from;
     made = to;
   }
-  if (image == nullptr) {
-    image = lv_image_create(obj);
-    lv_obj_set_clickable(image, false);
-    lv_obj_set_ignore_layout(image, true);
-    lv_image_set_src(image, shown);
-    hint_text("");
-    return;
-  }
-  lv_area_t changed = {image->coords.x1 + x1, image->coords.y1 + y1, image->coords.x1 + x2 - 1, image->coords.y1 + y2 - 1};
-  lv_obj_invalidate_area(image, &changed);
 }
 
 void PluginApp::touched(lv_event_t *e) {

@@ -1,5 +1,6 @@
 #include "lvgl/lvgl.h"
 #include "theme.h"
+#include "small_icons.h"
 #ifdef GUPPY_SDL
 #include <SDL2/SDL.h>
 #include "gpu_window.h"
@@ -68,7 +69,9 @@ static lv_display_t *create_window() {
     GpuWindow::draw_in(disp);
     return disp;
 #else
-    return lv_sdl_window_create(width, height);
+    lv_display_t *disp = lv_sdl_window_create(width, height);
+    SmallIcons::keep();
+    return disp;
 #endif
 }
 #endif
@@ -148,6 +151,7 @@ static void hal_init(lv_color_t primary, lv_color_t secondary) {
         LOG_ERROR("There is no framebuffer to draw on");
         std::exit(1);
     }
+    SmallIcons::keep();
     // LVGL defaults scale with the screen
     lv_display_set_dpi(disp, LV_DPI_DEF * lv_display_get_horizontal_resolution(disp) / 480);
 

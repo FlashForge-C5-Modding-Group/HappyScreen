@@ -59,6 +59,8 @@ class PluginApp {
   void failed(const std::string &why);
   void say(json event);
   void show(const json &op);
+  bool enlarge();
+  void copy(int x1, int y1, int x2, int y2);
   void touched(lv_event_t *e);
   void say_touch(int finger, const lv_point_t &at, bool down);
   lv_point_t in_picture(const lv_point_t &at) const;
@@ -72,10 +74,12 @@ class PluginApp {
   int shown_w = 0, shown_h = 0;       // on the screen
   double pictures = 30;               // a second, at most
   long most_memory_kb;
+  bool smooth;                        // where the 2D engine makes it larger
   bool background;
 
   lv_obj_t *obj = nullptr, *image = nullptr, *hint = nullptr;
   lv_draw_buf_t *shown = nullptr;     // a copy: what it draws meanwhile is not seen
+  lv_draw_buf_t *unscaled = nullptr;  // another that the 2D engine makes the first of, if it can
   const uint32_t *drawn = nullptr;    // the memory it draws in
   size_t drawn_size = 0;
   std::vector<int> columns;           // the picture's, for each of the screen's

@@ -18,6 +18,7 @@ int device = -1;
 c5_2d_info info{};
 uint32_t last_fence = 0;
 bool drawing = false;  // last_fence was not waited for yet
+bool scales = false;   // the driver has C5_2D_IOC_SCALE
 
 struct Buffer {
   uint8_t *pixels;
@@ -89,6 +90,7 @@ void open_once() {
     device = -1;
     return;
   }
+  scales = ioctl(device, C5_2D_IOC_SCALE, nullptr) == -1 && errno == EFAULT;
   if (info.spare_size > 0) {
     spare = from_driver(info.spare_size, C5_2D_SPARE_PICTURE);
   }
@@ -161,6 +163,33 @@ bool Engine2D::submit(const c5_2d_job *jobs, size_t count) {
   request.count = count;
   if (ioctl(device, C5_2D_IOC_SUBMIT, &request) == -1) {
     give_up("take a job");
+    return false;
+  }
+  last_fence = request.fence;
+  drawing = true;
+  return true;
+}
+
+bool Engine2D::scale(const lv_draw_buf_t *from, const lv_draw_buf_t *to, bool smooth) {
+  c5_2d_scale request{};
+  c5_2d_job &job = request.job;
+  if (!scales || !surface(from->data, from->header.w, from->header.h, from->header.stride, C5_2D_XRGB8888, &job.src) ||
+      !surface(to->data, to->header.w, to->header.h, to->header.stride, C5_2D_XRGB8888, &job.dst)) {
+    return false;
+  }
+  job.op = C5_2D_COPY;
+  job.alpha = 255;
+  job.w = to->header.w;
+  job.h = to->header.h;
+  request.src_w = from->header.w;
+  request.src_h = from->header.h;
+  request.flags = smooth ? C5_2D_SMOOTH : 0;
+  if (ioctl(device, C5_2D_IOC_SCALE, &request) == -1) {
+    if (errno == EIO) {
+      give_up("scale a picture");
+    } else {
+      LOG_ERROR("The 2D engine does not scale {}x{} to {}x{}: {}", from->header.w, from->header.h, to->header.w, to->header.h, std::strerror(errno));
+    }
     return false;
   }
   last_fence = request.fence;

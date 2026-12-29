@@ -5,10 +5,12 @@
 namespace {
 constexpr int BY_PROCESSOR = 1;    // the number of LVGL's own draw unit
 constexpr int MIN_PIXELS = 1500;   // fewer take the processor less than handing them over
+constexpr int MIN_COPIED = 30000;  // the same for those without alpha
 constexpr int LINE = 64;           // bytes of the processor's cache that go together
 
 // Pictures of the strip that is being drawn. The engine gets them at its end, all at
-// once. What LVGL draws on top of one waits until then.
+// once. Meanwhile the processor draws what does not touch them, and only waits when
+// there is nothing else left.
 struct Waiting {
   lv_draw_task_t *task;
   lv_image_decoder_dsc_t picture;  // open, so that it stays in memory
@@ -17,9 +19,16 @@ constexpr int MOST = 16;
 Waiting waiting[MOST];
 c5_2d_job jobs[MOST];
 int count = 0;
+bool handed_over = false;
+bool taken_over = false;  // by the engine, or what it could not take is the processor's again
+
+void hand_over() {
+  taken_over = Engine2D::submit(jobs, count);
+  handed_over = true;
+}
 
 void finish() {
-  const bool drawn = Engine2D::submit(jobs, count) && Engine2D::wait();
+  const bool drawn = taken_over && Engine2D::wait();
   for (int i = 0; i < count; i++) {
     lv_image_decoder_close(&waiting[i].picture);
     if (drawn) {
@@ -30,7 +39,11 @@ void finish() {
     }
   }
   count = 0;
+  handed_over = false;
 }
+
+// Previews have alpha. Those without are pictures that somebody draws in the engine's memory
+bool has_alpha(const lv_draw_image_dsc_t *look) { return look->header.cf == LV_COLOR_FORMAT_ARGB8888; }
 
 // false: the processor has to
 bool take(lv_layer_t *layer, lv_draw_task_t *task) {
@@ -45,7 +58,7 @@ bool take(lv_layer_t *layer, lv_draw_task_t *task) {
   }
   const lv_draw_buf_t *from = next.picture.decoded, *to = layer->draw_buf;
   c5_2d_job job{};
-  job.op = C5_2D_BLEND;
+  job.op = has_alpha(look) ? C5_2D_BLEND : C5_2D_COPY;
   job.alpha = look->opa;
   job.x = area.x1 - layer->buf_area.x1;
   job.y = area.y1 - layer->buf_area.y1;
@@ -53,9 +66,10 @@ bool take(lv_layer_t *layer, lv_draw_task_t *task) {
   job.h = lv_area_get_height(&area);
   job.src_x = area.x1 - task->area.x1;
   job.src_y = area.y1 - task->area.y1;
-  if (from == nullptr || from->header.cf != LV_COLOR_FORMAT_ARGB8888 || job.src_x + job.w > from->header.w ||
+  if (from == nullptr || from->header.cf != look->header.cf || job.src_x + job.w > from->header.w ||
       job.src_y + job.h > from->header.h ||
-      !Engine2D::surface(from->data, from->header.w, from->header.h, from->header.stride, C5_2D_ARGB8888, &job.src) ||
+      !Engine2D::surface(from->data, from->header.w, from->header.h, from->header.stride,
+                         has_alpha(look) ? C5_2D_ARGB8888 : C5_2D_XRGB8888, &job.src) ||
       !Engine2D::surface(to->data, lv_area_get_width(&layer->buf_area), lv_area_get_height(&layer->buf_area), to->header.stride,
                          C5_2D_XRGB8888, &job.dst)) {
     lv_image_decoder_close(&next.picture);
@@ -70,6 +84,13 @@ int32_t dispatch(lv_draw_unit_t *unit, lv_layer_t *layer) {
   if (layer->parent != nullptr) {
     return LV_DRAW_UNIT_IDLE;
   }
+  if (handed_over) {
+    lv_draw_dispatch_request();
+    if (lv_draw_get_next_available_task(layer, nullptr, BY_PROCESSOR) != nullptr) {
+      return 0;
+    }
+    finish();
+  }
   int32_t taken = 0;
   lv_draw_task_t *task = nullptr;
   while (count < MOST && (task = lv_draw_get_next_available_task(layer, task, unit->idx)) != nullptr) {
@@ -81,7 +102,7 @@ int32_t dispatch(lv_draw_unit_t *unit, lv_layer_t *layer) {
     taken++;
   }
   if (count > 0 && (count == MOST || layer->all_tasks_added)) {
-    finish();
+    hand_over();
     taken++;
   }
   if (taken == 0) {
@@ -100,13 +121,24 @@ int32_t evaluate(lv_draw_unit_t *unit, lv_draw_task_t *task) {
   const lv_layer_t *layer = look->base.layer;
   lv_area_t area;
   c5_2d_surface target;
-  if (look->header.cf != LV_COLOR_FORMAT_ARGB8888 || lv_image_src_get_type(look->src) != LV_IMAGE_SRC_FILE ||
-      look->rotation != 0 || look->scale_x != LV_SCALE_NONE || look->scale_y != LV_SCALE_NONE || look->skew_x != 0 ||
+  const lv_image_src_t type = lv_image_src_get_type(look->src);
+  const bool preview = type == LV_IMAGE_SRC_FILE && has_alpha(look);
+  const bool drawn_there = type == LV_IMAGE_SRC_VARIABLE && look->header.cf == LV_COLOR_FORMAT_XRGB8888 &&
+                           Engine2D::surface(static_cast<const lv_draw_buf_t *>(look->src)->data, 1, 1, look->header.stride,
+                                             C5_2D_XRGB8888, &target);
+  if (!preview && !drawn_there) {
+    return 0;
+  }
+  if (look->rotation != 0 || look->scale_x != LV_SCALE_NONE || look->scale_y != LV_SCALE_NONE || look->skew_x != 0 ||
       look->skew_y != 0 || look->clip_radius != 0 || look->recolor_opa > LV_OPA_MIN || look->tile || look->colorkey != nullptr ||
       look->bitmap_mask_src != nullptr || look->blend_mode != LV_BLEND_MODE_NORMAL || layer->parent != nullptr ||
       layer->draw_buf == nullptr || layer->draw_buf->header.cf != LV_COLOR_FORMAT_XRGB8888 ||
-      !lv_area_intersect(&area, &task->area, &task->clip_area) || lv_area_get_size(&area) < MIN_PIXELS ||
+      (drawn_there && look->opa < LV_OPA_MAX) ||
+      !lv_area_intersect(&area, &task->area, &task->clip_area) || lv_area_get_size(&area) < (preview ? MIN_PIXELS : MIN_COPIED) ||
       !Engine2D::surface(layer->draw_buf->data, 1, 1, layer->draw_buf->header.stride, C5_2D_XRGB8888, &target)) {
+    if (drawn_there) {
+      Engine2D::wait();  // it may still be scaling it
+    }
     return 0;
   }
   task->preference_score = 50;
@@ -140,12 +172,12 @@ lv_draw_buf_handlers_t *engine_memory() {
 }
 }  // namespace
 
-lv_draw_buf_t *Engine2D::create_picture(uint32_t w, uint32_t h) {
+lv_draw_buf_t *Engine2D::create_picture(uint32_t w, uint32_t h, lv_color_format_t format) {
   lv_draw_buf_t *picture = nullptr;
   if (ready()) {
-    picture = lv_draw_buf_create_ex(engine_memory(), w, h, LV_COLOR_FORMAT_ARGB8888, (w * 4 + 15) & ~15u);
+    picture = lv_draw_buf_create_ex(engine_memory(), w, h, format, (w * 4 + 15) & ~15u);
   }
-  return picture != nullptr ? picture : lv_draw_buf_create(w, h, LV_COLOR_FORMAT_ARGB8888, LV_STRIDE_AUTO);
+  return picture != nullptr ? picture : lv_draw_buf_create(w, h, format, LV_STRIDE_AUTO);
 }
 
 void Engine2D::draw_pictures() {
