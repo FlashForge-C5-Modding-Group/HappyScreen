@@ -115,7 +115,7 @@ std::string preheat_presets_text(const std::vector<PreheatPreset> &presets) {
 std::vector<PreheatPreset> preheat_presets() {
   // printers updated from an older version have no such line in their config
   return parse_preheat_presets(Config::get_instance()->get<std::string>(
-      "/ui/preheat_presets", "PLA 220/60, PETG 240/75, ABS 250/100, ASA 255/100, TPU 225/45"));
+      "/ui/preheat_presets", "PLA 220/60, PETG 240/75, ABS/ASA 250/100/60, HT 275/110/65, TPU 225/45"));
 }
 
 PreheatEditor::~PreheatEditor() {

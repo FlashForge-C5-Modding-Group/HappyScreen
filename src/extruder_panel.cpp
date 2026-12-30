@@ -9,6 +9,7 @@
 #include "sensor_container.h"
 #include "icons.h"
 #include "theme.h"
+#include "utils.h"
 
 using namespace Theme;
 
@@ -330,6 +331,7 @@ int ExtruderPanel::moving_heat() const {
     // PETG-CF as PETG, unless it has a preset of its own
     const std::string family = mmu_material_family(filament->material);
     const std::string plain = family.substr(0, family.find('-'));
+    bool matched = false;
     for (const auto &preset : preheat_presets()) {
       const std::string name = mmu_material_family(preset.name);
       if (name == family) {
@@ -338,6 +340,18 @@ int ExtruderPanel::moving_heat() const {
       }
       if (name == plain) {
         heat = preset.nozzle;
+        matched = true;
+      }
+      // A shared preset like ABS/ASA is a fallback for either material.
+      if (!matched && preset.name.find('/') != std::string::npos) {
+        for (const auto &alias : KUtils::split(preset.name, '/')) {
+          const std::string material = mmu_material_family(alias);
+          if (!material.empty() && (material == family || material == plain)) {
+            heat = preset.nozzle;
+            matched = true;
+            break;
+          }
+        }
       }
     }
   }

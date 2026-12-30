@@ -494,6 +494,15 @@ static void test_cold_nozzle(KWebSocketClient &ws, std::mutex &lock) {
     auto *page = panel.get_container();
     const auto button = [page](const char *name) { return lv_obj_get_parent(find_label(page, name)); };
     const auto shown = [&](const char *name) { return !lv_obj_is_hidden(button(name)); };
+    for (const char *material : {"ABS", "ASA", "ABS-CF", "ASA-GF"}) {
+      slots[0].material = material;
+      panel.set_slots(slots);
+      assert(find_label(page, "Heat to 250°"));
+      lv_obj_send_event(button("Heat to 250°"), LV_EVENT_CLICKED, nullptr);
+      assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=250");
+    }
+    slots[0].material = "PETG-CF";
+    panel.set_slots(slots);
     assert(find_label(page, "PETG-CF"));
     assert(shown("Heat to 240°") && !shown("Extrude") && !shown("Retract"));
     lv_obj_send_event(button("Heat to 240°"), LV_EVENT_CLICKED, nullptr);
@@ -2042,7 +2051,7 @@ static void test_preheat(KWebSocketClient &ws) {
   auto *page = open();
   assert(chosen(page, "Nozzle") && chosen(page, "Bed"));
   assert(!find_label(page, "Chamber") && !find_label(page, "Nozzle T0") && !find_label(page, "Nozzle T1"));
-  tap(button_of(page, "ABS"));
+  tap(button_of(page, "ABS/ASA"));
   assert(script() == heat + "heater_bed TARGET=100\n" + heat + "extruder TARGET=250");
   // not all of them can be left out
   tap(button_of(page, "Nozzle"));
@@ -2057,11 +2066,20 @@ static void test_preheat(KWebSocketClient &ws) {
   assert(chosen(page, "Nozzle") && !find_label(page, "Nozzle T1"));
 
   // a toolchanger: the head in use, and any other
-  json state = {{"configfile", {{"settings", {{"heater_generic chamber_heater", {{"max_temp", 55.0}}},
+  json state = {{"configfile", {{"settings", {{"heater_generic chamber_heater", {{"max_temp", 80.0}}},
                                               {"idle_timeout", {{"timeout", 600.0}}}}}}},
                 {"idle_timeout", {{"idle_timeout", 600.0}}}};
   const std::vector<std::string> heads = {"extruder2", "extruder", "extruder3", "extruder1", "heater_bed",
                                           "heater_generic Chamber_Heater", "heater_generic dryer"};
+  // The grouped presets keep explicit chamber targets on a capable printer.
+  printer(heads, heads, state);
+  page = open();
+  tap(button_of(page, "ABS/ASA"));
+  assert(script() == heat + "heater_bed TARGET=100\n" + heat + "Chamber_Heater TARGET=60\n" + heat + "extruder2 TARGET=250");
+  tap(button_of(page, "HT"));
+  assert(script() == heat + "heater_bed TARGET=110\n" + heat + "Chamber_Heater TARGET=65\n" + heat + "extruder2 TARGET=275");
+
+  state["configfile"]["settings"]["heater_generic chamber_heater"]["max_temp"] = 55.0;
   printer(heads, heads, state);
   page = open();
   // by their short name where the long ones would be cut to the same
@@ -2073,7 +2091,7 @@ static void test_preheat(KWebSocketClient &ws) {
   tap(button_of(page, head(0).c_str()));
   tap(button_of(page, head(2).c_str()));
   tap(button_of(page, head(3).c_str()));
-  tap(button_of(page, "ABS"));
+  tap(button_of(page, "ABS/ASA"));
   // no more than the chamber heater takes, and nobody changes tools
   assert(script() == heat + "heater_bed TARGET=100\n" + heat + "Chamber_Heater TARGET=55\n" + heat +
                          "extruder TARGET=250\n" + heat + "extruder3 TARGET=250");
@@ -2081,7 +2099,7 @@ static void test_preheat(KWebSocketClient &ws) {
       {"extruder3", {{"target", 250.0}}}, {"heater_generic Chamber_Heater", {{"target", 55.0}}}}})}};
   State::get_instance()->consume(heated);
   popout.update();
-  assert(lv_obj_has_state(button_of(page, "ABS"), LV_STATE_USER_1) && !lv_obj_has_state(button_of(page, "PLA"), LV_STATE_USER_1));
+  assert(lv_obj_has_state(button_of(page, "ABS/ASA"), LV_STATE_USER_1) && !lv_obj_has_state(button_of(page, "PLA"), LV_STATE_USER_1));
   // a material that needs no warm chamber lets it cool
   tap(button_of(page, "Bed"));
   tap(button_of(page, "PLA"));
