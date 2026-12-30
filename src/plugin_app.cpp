@@ -34,6 +34,7 @@ static constexpr double PICTURES_PRINTING = 15;  // the processor is Klipper's
 static constexpr double MOST_PROCESSOR = 40;     // percent of a core, unless one looks at it
 static constexpr int HEAVY_FOR = 4;              // looks
 static constexpr size_t MOST_WAITING = 1024 * 1024;
+static constexpr size_t PALETTE = 256;
 
 static const char HAPPYAPP_PY[] =
 #include "happyapp_py.inc"
@@ -64,6 +65,9 @@ static nlohmann::json together(const nlohmann::json &one, const nlohmann::json &
   const double x = std::min(at[0][0], at[1][0]), y = std::min(at[0][1], at[1][1]);
   return {{"area", {x, y, std::max(at[0][0] + at[0][2], at[1][0] + at[1][2]) - x, std::max(at[0][1] + at[0][3], at[1][1] + at[1][3]) - y}}};
 }
+
+// The 2D engine wants rows of a multiple of 16 bytes
+static size_t row_of(int width) { return (static_cast<size_t>(width) + 15) & ~static_cast<size_t>(15); }
 
 static bool is_python(const std::string &run) { return std::strcmp(app_kind(run), "python") == 0; }
 
@@ -117,6 +121,7 @@ PluginApp::PluginApp(lv_obj_t *parent, const lv_point_t &room, const json &props
   , links(std::move(l))
   , pictures(std::clamp(number(props, "fps", 30), 1.0, 60.0))
   , most_memory_kb(static_cast<long>(std::clamp(number(props, "memory", 32), 4.0, 256.0) * 1024))
+  , palette(props.value("palette", json()) == true)
   , smooth(props.value("smooth", json()) == true)
   , background(parent == nullptr || props.value("background", json()) == true)
   , wanted(background)
@@ -264,7 +269,8 @@ std::string PluginApp::begin() {
   how.folder = folder;
   how.memory_kb = most_memory_kb;
   if (obj != nullptr) {
-    drawn_size = static_cast<size_t>(width) * static_cast<size_t>(height) * sizeof(uint32_t);
+    const size_t pixels = static_cast<size_t>(width) * static_cast<size_t>(height);
+    drawn_size = palette ? PALETTE * sizeof(uint32_t) + pixels : pixels * sizeof(uint32_t);
     how.picture = static_cast<int>(syscall(SYS_memfd_create, "happyapp", MFD_CLOEXEC | MFD_ALLOW_SEALING));
     // Sealed: were it made smaller, reading it would end the screen
     if (how.picture < 0 || ftruncate(how.picture, static_cast<off_t>(drawn_size)) != 0 ||
@@ -277,7 +283,9 @@ std::string PluginApp::begin() {
     }
     void *at = mmap(nullptr, drawn_size, PROT_READ, MAP_SHARED, how.picture, 0);
     shown = Engine2D::create_picture(static_cast<uint32_t>(shown_w), static_cast<uint32_t>(shown_h), LV_COLOR_FORMAT_XRGB8888);
-    if (shown_w != width && Engine2D::ready()) {
+    if (palette && Engine2D::palettes()) {
+      numbers = Engine2D::allocate(row_of(width) * static_cast<size_t>(height));
+    } else if (shown_w != width && Engine2D::ready()) {
       unscaled = Engine2D::create_picture(static_cast<uint32_t>(width), static_cast<uint32_t>(height), LV_COLOR_FORMAT_XRGB8888);
     }
     if (at == MAP_FAILED || shown == nullptr) {
@@ -305,8 +313,9 @@ std::string PluginApp::begin() {
   processor = used = checked = 0;
   heavy = 0;
   last_x = last_y = -1;
+  colours.clear();
   say({{"e", "start"}, {"api", 2}, {"width", width}, {"height", height}, {"printing", printing}, {"open", visible},
-       {"data", links.data}});
+       {"data", links.data}, {"palette", palette && obj != nullptr}});
   hint_text("Starting...");
   LOG_INFO("plugin app {} started, pid {}", run, pid);
   return "";
@@ -323,6 +332,10 @@ void PluginApp::end() {
       lv_draw_buf_destroy(*picture);
       *picture = nullptr;
     }
+  }
+  if (numbers != nullptr) {
+    Engine2D::release(numbers);
+    numbers = nullptr;
   }
   if (drawn != nullptr) {
     munmap(const_cast<uint32_t *>(drawn), drawn_size);
@@ -438,8 +451,13 @@ void PluginApp::show(const json &op) {
     return;
   }
   int x1 = 0, y1 = 0, x2 = shown_w, y2 = shown_h;
+  // other colours change all of it
+  const bool recoloured = palette && !std::equal(colours.begin(), colours.end(), drawn, drawn + PALETTE);
+  if (recoloured) {
+    colours.assign(drawn, drawn + PALETTE);
+  }
   const auto area = op.find("area");
-  if (image != nullptr && area != op.end() && area->is_array() && area->size() == 4 &&
+  if (image != nullptr && !recoloured && area != op.end() && area->is_array() && area->size() == 4 &&
       std::all_of(area->begin(), area->end(), [](const json &v) { return v.is_number(); })) {
     const auto at = [&area](size_t i) { return std::clamp((*area)[i].get<double>(), -1e5, 1e5); };
     const double sx = static_cast<double>(shown_w) / width, sy = static_cast<double>(shown_h) / height;
@@ -469,12 +487,23 @@ void PluginApp::show(const json &op) {
 
 // By the 2D engine, all of it: a part would take no less of the processor's time
 bool PluginApp::enlarge() {
+  if (numbers != nullptr) {
+    const auto *from = reinterpret_cast<const uint8_t *>(drawn + PALETTE);
+    const size_t row = row_of(width);
+    for (int y = 0; y < height; y++) {
+      std::memcpy(numbers + static_cast<size_t>(y) * row, from + static_cast<size_t>(y) * static_cast<size_t>(width), static_cast<size_t>(width));
+    }
+    if (Engine2D::scale(numbers, width, height, static_cast<uint32_t>(row), colours.data(), shown)) {
+      return true;
+    }
+    Engine2D::release(numbers);
+    numbers = nullptr;
+  }
   if (unscaled == nullptr) {
     return false;
   }
-  const size_t row = static_cast<size_t>(width) * sizeof(uint32_t);
   for (int y = 0; y < height; y++) {
-    std::memcpy(unscaled->data + static_cast<size_t>(y) * unscaled->header.stride, drawn + static_cast<size_t>(y) * static_cast<size_t>(width), row);
+    read_row(y, reinterpret_cast<uint32_t *>(unscaled->data + static_cast<size_t>(y) * unscaled->header.stride));
   }
   if (Engine2D::scale(unscaled, shown, smooth)) {
     return true;
@@ -484,13 +513,28 @@ bool PluginApp::enlarge() {
   return false;
 }
 
+void PluginApp::read_row(int y, uint32_t *to) const {
+  const size_t w = static_cast<size_t>(width), at = static_cast<size_t>(y) * w;
+  if (palette) {
+    const auto *from = reinterpret_cast<const uint8_t *>(drawn + PALETTE) + at;
+    std::transform(from, from + w, to, [this](uint8_t number) { return colours[number]; });
+  } else {
+    std::memcpy(to, drawn + at, w * sizeof(uint32_t));
+  }
+}
+
 void PluginApp::copy(int x1, int y1, int x2, int y2) {
-  const uint32_t *before = nullptr;
+  int before = -1;
   const uint32_t *made = nullptr;
+  std::vector<uint32_t> coloured(palette ? static_cast<size_t>(width) : 0);
   for (int y = y1; y < y2; y++) {
-    const uint32_t *from = drawn + static_cast<size_t>(shown_h == height ? y : y * height / shown_h) * static_cast<size_t>(width);
+    const int row = shown_h == height ? y : y * height / shown_h;
+    const uint32_t *from = palette ? coloured.data() : drawn + static_cast<size_t>(row) * static_cast<size_t>(width);
     auto *to = reinterpret_cast<uint32_t *>(shown->data + static_cast<size_t>(y) * shown->header.stride);
-    if (from == before) {
+    if (palette && row != before) {
+      read_row(row, coloured.data());
+    }
+    if (row == before) {
       std::memcpy(to + x1, made + x1, static_cast<size_t>(x2 - x1) * sizeof(uint32_t));
     } else if (columns.empty()) {
       std::memcpy(to + x1, from + x1, static_cast<size_t>(x2 - x1) * sizeof(uint32_t));
@@ -499,7 +543,7 @@ void PluginApp::copy(int x1, int y1, int x2, int y2) {
         to[x] = from[columns[static_cast<size_t>(x)]];
       }
     }
-    before = from;
+    before = row;
     made = to;
   }
 }

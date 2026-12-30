@@ -19,6 +19,8 @@ c5_2d_info info{};
 uint32_t last_fence = 0;
 bool drawing = false;  // last_fence was not waited for yet
 bool scales = false;   // the driver has C5_2D_IOC_SCALE
+bool colours_too = false;  // and C5_2D_IOC_PALETTE
+c5_2d_palette palette{};   // that it has
 
 struct Buffer {
   uint8_t *pixels;
@@ -91,6 +93,7 @@ void open_once() {
     return;
   }
   scales = ioctl(device, C5_2D_IOC_SCALE, nullptr) == -1 && errno == EFAULT;
+  colours_too = ioctl(device, C5_2D_IOC_PALETTE, nullptr) == -1 && errno == EFAULT;
   if (info.spare_size > 0) {
     spare = from_driver(info.spare_size, C5_2D_SPARE_PICTURE);
   }
@@ -170,31 +173,58 @@ bool Engine2D::submit(const c5_2d_job *jobs, size_t count) {
   return true;
 }
 
-bool Engine2D::scale(const lv_draw_buf_t *from, const lv_draw_buf_t *to, bool smooth) {
+static bool enlarge(const c5_2d_surface &from, const lv_draw_buf_t *to, uint32_t flags) {
   c5_2d_scale request{};
   c5_2d_job &job = request.job;
-  if (!scales || !surface(from->data, from->header.w, from->header.h, from->header.stride, C5_2D_XRGB8888, &job.src) ||
-      !surface(to->data, to->header.w, to->header.h, to->header.stride, C5_2D_XRGB8888, &job.dst)) {
+  job.src = from;
+  if (!Engine2D::surface(to->data, to->header.w, to->header.h, to->header.stride, C5_2D_XRGB8888, &job.dst)) {
     return false;
   }
   job.op = C5_2D_COPY;
   job.alpha = 255;
   job.w = to->header.w;
   job.h = to->header.h;
-  request.src_w = from->header.w;
-  request.src_h = from->header.h;
-  request.flags = smooth ? C5_2D_SMOOTH : 0;
+  request.src_w = from.width;
+  request.src_h = from.height;
+  request.flags = flags;
   if (ioctl(device, C5_2D_IOC_SCALE, &request) == -1) {
     if (errno == EIO) {
       give_up("scale a picture");
     } else {
-      LOG_ERROR("The 2D engine does not scale {}x{} to {}x{}: {}", from->header.w, from->header.h, to->header.w, to->header.h, std::strerror(errno));
+      LOG_ERROR("The 2D engine does not scale {}x{} to {}x{}: {}", from.width, from.height, to->header.w, to->header.h, std::strerror(errno));
     }
     return false;
   }
   last_fence = request.fence;
   drawing = true;
   return true;
+}
+
+bool Engine2D::palettes() {
+  return ready() && colours_too;
+}
+
+bool Engine2D::scale(const lv_draw_buf_t *from, const lv_draw_buf_t *to, bool smooth) {
+  c5_2d_surface source;
+  return scales && surface(from->data, from->header.w, from->header.h, from->header.stride, C5_2D_XRGB8888, &source) &&
+         enlarge(source, to, smooth ? C5_2D_SMOOTH : 0);
+}
+
+bool Engine2D::scale(const uint8_t *from, int32_t w, int32_t h, uint32_t stride, const uint32_t *colours, const lv_draw_buf_t *to) {
+  c5_2d_surface source;
+  if (!palettes() || !surface(from, w, h, stride, C5_2D_INDEX8, &source)) {
+    return false;
+  }
+  c5_2d_palette now;
+  std::transform(colours, colours + 256, now.colours, [](uint32_t colour) { return 0xff000000 | colour; });
+  if (std::memcmp(&now, &palette, sizeof(now)) != 0) {
+    if (ioctl(device, C5_2D_IOC_PALETTE, &now) == -1) {
+      give_up("take a palette");
+      return false;
+    }
+    palette = now;
+  }
+  return enlarge(source, to, 0);
 }
 
 bool Engine2D::wait() {

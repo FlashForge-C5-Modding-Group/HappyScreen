@@ -38,7 +38,14 @@ class App:
         self.open = start["open"]     # its page is
         self.data = start["data"]     # a folder for the plugin's own files
         # 4 bytes for each pixel: blue, green, red and one that is not used
-        self.pixels = mmap.mmap(PICTURE_FD, self.width * self.height * 4) if self.width else None
+        self.pixels = self.palette = None
+        size = self.width * self.height
+        if size and start.get("palette"):
+            # "palette = true" in Lua: a byte for each pixel, which of 256 colours 0xRRGGBB it has
+            both = memoryview(mmap.mmap(PICTURE_FD, 1024 + size))
+            self.palette, self.pixels = both[:1024].cast("I"), both[1024:]
+        elif size:
+            self.pixels = mmap.mmap(PICTURE_FD, size * 4)
 
     def next(self, timeout=None):
         """The next event. None: nothing came within so many seconds, or self.ended."""
@@ -86,14 +93,16 @@ class App:
         self._say({"op": "show", "area": area} if area else {"op": "show"})
 
     def rect(self, x, y, w, h, colour):
-        """Fills one, colour 0xRRGGBB. What is outside of the picture is left out."""
+        """Fills one, colour 0xRRGGBB or its number in the palette. What is outside of the
+        picture is left out."""
         left, right = max(0, int(x)), min(self.width, int(x + w))
         top, bottom = max(0, int(y)), min(self.height, int(y + h))
         if left >= right:
             return
-        line = colour.to_bytes(4, "little") * (right - left)
+        size = 1 if self.palette else 4
+        line = colour.to_bytes(size, "little") * (right - left)
         for row in range(top, bottom):
-            at = (row * self.width + left) * 4
+            at = (row * self.width + left) * size
             self.pixels[at:at + len(line)] = line
 
 

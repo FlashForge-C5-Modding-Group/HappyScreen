@@ -33,6 +33,10 @@ namespace Engine2D {
   // when smooth, which takes three times as long. False when it can't, or its driver is
   // older. Until wait(), leave from alone and draw to only with the engine.
   bool scale(const lv_draw_buf_t *from, const lv_draw_buf_t *to, bool smooth);
+  // The same for a picture of a byte a pixel, each one of 256 colours 0xRRGGBB. from has to
+  // be from allocate(), its stride a multiple of 16.
+  bool palettes();  // whether the driver can
+  bool scale(const uint8_t *from, int32_t w, int32_t h, uint32_t stride, const uint32_t *colours, const lv_draw_buf_t *to);
   // Has LVGL leave previews and pictures as above to the engine, on a display that draws
   // into its memory
   void draw_pictures();

@@ -51,11 +51,12 @@ directions. When it is closed, the app has a second to end.
 
 File descriptor 4, for an app with an area, is its picture: `width * height` pixels to `mmap()` shared, each a
 little-endian 32 bit `0x00RRGGBB`, row after row without gaps. Its size cannot be changed. The screen copies from it
-only after a `show`.
+only after a `show`. When `start` has `palette`, 256 colours like that come first and each pixel is a byte, the number
+of its colour.
 
 | From the screen, `e` | With |
 | --- | --- |
-| `start` | Always the first. `api` (2), `width` and `height` (0 without an area), `printing`, `open`, `data`: a folder for files |
+| `start` | Always the first. `api` (2), `width` and `height` (0 without an area), `printing`, `open`, `data`: a folder for files, `palette` |
 | `draw` | The screen is ready for a picture. Comes again after the next `show` |
 | `touch` | `x`, `y`, `down`, and `finger`: which one, for an app with `fingers`. While the finger moves it comes again, and positions that were not read in time are left out |
 | `message` | `value`: what Lua sent |

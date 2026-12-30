@@ -510,6 +510,39 @@ for event in app:
   assert(until([] { return process_of("game.py") == 0 && find_image(lv_screen_active()) == nullptr; }));
   erase("game");
 
+  // a byte for each pixel, and other colours without drawing again
+  write("few", R"(
+    local page = ui.page {title = "Few", full = true}
+    page:app {run = "few.py", width = 80, height = 24, palette = true}
+    ui.tile {title = "Open few", page = page}
+  )", {{"name", "Few"}, {"api", 2}});
+  std::ofstream(folder + "/few/few.py") << R"(import happyapp
+app = happyapp.connect()
+app.palette[3], app.palette[255] = 0x102030, 0xAA5511
+app.rect(0, 0, 40, 24, 3)
+app.rect(40, 0, 40, 24, 255)
+for event in app:
+    if event["e"] == "draw":
+        app.show()
+    elif event["e"] == "touch" and event["down"]:
+        app.palette[3] = 0x00FF00
+        app.show((79, 23, 1, 1))
+)";
+  tend();
+  assert(until([] { return shows("Open few"); }));
+  tap("Open few");
+  assert(until([] { return pixel(0.3, 0.5) == 0x102030 && pixel(0.7, 0.5) == 0xaa5511; }, 15000));
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    finger = {400, 240};
+    finger_down = true;
+  }
+  assert(until([] { return pixel(0.3, 0.5) == 0x00ff00 && pixel(0.7, 0.5) == 0xaa5511; }));
+  finger_down = false;
+  tap(LV_SYMBOL_CLOSE);
+  assert(until([] { return process_of("few.py") == 0; }));
+  erase("few");
+
   // the same for a game in Lua
   write("lua", R"(
     local page = ui.page {title = "Full", full = true}
