@@ -574,5 +574,9 @@
   "Multiplex to T{}": "Multiplex naar T{}",
   "Direct feed: head T{} is its own": "Direct: kop T{} is alleen hiervoor",
   "Multiplex to T{} with {}": "Multiplex naar T{} met {}",
-  "Multiplex": "Multiplex"
+  "Multiplex": "Multiplex",
+  "Get plugins": "Plugins ophalen",
+  "From OpenCreator's catalog": "Uit de catalogus van OpenCreator",
+  "Installed": "Geïnstalleerd",
+  "Browse": "Bladeren"
 }

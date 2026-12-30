@@ -574,5 +574,9 @@
   "Multiplex to T{}": "Multipleks do T{}",
   "Direct feed: head T{} is its own": "Bezpośrednio: głowica T{} tylko dla niego",
   "Multiplex to T{} with {}": "Multipleks do T{} z {}",
-  "Multiplex": "Multipleks"
+  "Multiplex": "Multipleks",
+  "Get plugins": "Pobierz wtyczki",
+  "From OpenCreator's catalog": "Z katalogu OpenCreator",
+  "Installed": "Zainstalowane",
+  "Browse": "Przeglądaj"
 }

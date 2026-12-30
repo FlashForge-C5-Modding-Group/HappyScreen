@@ -574,5 +574,9 @@
   "Multiplex to T{}": "Multiplex do T{}",
   "Direct feed: head T{} is its own": "Přímý podavač: hlava T{} je jen pro něj",
   "Multiplex to T{} with {}": "Multiplex do T{} s {}",
-  "Multiplex": "Multiplex"
+  "Multiplex": "Multiplex",
+  "Get plugins": "Získat pluginy",
+  "From OpenCreator's catalog": "Z katalogu OpenCreator",
+  "Installed": "Nainstalované",
+  "Browse": "Procházet"
 }

@@ -11,6 +11,7 @@
 #include "logger.h"
 #include "subprocess.hpp"
 #include "simple_dialog.h"
+#include "state.h"
 #include "self_update.h"
 #include "utils.h"
 #include "icons.h"
@@ -770,7 +771,28 @@ lv_obj_t *SettingPanel::add_section(const char *name, const void *icon) {
   return page;
 }
 
+#ifdef HAPPY_PLUGINS
+// OpenCreator's oc-plugin has put its macros into Klipper
+static bool has_plugin_catalog() {
+  const json &settings = State::get_instance()->get_data("/printer_state/configfile/settings"_json_pointer);
+  return settings.is_object() && settings.contains("gcode_macro oc_plugin_market");
+}
+#endif
+
 void SettingPanel::show_switches() {
+#ifdef HAPPY_PLUGINS
+  if (plugins == nullptr && (plugins_cont != nullptr || has_plugin_catalog())) {
+    add_plugins_section();
+    for (const auto &section : sections) {
+      if (section.page == plugins_cont) {
+        lv_obj_set_hidden(section.button, !has_plugin_catalog());
+      }
+    }
+    if (sections[selected].page == plugins_cont && lv_obj_is_visible(plugins_cont)) {
+      refresh_section();
+    }
+  }
+#endif
   for (size_t i = 0; i < sections.size(); i++) {
     lv_obj_t *section = sections[i].page;
     if (section != switches_cont && section != calibration_cont) {
@@ -792,15 +814,46 @@ void SettingPanel::consume(const json &status) {
 }
 
 #ifdef HAPPY_PLUGINS
-void SettingPanel::show_plugins(Plugins &all) {
+void SettingPanel::add_plugins_section() {
+  if (plugins_cont != nullptr) {
+    return;
+  }
   plugins_cont = add_section("HappyPlugins", Icons::NAV_SWITCHES);
+  lv_obj_set_flex_flow(plugins_cont, LV_FLEX_FLOW_COLUMN);
+  Theme::manage_scroll(plugins_cont);
   // before the last, About
   if (selected == sections.size() - 2) {
     selected++;
   }
   std::swap(sections[sections.size() - 1], sections[sections.size() - 2]);
   lv_obj_move_to_index(sections[sections.size() - 2].button, static_cast<int32_t>(sections.size()) - 2);
-  plugins = std::make_unique<PluginsPage>(all, plugins_cont);
+}
+
+// The dialogs with OpenCreator's plugins, also those of Klipper and Moonraker,
+// are Klipper's: installing and removing go through them.
+void SettingPanel::add_plugin_catalog() {
+  if (!has_plugin_catalog()) {
+    return;
+  }
+  auto *row = create_setting_row(plugins_cont, "Get plugins", "From OpenCreator's catalog");
+  const auto add = [this, row](const char *text, lv_event_cb_t cb) {
+    lv_obj_set_size(Theme::create_text_btn(row, text, cb, this), Theme::scale_w(84), Theme::scale_r(34));
+  };
+  add("Installed", [](lv_event_t *e) { static_cast<SettingPanel *>(lv_event_get_user_data(e))->ws.gcode_script("OC_PLUGINS"); });
+  add("Browse", [](lv_event_t *e) { static_cast<SettingPanel *>(lv_event_get_user_data(e))->ws.gcode_script("OC_PLUGIN_MARKET"); });
+}
+
+void SettingPanel::show_plugins(Plugins &all) {
+  add_plugins_section();
+  for (const auto &section : sections) {
+    if (section.page == plugins_cont) {
+      lv_obj_set_hidden(section.button, false);
+    }
+  }
+  plugins = std::make_unique<PluginsPage>(all, plugins_cont, [this] { add_plugin_catalog(); });
+  if (sections[selected].page == plugins_cont && lv_obj_is_visible(plugins_cont)) {
+    refresh_section();  // the first one came while this was looked at
+  }
 }
 
 void SettingPanel::forget_plugins() {
@@ -860,6 +913,10 @@ void SettingPanel::refresh_section() {
 #ifdef HAPPY_PLUGINS
   if (plugins != nullptr) {
     plugins->show(sections[selected].page == plugins_cont);
+  } else if (sections[selected].page == plugins_cont) {
+    lv_obj_clean(plugins_cont);
+    add_plugin_catalog();
+    Theme::refresh_scroll(plugins_cont);
   }
 #endif
   if (sections[selected].page == switches_cont) {

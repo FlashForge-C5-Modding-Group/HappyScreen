@@ -95,8 +95,10 @@ class SettingPanel {
   lv_obj_t *add_section(const char *name, const void *icon);
   void select(size_t section);
 #ifdef HAPPY_PLUGINS
-  std::unique_ptr<PluginsPage> plugins;
-  lv_obj_t *plugins_cont = nullptr;
+  void add_plugins_section();
+  void add_plugin_catalog();
+  std::unique_ptr<PluginsPage> plugins;  // only with a plugin
+  lv_obj_t *plugins_cont = nullptr;      // and with OpenCreator's catalog to get one from
 #endif
   // the background's warning and pause switch, only while there is one
   void show_background_options();

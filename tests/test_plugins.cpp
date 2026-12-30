@@ -709,7 +709,7 @@ static void test_asking() {
   MessageLog::clear();
   assert(Config::get_instance()->get<std::string>("/ui/plugins_on", "").empty());  // those before are gone
   auto *parent = lv_obj_create(lv_screen_active());
-  auto page = std::make_unique<PluginsPage>(*plugins, parent);
+  auto page = std::make_unique<PluginsPage>(*plugins, parent, [] {});
   page->show(true);
   const auto flip = [parent](bool on) {  // the switch of the only one
     std::lock_guard<std::mutex> guard(lock);

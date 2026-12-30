@@ -8,17 +8,17 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 
 using namespace Theme;
 
-PluginsPage::PluginsPage(Plugins &p, lv_obj_t *parent)
+PluginsPage::PluginsPage(Plugins &p, lv_obj_t *parent, std::function<void()> top)
   : plugins(p)
   , page(parent)
+  , first(std::move(top))
   , timer(lv_timer_create([](lv_timer_t *t) { static_cast<PluginsPage *>(lv_timer_get_user_data(t))->build(); }, 5000, this))
 {
   lv_timer_pause(timer);
-  lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
-  manage_scroll(page);
   plugins.changed = [this] {
     if (shown) {
       build();
@@ -117,6 +117,7 @@ void PluginsPage::show(bool on) {
 void PluginsPage::build() {
   const int32_t scrolled = lv_obj_get_scroll_y(page);
   lv_obj_clean(page);
+  first();
   for (const auto &plugin : plugins.list()) {
     std::string detail = plugin.description;
     if (!plugin.problem.empty()) {

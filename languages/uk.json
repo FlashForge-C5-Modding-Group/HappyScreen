@@ -574,5 +574,9 @@
   "Multiplex to T{}": "Мультиплекс у T{}",
   "Direct feed: head T{} is its own": "Пряма подача: голова T{} лише для нього",
   "Multiplex to T{} with {}": "Мультиплекс у T{} разом з {}",
-  "Multiplex": "Мультиплекс"
+  "Multiplex": "Мультиплекс",
+  "Get plugins": "Отримати плагіни",
+  "From OpenCreator's catalog": "З каталогу OpenCreator",
+  "Installed": "Встановлені",
+  "Browse": "Огляд"
 }

@@ -4,11 +4,14 @@
 #include "lvgl/lvgl.h"
 #include "plugins.h"
 
+#include <functional>
+
 // The plugins there are, in Settings: a switch each, and what it uses. Turning
 // one on says first what it can do.
 class PluginsPage {
  public:
-  PluginsPage(Plugins &plugins, lv_obj_t *page);
+  // first: what the page starts with, made again with the rest
+  PluginsPage(Plugins &plugins, lv_obj_t *page, std::function<void()> first);
   ~PluginsPage();
   // whether it is on the screen: only then it follows what they use
   void show(bool on);
@@ -19,6 +22,7 @@ class PluginsPage {
 
   Plugins &plugins;
   lv_obj_t *page;
+  std::function<void()> first;
   lv_timer_t *timer;
   lv_obj_t *question = nullptr;
   bool shown = false;
