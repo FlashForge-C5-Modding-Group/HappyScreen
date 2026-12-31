@@ -81,9 +81,9 @@ int scale_r(int px);
 // At 800x480, 10/12/14/16/18 map to 16/20/24/26/28.
 const lv_font_t *scale_font(int px);
 #ifndef COSMOS
-// The letters of a language too big to build in, from files beside its text.
-// Most have none. Once, before any text is measured.
-void load_language_font(const std::string &dir, const std::string &code);
+// The letters of a language that has many, from files beside its text: most have
+// none. Once, before any text is measured.
+void load_language_font(const std::string &code);
 #endif
 // large figures for a card's main number: digits, "%", "-", ".", "/", "C" and
 // the degree sign only

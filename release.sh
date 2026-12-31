@@ -11,9 +11,6 @@ TIMESTAMP=$(date +%s)
 
 cp "$BUILD_DIR/bin/happyscreen" $RELEASES_DIR/
 cp happyscreen.cfg $RELEASES_DIR/
-if [ "$COSMOS" != "true" ]; then
-  cp -r languages $RELEASES_DIR/
-fi
 
 echo "Timestamp was $TIMESTAMP"
 

@@ -80,7 +80,7 @@ ifndef COSMOS
 MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/update_manager_client.cpp,$(MAINSRC))
 else
 # COSMOS builds are English only
-MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/i18n.cpp,$(MAINSRC))
+MAINSRC 		:= $(filter-out $(LVGL_DIR)/src/i18n.cpp $(LVGL_DIR)/src/languages.cpp,$(MAINSRC))
 endif
 
 # HappyPlugins. What runs a plugin's Lua is a program of its own, with LuaJIT in it:
@@ -282,6 +282,17 @@ $(BUILD_DIR)/gen/default_config.inc: happyscreen.cfg
 	@{ printf 'R"CFG('; cat $<; printf ')CFG"\n'; } > $@
 $(BUILD_OBJ_DIR)/src/first_config.o: $(BUILD_DIR)/gen/default_config.inc
 
+# what src/languages.cpp has the assembler read into the program
+LANGUAGE_FILES	= $(sort $(wildcard languages/*.json languages/*.bin))
+$(BUILD_DIR)/gen/languages.inc: $(LANGUAGE_FILES) languages
+	@mkdir -p $(dir $@)
+	@n=0; for f in $(LANGUAGE_FILES); do \
+		name=; case $$f in *.json) name=$$(sed -n 's/^ *"_language": *"\([^"]*\)".*/\1/p' $$f) ;; esac; \
+		printf 'LANGUAGE(%d, "%s", "%s")\n' $$n $${f##*/} "$$name"; n=$$((n + 1)); \
+	done > $@
+$(BUILD_OBJ_DIR)/src/languages.o: INC += -I$(BUILD_DIR)/gen
+$(BUILD_OBJ_DIR)/src/languages.o: $(BUILD_DIR)/gen/languages.inc
+
 default: libhv.a wpaclient $(TARGET) $(HAPPYPLUGINS)
 	@mkdir -p $(dir $(BUILD_BIN_DIR)/)
 	$(CXX) -o $(BUILD_BIN_DIR)/$(BIN) $(TARGET) $(LDFLAGS) $(LDLIBS)
@@ -361,7 +372,7 @@ test-wifi-panel: libhv.a wpaclient $(MMU_TEST_OBJS)
 	$(BUILD_DIR)/test_wifi_panel
 	$(BUILD_DIR)/test_wifi_panel --small
 
-test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu-lifecycle test-prompt-panel test-print-panel test-plugins test-wifi-panel
+test: libhv.a $(BUILD_DIR)/gen/languages.inc test-console-font test-fast-draw test-notification-banner test-mmu-lifecycle test-prompt-panel test-print-panel test-plugins test-wifi-panel
 	@mkdir -p $(BUILD_DIR)
 	g++ -std=gnu++17 -O2 -I./src -I$(DEPS_DIR)/include/ tests/test_config.cpp -o $(BUILD_DIR)/test_config
 	$(BUILD_DIR)/test_config
@@ -385,7 +396,7 @@ test: libhv.a test-console-font test-fast-draw test-notification-banner test-mmu
 		src/network_manager.cpp src/net_utils.cpp -o $(BUILD_DIR)/test_network_manager \
 		-L$(DEPS_LIB_DIR) -l:libhv.a -lpthread -lstdc++fs
 	$(BUILD_DIR)/test_network_manager
-	g++ -std=gnu++17 -O2 -I./src -I$(DEPS_DIR)/include/ tests/test_i18n.cpp src/i18n.cpp -o $(BUILD_DIR)/test_i18n -lstdc++fs
+	g++ -std=gnu++17 -O2 -I./src -I$(DEPS_DIR)/include/ -I$(BUILD_DIR)/gen tests/test_i18n.cpp src/i18n.cpp src/languages.cpp -o $(BUILD_DIR)/test_i18n -lstdc++fs
 	$(BUILD_DIR)/test_i18n
 	python3 tools/check_languages.py
 

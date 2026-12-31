@@ -2793,6 +2793,14 @@ static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
     lv_area_t both;
     assert(!lv_area_intersect(&both, &fan_icon->coords, &find_label(fan_tile, text)->coords));
   }
+  // French has the shared word first, so what tells them apart has to stay
+  assert(I18n::load("fr"));
+  json french = {{"fan", {{"display_name", "Part Cooling"}}},
+                 {"fan_generic a", {{"display_name", "Chamber Cooling"}}},
+                 {"fan_generic b", {{"display_name", "Chamber Exhaust"}}}};
+  main.create_fans(french);
+  assert(tile_says("Pièce\nChambre\nExtraction"));
+  I18n::load("en");
   main.create_fans(fans);
   requests.clear();
 
@@ -3847,7 +3855,7 @@ static void test_spoolman_page() {
 
 // every character of the Japanese text, at every size, is a letter and not a box
 static void test_japanese_font() {
-  Theme::load_language_font("languages", "ja");
+  Theme::load_language_font("ja");
   std::ifstream file("languages/ja.json");
   const std::string text{std::istreambuf_iterator<char>(file), {}};
   int checked = 0;

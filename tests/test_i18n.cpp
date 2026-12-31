@@ -39,7 +39,7 @@ int main() {
     assert(buttons == I18n::map(english_buttons));
     assert(std::strcmp(buttons[0], "Back") == 0 && buttons[2][0] == '\0');
 
-    assert(I18n::load(dir.string(), "it"));
+    assert(I18n::load("it", dir.string()));
     assert(I18n::current() == "it");
     assert(I18n::loaded_strings() == 2);
     assert(std::strcmp(I18n::tr("Back"), "Indietro") == 0);
@@ -56,23 +56,42 @@ int main() {
     assert(std::strcmp(I18n::tr("Stop T"), "Stop T") == 0);
     assert(std::strcmp(I18n::tr("Stop T2b"), "Stop T2b") == 0);
     // the next language replaces the last, it does not add to it
-    assert(I18n::load(dir.string(), "de"));
+    assert(I18n::load("de", dir.string()));
     assert(I18n::loaded_strings() == 1);
     assert(std::strcmp(I18n::tr("Stop"), "Stop") == 0);
     assert(std::strcmp(buttons[0], "Zurück") == 0);
 
     // a file that will not load leaves the active language alone
-    assert(!I18n::load(dir.string(), "bad"));
-    assert(!I18n::load(dir.string(), "missing"));
+    assert(!I18n::load("bad", dir.string()));
+    assert(!I18n::load("missing", dir.string()));
     assert(I18n::current() == "de" && I18n::loaded_strings() == 1);
 
     // English needs no file and frees the table
-    assert(I18n::load(dir.string(), "en"));
+    assert(I18n::load("en", dir.string()));
     assert(std::strcmp(buttons[0], "Back") == 0 && std::strcmp(I18n::tr("Stop"), "Stop") == 0);
     // and is spelt as its country does
     assert(std::strcmp(I18n::tr("Colour"), "Color") == 0 && std::strcmp(I18n::tr("Center"), "Center") == 0);
-    assert(I18n::load(dir.string(), "en-CA") && I18n::current() == "en-CA");
+    assert(I18n::load("en-CA", dir.string()) && I18n::current() == "en-CA");
     assert(std::strcmp(I18n::tr("Colour"), "Colour") == 0 && std::strcmp(I18n::tr("Center"), "Centre") == 0);
+
+    // the program's own go before older files beside it, and others are added
+    const fs::path beside = fs::canonical("/proc/self/exe").parent_path() / "languages";
+    assert(!fs::exists(beside));
+    const size_t built_in = I18n::available().size();
+    assert(built_in >= 14 && I18n::load("fr") && std::strcmp(I18n::tr("Back"), "Retour") == 0);
+    fs::create_directories(beside);
+    write_file(beside / "fr.json", R"({"_language":"Old","Back":"Old"})");
+    write_file(beside / "fr-test.json", R"({"_language":"Test","Back":"Essai"})");
+    const auto all = I18n::available();
+    const bool loaded = I18n::load("fr");
+    const std::string back = I18n::tr("Back");
+    const bool other = I18n::load("fr-test") && std::strcmp(I18n::tr("Back"), "Essai") == 0;
+    fs::remove_all(beside);
+    assert(loaded && back == "Retour" && other && all.size() == built_in + 1);
+    for (const auto &language : all) {
+        assert(!language.name.empty() && language.name != "Old");
+    }
+    assert(!I18n::load("fr-test") && I18n::load("en"));
 
     fs::remove_all(dir);
     // Fluidd's and Mainsail's names for our languages

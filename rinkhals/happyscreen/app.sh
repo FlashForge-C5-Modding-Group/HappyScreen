@@ -146,7 +146,7 @@ install_program() {
             chmod +x $HOME_DIR/happyscreen.new &&
             mv -f $HOME_DIR/happyscreen.new $HOME_DIR/happyscreen || return 1
     fi
-    ln -sfn "$APP_ROOT/languages" $HOME_DIR/languages
+    rm -f $HOME_DIR/languages  # up to 0.9.5 a link: they are in the program now
 
     # happyscreen.cfg is written by HappyScreen at its first start. What is set
     # here or on the screen goes in this second file, on top of it.

@@ -125,7 +125,7 @@ GuppyScreen *GuppyScreen::init(std::function<void(lv_color_t, lv_color_t)> hal_i
   /*LittlevGL init*/
   lv_init();
 #ifndef COSMOS
-  Theme::load_language_font(I18n::default_dir(), I18n::current());
+  Theme::load_language_font(I18n::current());
 #endif
 
   hal_init(primary_color, secondary_color);

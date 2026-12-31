@@ -98,6 +98,8 @@ list(REMOVE_ITEM HAPPY_SRC
     ${HAPPY_ROOT}/src/network_manager.cpp
     # updates come as an APK; happy_android.cpp restarts the app
     ${HAPPY_ROOT}/src/self_update.cpp
+    # the APK has languages/ as assets
+    ${HAPPY_ROOT}/src/languages.cpp
     # COSMOS only, as in the Makefile
     ${HAPPY_ROOT}/src/update_manager_client.cpp)
 

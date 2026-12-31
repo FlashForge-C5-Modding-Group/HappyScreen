@@ -11,6 +11,7 @@
 #include "first_config.h"
 #include "logger.h"
 #include "icons.h"
+#include "languages.h"
 
 #include <algorithm>
 #include <iterator>
@@ -196,7 +197,7 @@ static std::vector<SizedFont> &text_fonts() {
   return fonts;
 }
 
-void load_language_font(const std::string &, const std::string &) {}
+void load_language_font(const std::string &) {}
 #else
 // Every built-in size, smallest first. LVGL's fonts stop at ASCII: each falls
 // back to its Cyrillic letters, and those to the accented Latin ones.
@@ -231,19 +232,18 @@ static std::vector<SizedFont> &text_fonts() {
 }
 
 #ifndef COSMOS
-void load_language_font(const std::string &dir, const std::string &code) {
-  const std::string path = dir + "/" + code + "-";
+void load_language_font(const std::string &code) {
   // each file stands behind its own size and the ones up to the next
   int loaded_size = 0;
   const lv_font_t *loaded = nullptr;
   for (SizedFont &f : text_fonts()) {
     const int size = f.size < 18 ? 14 : f.size < 22 ? 18 : f.size < 26 ? 22 : 26;
     if (size != loaded_size) {
-      const std::string file = path + std::to_string(size) + ".bin";
-      if (access(file.c_str(), R_OK) != 0) {
+      const auto *file = Languages::find(code + "-" + std::to_string(size) + ".bin");
+      if (file == nullptr) {
         return;
       }
-      loaded = lv_binfont_create(("A:" + file).c_str());  // for as long as this runs
+      loaded = lv_binfont_create_from_buffer(const_cast<char *>(file->data), file->size());  // for as long as this runs
       loaded_size = size;
     }
     if (loaded == nullptr) {

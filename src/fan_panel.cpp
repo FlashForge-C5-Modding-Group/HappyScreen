@@ -89,15 +89,28 @@ bool FanPanel::settable(const std::string &key) {
   return key == "fan" || key.rfind("fan_generic ", 0) == 0 || key.rfind("output_pin ", 0) == 0;
 }
 
-// A line each, without a first word that several have: of "Chamber Cooling" and
-// "Chamber Exhaust" a tile only has room for "Chamber".
-static std::string short_names(const std::vector<std::string> &names) {
+// A line each: the language's own short name, or else the name without a first
+// word that several have. Of "Chamber Cooling" and "Chamber Exhaust" a tile only
+// has room for "Chamber", but in other languages the first word can be the one
+// that tells them apart.
+static std::string short_names(const std::vector<std::string> &english) {
+  std::vector<std::string> names;
+  for (const auto &name : english) {
+    names.push_back(I18n::tr(name.c_str()));
+  }
   const auto first_word = [](const std::string &name) {
     const size_t space = name.find(' ');
     return space == std::string::npos ? "" : name.substr(0, space + 1);
   };
   std::string lines;
-  for (const auto &name : names) {
+  for (size_t i = 0; i < names.size(); i++) {
+    const std::string key = english[i] + " (short)";
+    const std::string brief = I18n::tr(key.c_str());
+    if (brief != key) {
+      lines += (lines.empty() ? "" : "\n") + brief;
+      continue;
+    }
+    const std::string &name = names[i];
     const std::string first = first_word(name);
     const bool shared = !first.empty() && std::count_if(names.begin(), names.end(), [&](const std::string &other) {
       return first_word(other) == first;
@@ -116,7 +129,7 @@ void FanPanel::create_fans(json &f) {
     const std::string name = item.value()["display_name"].template get<std::string>();
     const bool by_hand = settable(item.key());
     if (by_hand) {
-      names.push_back(I18n::tr(name.c_str()));
+      names.push_back(name);
     }
     fans.push_back(item.key());
     dials.add(item.key(), name, by_hand ? DialList::Control::Percent : DialList::Control::None);

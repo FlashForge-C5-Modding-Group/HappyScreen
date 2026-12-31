@@ -650,7 +650,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
   language_selector = lv_dropdown_create(add_setting(language_cont, "Language", "Auto follows Fluidd or Mainsail"));
   lv_obj_set_width(language_selector, Theme::scale_w(110));
   take_line(language_selector);
-  languages = I18n::available(I18n::default_dir());
+  languages = I18n::available();
   languages.insert(languages.begin(), {"auto", "Auto"});  // the web interface's
   std::string language_options;
   for (size_t i = 0; i < languages.size(); i++) {

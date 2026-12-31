@@ -26,7 +26,6 @@ cp -r "$HERE/happyscreen" "$WORK/setup/"
 APP=$WORK/setup/happyscreen
 mkdir "$APP/bin"
 cp "$WORK/happyscreen/happyscreen" "$APP/bin/"
-cp -r "$WORK/happyscreen/languages" "$APP/"
 sed -i "s/\"version\": \"dev\"/\"version\": \"$VERSION\"/" "$APP/app.json"
 grep -q "\"version\": \"$VERSION\"" "$APP/app.json"
 chmod +x "$WORK/setup/update.sh" "$APP/app.sh" "$APP/bin/happyscreen"

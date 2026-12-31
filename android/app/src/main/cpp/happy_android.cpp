@@ -290,7 +290,7 @@ void ui_thread(Start s) {
   if (language == "auto") {
     language = conf->get<std::string>("/ui/web_language", "en");
   }
-  if (!I18n::load(I18n::default_dir(), language)) {
+  if (!I18n::load(language)) {
     LOG_ERROR("Failed to load language {}, using English", language);
   }
   GuppyScreen::init(hal_init);

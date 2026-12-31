@@ -4,7 +4,7 @@ The language is picked under Settings > Language, and saved as `language` in the
 
 COSMOS builds are English only: they have no language setting, and leave out the translation code, language files and accented fonts.
 
-Each language is a JSON file in `languages/`, next to the `happyscreen` binary:
+Each language is a JSON file in `languages/`. The build puts them all inside the `happyscreen` binary (`src/languages.cpp`), so a new version brings its translations with it. The Android app has them as assets.
 
 ```json
 {
@@ -21,12 +21,14 @@ Each language is a JSON file in `languages/`, next to the `happyscreen` binary:
 
 Only the active language is held in memory. It is read before the screen is built, so nothing on it has to be translated twice.
 
+A language the program doesn't have can lie in a `languages/` folder beside the binary, as a JSON file. To try changes to one it has without building, give the copy a name of its own, such as `fr-test.json`, and another `_language`. A file with the name of a built-in one is ignored: versions up to 0.9.5 left theirs there.
+
 ## Adding a language
 
 1. Copy `languages/it.json` to `languages/<code>.json`, and translate the values.
 2. Run `python3 tools/check_languages.py`, which also runs in `make test`. It checks that keys and placeholders match.
 
-Letters from U+00C0 to U+00FF (Western European), Romanian's Ă, ă, Ș, ș, Ț and ț, and Czech's Č, Ď, Ě, Ň, Ř, Š, Ť, Ů and Ž, and Polish's Ą, Ć, Ę, Ł, Ń, Ś, Ź and Ż in both cases are built in, and so is Cyrillic (`tools/make_ui_fonts.py`). For other alphabets, add their fonts in `src/theme.cpp`; `tools/gen_accent_fonts.py` generates the current ones.
+Letters from U+00C0 to U+00FF (Western European), Romanian's Ă, ă, Ș, ș, Ț and ț, and Czech's Č, Ď, Ě, Ň, Ř, Š, Ť, Ů and Ž, and Polish's Ą, Ć, Ę, Ł, Ń, Ś, Ź and Ż in both cases are built in, and so is Cyrillic (`tools/make_ui_fonts.py`). For other alphabets, add their fonts as `languages/<code>-<size>.bin`, as Japanese has, or in `src/theme.cpp`; `tools/gen_accent_fonts.py` generates the current ones.
 
 ## Adding text to the code
 

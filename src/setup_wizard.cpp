@@ -159,10 +159,10 @@ void SetupWizard::show_count() {
 void SetupWizard::add_languages() {
 #ifndef COSMOS
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW_WRAP);
-  for (const auto &language : I18n::available(I18n::default_dir())) {
+  for (const auto &language : I18n::available()) {
     auto *button = create_text_btn(body, "", [](lv_event_t *e) {
       auto *self = static_cast<SetupWizard *>(lv_event_get_user_data(e));
-      const auto all = I18n::available(I18n::default_dir());
+      const auto all = I18n::available();
       const uint32_t i = lv_obj_get_index(lv_event_get_current_target_obj(e));
       if (i >= all.size() || !Config::get_instance()->set_language(all[i].code)) {
         create_simple_dialog(lv_layer_top(), "Unable to Save Setting", "The config file could not be updated.", true, true);

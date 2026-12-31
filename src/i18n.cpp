@@ -1,5 +1,6 @@
 #include "i18n.h"
 #include "android_app.h"
+#include "languages.h"
 #include "hv/json.hpp"
 
 #include <cctype>
@@ -68,6 +69,25 @@ bool read_json(const std::string &path, json &out) {
   return out.is_object();
 }
 
+// languages/ beside the program, or where the Android app unpacks its own
+std::string default_dir() {
+#ifdef __ANDROID__
+  return AndroidApp::files_dir() + "/languages";
+#else
+  return (fs::canonical("/proc/self/exe").parent_path() / "languages").string();
+#endif
+}
+
+bool read_language(const std::string &code, const std::string &dir, json &out) {
+  if (dir.empty()) {
+    if (const auto *built_in = Languages::find(code + ".json")) {
+      out = json::parse(built_in->data, built_in->end, nullptr, false);
+      return out.is_object();
+    }
+  }
+  return read_json((fs::path(dir.empty() ? default_dir() : dir) / (code + ".json")).string(), out);
+}
+
 }  // namespace
 
 namespace I18n {
@@ -119,9 +139,18 @@ const char **map(const char *const *english) {
 
 std::vector<Language> available(const std::string &dir) {
   std::vector<Language> languages;
+  if (dir.empty()) {
+    for (const auto *file = Languages::begin(); file != Languages::end(); ++file) {
+      if (file->language[0] != '\0') {
+        languages.push_back({fs::path(file->name).stem().string(), file->language});
+      }
+    }
+  }
   std::error_code ec;
-  for (const auto &entry : fs::directory_iterator(dir, ec)) {
-    if (entry.path().extension() != ".json") {
+  for (const auto &entry : fs::directory_iterator(dir.empty() ? default_dir() : dir, ec)) {
+    // older versions had theirs there: what the program has goes first
+    if (entry.path().extension() != ".json" ||
+        (dir.empty() && Languages::find(entry.path().filename().string()) != nullptr)) {
       continue;
     }
     const std::string code = entry.path().stem().string();
@@ -159,11 +188,11 @@ std::string from_web(const std::string &locale) {
   return code == "default" ? "" : code;
 }
 
-bool load(const std::string &dir, const std::string &code) {
+bool load(const std::string &code, const std::string &dir) {
   Table next;
   {
     json file;
-    if (!read_json((fs::path(dir) / (code + ".json")).string(), file)) {
+    if (!read_language(code, dir, file)) {
       // English is the text in the code, so it works without a file
       if (code == "en") {
         for (const auto &text : AMERICAN) {
@@ -197,14 +226,6 @@ bool load(const std::string &dir, const std::string &code) {
   malloc_trim(0);
 #endif
   return true;
-}
-
-std::string default_dir() {
-#ifdef __ANDROID__
-  return AndroidApp::files_dir() + "/languages";
-#else
-  return (fs::canonical("/proc/self/exe").parent_path() / "languages").string();
-#endif
 }
 
 }  // namespace I18n

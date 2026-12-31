@@ -103,6 +103,8 @@ int fast_draw_rotate(const uint32_t *in, uint32_t *out, int32_t w, int32_t h, in
 #define LV_USE_LODEPNG              1
 #define LV_USE_FS_STDIO             1
 #define LV_FS_STDIO_LETTER          'A'
+#define LV_USE_FS_MEMFS             1   /* the fonts in src/languages.cpp */
+#define LV_FS_MEMFS_LETTER          'M'
 
 /* [bytes] decoded pictures. One that does not fit is not shown at all, so there
  * has to be room for one the size of the screen. GuppyScreen::init() makes it

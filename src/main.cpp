@@ -119,7 +119,7 @@ int main() {
         // the web interface's, as it was last time; asked again once connected
         language = conf->get<std::string>("/ui/web_language", "en");
     }
-    if (!I18n::load(I18n::default_dir(), language)) {
+    if (!I18n::load(language)) {
         LOG_ERROR("Failed to load language {}, using English", language);
     }
 #endif
