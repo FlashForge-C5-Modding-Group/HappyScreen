@@ -578,5 +578,7 @@
   "Get plugins": "Получить плагины",
   "From OpenCreator's catalog": "Из каталога OpenCreator",
   "Installed": "Установлены",
-  "Browse": "Обзор"
+  "Browse": "Обзор",
+  "Add a material": "Добавить материал",
+  "Restore the original materials?": "Восстановить исходные материалы?"
 }

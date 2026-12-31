@@ -496,6 +496,11 @@ static void test_cold_nozzle(KWebSocketClient &ws, std::mutex &lock) {
     const auto shown = [&](const char *name) { return !lv_obj_is_hidden(button(name)); };
     assert(find_label(page, "PETG-CF"));
     assert(shown("Heat to 240°") && !shown("Extrude") && !shown("Retract"));
+    slots[0].material = "PC-CF";  // as PC of "PC/HT"
+    panel.set_slots(slots);
+    assert(shown("Heat to 275°"));
+    slots[0].material = "PETG-CF";
+    panel.set_slots(slots);
     lv_obj_send_event(button("Heat to 240°"), LV_EVENT_CLICKED, nullptr);
     assert(take("printer.gcode.script").params["script"] == "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=240");
     json heating = heater(100, 240);
@@ -2010,6 +2015,67 @@ static lv_obj_t *button_of(lv_obj_t *parent, const char *text) {
   return obj;
 }
 
+// The materials are the user's: added, renamed, moved, removed and brought back.
+static void test_preheat_editor() {
+  const std::string path = "/tmp/preheat-" + std::to_string(getpid()) + ".cfg";
+  Config::get_instance()->set_override_path(path);
+  Config::get_instance()->set_ui("preheat_presets", "PLA 220/60, ABS 250/100");
+  const auto saved = [] { return Config::get_instance()->get<std::string>("/ui/preheat_presets", ""); };
+  const auto settle = [] { lv_timer_handler(); lv_timer_handler(); };
+  PreheatEditor editor;
+  editor.open();
+  auto *page = lv_obj_get_child(lv_screen_active(), -1);
+  const auto tap = [](lv_obj_t *obj) { lv_obj_send_event(obj, LV_EVENT_CLICKED, nullptr); };
+  std::function<lv_obj_t *(lv_obj_t *)> entry = [&entry](lv_obj_t *in) -> lv_obj_t * {
+    if (lv_obj_check_type(in, &lv_textarea_class)) {
+      return in;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(in); i++) {
+      if (auto *found = entry(lv_obj_get_child(in, static_cast<int32_t>(i)))) {
+        return found;
+      }
+    }
+    return nullptr;
+  };
+  const auto popout = [] { return lv_obj_get_child(lv_screen_active(), -1); };
+  const auto name_it = [&](const char *name) {
+    auto *text = entry(popout());
+    lv_textarea_set_text(text, name);
+    lv_obj_send_event(text, LV_EVENT_READY, nullptr);
+    settle();
+  };
+  tap(button_of(page, "Add a material"));
+  name_it("PC/HT");
+  assert(saved() == "PLA 220/60, ABS 250/100, PC/HT 220/60" && parse_preheat_presets(saved()).back().chamber == 60);
+  tap(button_of(page, "Add a material"));
+  name_it("");  // nothing typed, nothing added
+  assert(saved() == "PLA 220/60, ABS 250/100, PC/HT 220/60");
+  tap(button_of(page, "PC/HT"));
+  tap(button_of(popout(), LV_SYMBOL_UP));
+  tap(button_of(popout(), LV_SYMBOL_UP));
+  tap(button_of(popout(), LV_SYMBOL_UP));  // the first already
+  assert(find_label(popout(), "1 / 3"));
+  assert(saved() == "PC/HT 220/60, PLA 220/60, ABS 250/100");
+  name_it("HT, 1");  // a comma and a space would be another entry
+  assert(saved() == "HT1 220/60/60, PLA 220/60, ABS 250/100");
+  tap(button_of(page, "HT1"));
+  tap(button_of(popout(), LV_SYMBOL_TRASH));
+  settle();
+  assert(saved() == "PLA 220/60, ABS 250/100" && !find_label(page, "HT1"));
+  tap(button_of(page, "ABS"));
+  tap(button_of(popout(), LV_SYMBOL_TRASH));
+  settle();
+  tap(button_of(page, "PLA"));
+  assert(!find_label(popout(), LV_SYMBOL_TRASH));  // the last one stays
+  name_it("PLA+");
+  assert(saved() == "PLA+ 220/60");
+  editor.close();
+  settle();
+  std::remove(path.c_str());
+  assert(load_shipped_config());  // the usual materials, for the next tests
+  std::puts("preheat editor tests passed");
+}
+
 // Preheat: which heaters a material goes to, and for how long.
 static void test_preheat(KWebSocketClient &ws) {
   const auto text = [](const char *presets) { return preheat_presets_text(parse_preheat_presets(presets)); };
@@ -2042,7 +2108,7 @@ static void test_preheat(KWebSocketClient &ws) {
   auto *page = open();
   assert(chosen(page, "Nozzle") && chosen(page, "Bed"));
   assert(!find_label(page, "Chamber") && !find_label(page, "Nozzle T0") && !find_label(page, "Nozzle T1"));
-  tap(button_of(page, "ABS"));
+  tap(button_of(page, "ABS/ASA"));
   assert(script() == heat + "heater_bed TARGET=100\n" + heat + "extruder TARGET=250");
   // not all of them can be left out
   tap(button_of(page, "Nozzle"));
@@ -2073,7 +2139,7 @@ static void test_preheat(KWebSocketClient &ws) {
   tap(button_of(page, head(0).c_str()));
   tap(button_of(page, head(2).c_str()));
   tap(button_of(page, head(3).c_str()));
-  tap(button_of(page, "ABS"));
+  tap(button_of(page, "ABS/ASA"));
   // no more than the chamber heater takes, and nobody changes tools
   assert(script() == heat + "heater_bed TARGET=100\n" + heat + "Chamber_Heater TARGET=55\n" + heat +
                          "extruder TARGET=250\n" + heat + "extruder3 TARGET=250");
@@ -2081,7 +2147,7 @@ static void test_preheat(KWebSocketClient &ws) {
       {"extruder3", {{"target", 250.0}}}, {"heater_generic Chamber_Heater", {{"target", 55.0}}}}})}};
   State::get_instance()->consume(heated);
   popout.update();
-  assert(lv_obj_has_state(button_of(page, "ABS"), LV_STATE_USER_1) && !lv_obj_has_state(button_of(page, "PLA"), LV_STATE_USER_1));
+  assert(lv_obj_has_state(button_of(page, "ABS/ASA"), LV_STATE_USER_1) && !lv_obj_has_state(button_of(page, "PLA"), LV_STATE_USER_1));
   // a material that needs no warm chamber lets it cool
   tap(button_of(page, "Bed"));
   tap(button_of(page, "PLA"));
@@ -3847,6 +3913,7 @@ int main(int argc, char **argv) {
   KWebSocketClient ws(nullptr);
   std::mutex lock;
   test_preheat(ws);
+  test_preheat_editor();
   test_extruder_tools(ws, lock);
   test_cold_nozzle(ws, lock);
   test_move_area();

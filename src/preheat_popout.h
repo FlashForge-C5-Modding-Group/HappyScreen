@@ -76,7 +76,8 @@ class PreheatPopout {
   std::vector<PreheatPreset> presets;
 };
 
-// The page for changing the presets' temperatures, each saved as it is typed.
+// The page for the presets: which there are, what they are called and how hot
+// each is. Every change is saved at once.
 class PreheatEditor {
  public:
   ~PreheatEditor();
@@ -84,9 +85,24 @@ class PreheatEditor {
   void close();
 
  private:
+  void build();
   void edit(lv_event_t *e);
+  void save();
+  void open_name(size_t index);  // presets.size() for another one
+  void take_name();
+  void close_name();
+  void move(int by);
+  void show_place();
+  void remove();
+  void ask_restore();
 
   lv_obj_t *page = nullptr;
+  lv_obj_t *body = nullptr;
+  lv_obj_t *naming = nullptr;    // the keyboard's popout
+  lv_obj_t *typed = nullptr;
+  lv_obj_t *place = nullptr;     // "2 / 6": the popout covers the list
+  lv_obj_t *question = nullptr;
+  size_t named = 0;
   std::unique_ptr<ButtonContainer> header;
   std::unique_ptr<Numpad> numpad;
   std::vector<PreheatPreset> presets;

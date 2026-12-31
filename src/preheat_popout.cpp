@@ -2,7 +2,9 @@
 #include "config.h"
 #include "icons.h"
 #include "i18n.h"
+#include "mmu_panel.h"  // create_popout
 #include "setting_panel.h"  // create_setting_row, take_line
+#include "simple_dialog.h"
 #include "state.h"
 #include "theme.h"
 #include "utils.h"
@@ -21,6 +23,9 @@ namespace {
 // s: Klipper has no word for never. A year.
 constexpr int ENDLESS = 31536000;
 
+// what a printer has until its own list is saved
+constexpr const char *USUAL_PRESETS = "PLA 220/60, PETG 240/75, ABS/ASA 250/100, PC/HT 275/110/65, TPU 225/45";
+
 std::string lower(std::string text) {
   std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
   return text;
@@ -28,7 +33,7 @@ std::string lower(std::string text) {
 
 // what warps without a warm chamber
 int usual_chamber(const std::string &material) {
-  const std::string family = lower(material.substr(0, material.find_first_of("-+ ")));
+  const std::string family = lower(material.substr(0, material.find_first_of("-+/ ")));
   for (const char *name : {"abs", "asa", "pc", "pa"}) {
     if (family == name) {
       return 60;
@@ -114,8 +119,7 @@ std::string preheat_presets_text(const std::vector<PreheatPreset> &presets) {
 
 std::vector<PreheatPreset> preheat_presets() {
   // printers updated from an older version have no such line in their config
-  return parse_preheat_presets(Config::get_instance()->get<std::string>(
-      "/ui/preheat_presets", "PLA 220/60, PETG 240/75, ABS 250/100, ASA 255/100, TPU 225/45"));
+  return parse_preheat_presets(Config::get_instance()->get<std::string>("/ui/preheat_presets", USUAL_PRESETS));
 }
 
 PreheatEditor::~PreheatEditor() {
@@ -131,10 +135,19 @@ void PreheatEditor::open() {
     lv_async_call([](void *p) { static_cast<PreheatEditor *>(p)->close(); }, lv_event_get_user_data(e));
   }, this);
   header->use_header("Preheat temperatures");
-  auto *body = create_row(page);
+  body = create_row(page);
   style_subpage(page, body);
   lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
   manage_scroll(body);
+  build();
+  numpad = std::make_unique<Numpad>(page);
+  lv_obj_update_layout(page);
+  numpad->cover_square_right();
+}
+
+void PreheatEditor::build() {
+  const int32_t scrolled = lv_obj_get_scroll_y(body);
+  lv_obj_clean(body);
   static constexpr const char *NAMES[] = {"Nozzle", "Bed", "Chamber"};
   const int columns = chamber_heater().empty() ? 2 : 3;
   // an upright screen has no room for the names beside three of them
@@ -144,7 +157,7 @@ void PreheatEditor::open() {
     lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_pad_hor(head, gap(), 0);
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
-    lv_obj_set_width(lv_label_create(head), scale_w(50));  // over the materials
+    lv_obj_set_width(lv_label_create(head), scale_w(66));  // over the materials
     lv_label_set_text(lv_obj_get_child(head, 0), "");
     for (const char *name : NAMES) {
       auto *label = lv_label_create(head);
@@ -163,9 +176,17 @@ void PreheatEditor::open() {
     lv_obj_set_style_pad_ver(row, gap() / 2, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    auto *name = lv_label_create(row);
-    lv_label_set_text(name, presets[i].name.c_str());
-    lv_obj_set_width(name, scale_w(headed ? 50 : 70));
+    auto *name = create_text_btn(row, "", [](lv_event_t *e) {
+      static_cast<PreheatEditor *>(lv_event_get_user_data(e))->open_name(
+          reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e))));
+    }, this);
+    set_btn_label(name, presets[i].name.c_str());
+    lv_obj_set_user_data(name, reinterpret_cast<void *>(i));
+    lv_obj_set_size(name, scale_w(headed ? 66 : 76), LV_PCT(100));
+    lv_obj_set_style_pad_hor(name, gap() / 2, 0);
+    if (!headed) {  // the temperatures at the right, each beside what it is for
+      lv_obj_set_style_margin_right(name, gap(), 0);
+    }
     for (int column = 0; column < columns; column++) {
       const PreheatPreset &p = presets[i];
       if (!headed) {
@@ -177,16 +198,159 @@ void PreheatEditor::open() {
                                      [](lv_event_t *e) {
         static_cast<PreheatEditor *>(lv_event_get_user_data(e))->edit(e);
       }, this);
-      lv_obj_set_size(button, scale_w(columns == 3 ? 56 : 70), LV_PCT(100));
+      lv_obj_set_size(button, scale_w(columns == 3 ? 52 : 70), LV_PCT(100));
       if (headed) {
         lv_obj_set_flex_grow(button, 1);
       }
       lv_obj_set_user_data(button, reinterpret_cast<void *>(i * 3 + column));
     }
   }
-  numpad = std::make_unique<Numpad>(page);
-  lv_obj_update_layout(page);
-  numpad->cover_square_right();
+
+  auto *more = create_row(body);
+  lv_obj_set_size(more, LV_PCT(100), touch_h());
+  lv_obj_set_flex_flow(more, LV_FLEX_FLOW_ROW);
+  auto *add = create_text_btn(more, "Add a material", [](lv_event_t *e) {
+    auto *self = static_cast<PreheatEditor *>(lv_event_get_user_data(e));
+    self->open_name(self->presets.size());
+  }, this);
+  auto *restore = create_text_btn(more, "Restore", [](lv_event_t *e) {
+    static_cast<PreheatEditor *>(lv_event_get_user_data(e))->ask_restore();
+  }, this);
+  for (auto *button : {add, restore}) {
+    lv_obj_set_height(button, LV_PCT(100));
+    lv_obj_set_flex_grow(button, 1);
+  }
+  refresh_scroll(body);
+  lv_obj_scroll_to_y(body, scrolled, LV_ANIM_OFF);
+}
+
+void PreheatEditor::save() {
+  Config::get_instance()->set_ui("preheat_presets", preheat_presets_text(presets));
+}
+
+// What a material is called, where it is in the list, or a new one.
+void PreheatEditor::open_name(size_t index) {
+  close_name();
+  numpad->background();
+  named = index;
+  const bool known = index < presets.size();
+  auto *box = create_popout(&naming, [](lv_event_t *e) {
+    if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) {
+      static_cast<PreheatEditor *>(lv_event_get_user_data(e))->close_name();
+    }
+  }, this);
+  lv_obj_set_height(box, std::min(popout_max_h(), scale_r(266)));
+  lv_obj_set_scrollable(box, false);
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  auto *top = create_row(box);
+  lv_obj_set_size(top, LV_PCT(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  typed = lv_textarea_create(top);
+  lv_textarea_set_one_line(typed, true);
+  lv_textarea_set_max_length(typed, 16);
+  // no comma or space: they are what the saved list is made of
+  lv_textarea_set_accepted_chars(typed, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-/_.");
+  lv_textarea_set_placeholder_text(typed, I18n::tr("Type the material"));
+  lv_textarea_set_text(typed, known ? presets[index].name.c_str() : "");
+  lv_obj_set_flex_grow(typed, 1);
+  if (known && presets.size() > 1) {
+    place = lv_label_create(top);
+    lv_obj_add_style(place, &styles().dim_label, 0);
+    show_place();
+    const auto button = [this, top](const char *symbol, lv_event_cb_t cb) {
+      auto *made = create_text_btn(top, symbol, cb, this);
+      lv_obj_set_size(made, scale_w(40), scale_r(34));
+      return made;
+    };
+    button(LV_SYMBOL_UP, [](lv_event_t *e) { static_cast<PreheatEditor *>(lv_event_get_user_data(e))->move(-1); });
+    button(LV_SYMBOL_DOWN, [](lv_event_t *e) { static_cast<PreheatEditor *>(lv_event_get_user_data(e))->move(1); });
+    auto *bin = button(LV_SYMBOL_TRASH, [](lv_event_t *e) { static_cast<PreheatEditor *>(lv_event_get_user_data(e))->remove(); });
+    lv_obj_set_style_text_color(bin, col(DANGER), 0);
+  }
+  auto *keys = lv_keyboard_create(box);
+  lv_obj_set_width(keys, LV_PCT(100));
+  lv_obj_set_flex_grow(keys, 1);
+  lv_keyboard_set_mode(keys, LV_KEYBOARD_MODE_TEXT_UPPER);
+  lv_keyboard_set_textarea(keys, typed);
+  // the keyboard is still in its own event
+  lv_obj_add_event_cb(typed, [](lv_event_t *e) {
+    lv_async_call([](void *p) { static_cast<PreheatEditor *>(p)->take_name(); }, lv_event_get_user_data(e));
+  }, LV_EVENT_READY, this);
+  lv_obj_add_event_cb(typed, [](lv_event_t *e) {
+    lv_async_call([](void *p) { static_cast<PreheatEditor *>(p)->close_name(); }, lv_event_get_user_data(e));
+  }, LV_EVENT_CANCEL, this);
+  show_popout(naming);
+}
+
+void PreheatEditor::take_name() {
+  if (naming == nullptr) {
+    return;
+  }
+  const std::string name = lv_textarea_get_text(typed);
+  close_name();
+  if (name.empty()) {
+    return;
+  }
+  const bool added = named == presets.size();
+  if (added) {
+    presets.push_back({name, 220, 60, usual_chamber(name)});
+  } else {
+    presets[named].name = name;
+  }
+  save();
+  build();
+  if (added) {
+    lv_obj_scroll_to_y(body, LV_COORD_MAX, LV_ANIM_OFF);
+  }
+}
+
+void PreheatEditor::move(int by) {
+  const size_t to = named + by;  // before the first it is a huge one
+  if (to >= presets.size()) {
+    return;
+  }
+  std::swap(presets[named], presets[to]);
+  named = to;
+  show_place();
+  save();
+  build();
+}
+
+void PreheatEditor::show_place() {
+  lv_label_set_text(place, fmt::format("{} / {}", named + 1, presets.size()).c_str());
+}
+
+void PreheatEditor::remove() {
+  presets.erase(presets.begin() + static_cast<std::ptrdiff_t>(named));
+  close_name();
+  save();
+  build();
+}
+
+void PreheatEditor::close_name() {
+  if (naming != nullptr) {
+    lv_obj_delete_async(naming);  // what was tapped is in it
+    naming = typed = place = nullptr;
+  }
+}
+
+void PreheatEditor::ask_restore() {
+  static const char *buttons[] = {"Cancel", "Restore", ""};
+  SimpleDialogOptions options;
+  options.buttons = buttons;
+  options.user_data = this;
+  options.result_cb = [](lv_obj_t *, uint32_t button, void *p) {
+    auto *self = static_cast<PreheatEditor *>(p);
+    self->question = nullptr;
+    if (button == 1) {
+      self->presets = parse_preheat_presets(USUAL_PRESETS);
+      self->save();
+      self->build();
+    }
+  };
+  question = lv_obj_get_parent(create_configurable_dialog(
+      lv_layer_top(), "Restore the original materials?", preheat_presets_text(parse_preheat_presets(USUAL_PRESETS)).c_str(), options));
 }
 
 void PreheatEditor::edit(lv_event_t *e) {
@@ -197,17 +361,22 @@ void PreheatEditor::edit(lv_event_t *e) {
     auto &preset = presets[which / 3];
     (column == 0 ? preset.nozzle : column == 1 ? preset.bed : preset.chamber) = static_cast<int>(value);
     set_btn_label(button, fmt::format("{}°", static_cast<int>(value)).c_str());
-    Config::get_instance()->set_ui("preheat_presets", preheat_presets_text(presets));
+    save();
   }, 0, column == 0 ? 350 : column == 1 ? 130 : std::min(max_temp(chamber_heater()), 100));
   numpad->foreground_reset();
 }
 
 void PreheatEditor::close() {
+  close_name();
+  if (question != nullptr) {
+    lv_obj_delete(question);
+    question = nullptr;
+  }
   numpad.reset();
   header.reset();
   if (page != nullptr) {
     lv_obj_delete(page);
-    page = nullptr;
+    page = body = nullptr;
   }
 }
 
@@ -241,7 +410,7 @@ void PreheatPopout::open(int navigation) {
   lv_obj_set_flex_grow(grid, 1);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_update_layout(page);
-  const int columns = tall() ? 2 : 3;
+  const int columns = tall() ? 2 : presets.size() + 1 > 6 ? 4 : 3;
   const int width = (lv_obj_get_content_width(grid) - (columns - 1) * gap()) / columns;
   const int rows = std::max<int>(2, (presets.size() + 1 + columns - 1) / columns);
   const int height = std::max<int>(scale_r(64), (lv_obj_get_content_height(grid) - (rows - 1) * gap()) / rows);
@@ -257,6 +426,8 @@ void PreheatPopout::open(int navigation) {
     auto *title = lv_label_create(card);
     lv_label_set_text(title, name);
     lv_obj_set_style_text_font(title, scale_font(18), 0);
+    lv_obj_set_width(title, LV_PCT(100));
+    fit_text(title);
     auto *line = lv_label_create(card);
     lv_label_set_text(line, detail.c_str());
     lv_obj_set_style_text_font(line, scale_font(chamber ? 12 : 14), 0);  // for three of them
@@ -265,10 +436,11 @@ void PreheatPopout::open(int navigation) {
     lv_obj_align(line, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     return card;
   };
+  const char *between = columns > 3 ? "/" : "  /  ";
   for (size_t i = 0; i < presets.size(); i++) {
-    std::string detail = fmt::format("{}°  /  {}°", presets[i].nozzle, presets[i].bed);
+    std::string detail = fmt::format("{}°{}{}°", presets[i].nozzle, between, presets[i].bed);
     if (chamber && presets[i].chamber > 0) {
-      detail += fmt::format("  /  {}°", presets[i].chamber);
+      detail += fmt::format("{}{}°", between, presets[i].chamber);
     }
     auto *card = add(presets[i].name.c_str(), detail, [](lv_event_t *e) {
       static_cast<PreheatPopout *>(lv_event_get_user_data(e))->choose(
@@ -279,7 +451,7 @@ void PreheatPopout::open(int navigation) {
   }
   // a macro of the user's own may do something else
   const bool plain = Config::get_instance()->get<std::string>("/default_macros/cooldown") == "TURN_OFF_HEATERS";
-  auto *off = add("Cooldown", plain ? "All heaters off" : "", [](lv_event_t *e) {
+  auto *off = add("Cooldown", plain && columns <= 3 ? "All heaters off" : "", [](lv_event_t *e) {
     static_cast<PreheatPopout *>(lv_event_get_user_data(e))->cool_down();
   });
   auto *says = lv_obj_get_child(off, 1);
@@ -476,8 +648,8 @@ void PreheatPopout::update() {
 }
 
 int PreheatPopout::wanted(const Heater &heater, const PreheatPreset &preset) {
-  return heater.part == Part::Nozzle ? preset.nozzle : heater.part == Part::Bed ? preset.bed
-      : std::min(preset.chamber, max_temp(heater.id));
+  return std::min(heater.part == Part::Nozzle ? preset.nozzle : heater.part == Part::Bed ? preset.bed : preset.chamber,
+                  max_temp(heater.id));
 }
 
 void PreheatPopout::choose(size_t index) {

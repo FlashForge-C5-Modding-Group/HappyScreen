@@ -578,5 +578,7 @@
   "Get plugins": "Plugins holen",
   "From OpenCreator's catalog": "Aus dem Katalog von OpenCreator",
   "Installed": "Installiert",
-  "Browse": "Stöbern"
+  "Browse": "Stöbern",
+  "Add a material": "Material hinzufügen",
+  "Restore the original materials?": "Ursprüngliche Materialien wiederherstellen?"
 }
