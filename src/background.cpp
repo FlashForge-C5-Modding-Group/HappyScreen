@@ -22,7 +22,7 @@ const Style STYLES[11] = {
   {"rain", "Rain", 12, 70},
   {"hearts", "Hearts", 8, 120},
   {"pumpkins", "Pumpkins", 6, 120},
-  {"fireworks", "Fireworks", 5, 100},
+  {"fireworks", "Fireworks", 4, 80},
   {"happy", "Happy", 7, 120},
   {"eggs", "Eggs", 7, 120},
 };
@@ -32,7 +32,7 @@ struct Particle {
   int size;       // half its width, or a raindrop's length, on the 480x272 baseline
   float seconds;  // to cross the screen, or for a star to go dim and bright again
   float phase;    // a star's brightness goes round with it; how far a rocket is
-  int popped;     // steps since a finger burst it; a rocket's colour
+  int popped;     // steps since a finger burst it; what a rocket has in it
 };
 static std::vector<Particle> particles;
 static int chosen = NONE;
@@ -58,6 +58,13 @@ static float between(float low, float high) {
 // right of the sidebar
 static float any_x() { return between(saver < 0 ? 0.12f : 0, 1); }
 
+// Each rocket well away from the last few.
+static float next_x() {
+  static float at = 0.4f;
+  at = std::fmod(at + 0.618f, 1.0f);
+  return 0.2f + 0.72f * at;
+}
+
 static Particle create(int index) {
   Particle p = {any_x(), (index + between(0, 1)) / STYLES[current].count, 0, 0, between(0, 6.28f), 0};
   const float depth = between(0, 1);  // the near ones are larger and faster
@@ -76,12 +83,12 @@ static Particle create(int index) {
       break;
     case FIREWORKS:
       // where it goes off, and how wide
-      p.x = between(0.2f, 0.92f);
-      p.y = between(0.15f, 0.6f);
-      p.size = 20 + static_cast<int>(depth * 14);
-      p.seconds = between(3, 5);
+      p.x = next_x();
+      p.y = between(0.18f, 0.55f);
+      p.size = 34 + static_cast<int>(depth * 20);
+      p.seconds = between(3.2f, 4.6f);
       p.phase = 0;
-      p.popped = lv_rand(0, 4);
+      p.popped = lv_rand(0, 9999);
       break;
     case STARS:
       p.size = depth > 0.7f ? 2 : 1;
@@ -149,19 +156,59 @@ static lv_area_t burst_area(const Particle &p) {
 }
 
 // A rocket climbs for the first part of its time, and then goes off.
-static constexpr float CLIMB = 0.35f;
+static constexpr float CLIMB = 0.3f;
+
+// What is in it. From SMILE on they are pictures.
+enum Shell { PEONY, WILLOW, RING, CRACKLE, PALM, SPIRAL, SPLIT, SMILE, HEART, STAR, BENCHY, YEAR };
+
+static Shell shell_of(const Particle &p) {
+  static constexpr Shell SHELLS[] = {PEONY, PEONY, PEONY, WILLOW, WILLOW, RING, RING, CRACKLE, CRACKLE, PALM,
+                                     PALM, SPIRAL, SPIRAL, SPLIT, SPLIT, SMILE, HEART, STAR, BENCHY, YEAR};
+  const Shell shell = SHELLS[p.popped / 10 % 20];
+  return shell == YEAR && year == 0 ? HEART : shell;  // the clock is not right yet
+}
+
+// 0 to 1, the same for a spark every time it is drawn
+static float chance(int rocket, int spark) {
+  uint32_t mixed = static_cast<uint32_t>(rocket) * 73856093u ^ static_cast<uint32_t>(spark) * 19349663u;
+  mixed = (mixed ^ (mixed >> 13)) * 0x5BD1E995u;
+  return ((mixed ^ (mixed >> 15)) & 1023) / 1023.0f;
+}
+
+// How far the sparks are, of all the way: fast, then hanging in the air.
+static float flown(float burst) {
+  const float left = 1 - std::clamp(burst, 0.0f, 1.0f);
+  return 1 - left * left * left;
+}
+
+// and how far they have come down
+static float fallen(const Particle &p, float burst) {
+  const Shell shell = shell_of(p);
+  return burst * burst * (shell == WILLOW ? 0.75f : shell == PALM ? 0.5f : shell >= SMILE ? 0.1f : 0.3f);
+}
+
+static float burst_of(const Particle &p) { return (p.phase - CLIMB) / (1 - CLIMB); }
+
+static constexpr float FLASH = 0.4f;  // its radius, of the sparks' way
 
 static lv_point_t rocket_at(const Particle &p) {
-  const float climbed = std::min(1.0f, p.phase / CLIMB);
+  const float left = 1 - std::min(1.0f, p.phase / CLIMB);
+  const float climbed = 1 - left * left;
   return {static_cast<int32_t>(p.x * lv_display_get_horizontal_resolution(nullptr)),
           static_cast<int32_t>((1 - (1 - p.y) * climbed) * lv_display_get_vertical_resolution(nullptr))};
 }
 
 static lv_area_t rocket_area(const Particle &p) {
   const lv_point_t at = rocket_at(p);
-  const int32_t reach = Theme::scale_r(p.phase < CLIMB ? 4 : p.size + 6);
-  return {static_cast<int32_t>(at.x - reach), static_cast<int32_t>(at.y - reach),
-          static_cast<int32_t>(at.x + reach), static_cast<int32_t>(at.y + reach)};
+  int32_t reach = Theme::scale_r(5);
+  int32_t below = Theme::scale_r(22);  // its tail
+  if (p.phase >= CLIMB) {
+    const float burst = burst_of(p);
+    const int32_t way = Theme::scale_r(p.size);
+    reach = Theme::scale_r(4) + static_cast<int32_t>(way * std::max(FLASH, flown(burst)));
+    below = reach + static_cast<int32_t>(way * fallen(p, burst));
+  }
+  return {at.x - reach, at.y - reach, at.x + reach, at.y + below};
 }
 
 static void step_rocket(Particle &p) {
@@ -177,8 +224,30 @@ static void step_rocket(Particle &p) {
   lv_obj_invalidate_area(lv_screen_active(), &area);
 }
 
+// A finger sets one off where it is, in place of the one that is furthest.
+static void launch_touched() {
+  static uint32_t last = 0;
+  lv_indev_t *indev = lv_indev_get_next(nullptr);
+  if (indev == nullptr || lv_tick_elaps(last) < 350 ||
+      lv_display_get_inactive_time(nullptr) > static_cast<uint32_t>(STYLES[current].step_ms) + 30) {
+    return;
+  }
+  last = lv_tick_get();
+  lv_point_t point;
+  lv_indev_get_point(indev, &point);
+  Particle &p = *std::max_element(particles.begin(), particles.end(),
+                                  [](const Particle &a, const Particle &b) { return a.phase < b.phase; });
+  const lv_area_t before = rocket_area(p);
+  lv_obj_invalidate_area(lv_screen_active(), &before);
+  p = create(0);
+  p.x = static_cast<float>(point.x) / lv_display_get_horizontal_resolution(nullptr);
+  p.y = static_cast<float>(point.y) / lv_display_get_vertical_resolution(nullptr);
+  p.phase = CLIMB;
+}
+
 static void step(lv_timer_t *) {
   if (current == FIREWORKS) {
+    launch_touched();
     std::for_each(particles.begin(), particles.end(), step_rocket);
     return;
   }
@@ -420,35 +489,224 @@ static void draw_egg(lv_layer_t *ctx, const lv_area_t &area, const Particle &p, 
   dsc->radius = LV_RADIUS_CIRCLE;
 }
 
+// Where a spark goes: its way as a share of the shell's, and what colour.
+struct Spark {
+  float x, y;
+  int colour;             // 0 the shell's, 1 the other
+  float x2 = 0, y2 = 0;  // and from where it splits
+};
+
+static constexpr float ROUND = 6.2832f;
+static constexpr float SPLITS = 0.35f;  // of the burst
+
+// as many as fit evenly along lines from corner to corner
+template <size_t N>
+static void along(std::vector<Spark> &to, const float (&corner)[N][2], float apart, int colour) {
+  for (size_t i = 0; i + 1 < N; i++) {
+    const float dx = corner[i + 1][0] - corner[i][0], dy = corner[i + 1][1] - corner[i][1];
+    const int steps = std::max(1, static_cast<int>(std::lround(std::hypot(dx, dy) / apart)));
+    for (int k = i == 0 ? 0 : 1; k <= steps; k++) {
+      to.push_back({corner[i][0] + dx * k / steps, corner[i][1] + dy * k / steps, colour});
+    }
+  }
+}
+
+// the year it is about to be, or has just become
+static void write_year(std::vector<Spark> &to) {
+  static constexpr uint16_t DIGITS[] = {0b111101101101111, 0b010110010010111, 0b111001111100111, 0b111001111001111,
+                                        0b101101111001001, 0b111100111001111, 0b111100111101111, 0b111001001001001,
+                                        0b111101111101111, 0b111101111001111};
+  int left = month == 12 ? year + 1 : year;
+  for (int place = 3; place >= 0; place--, left /= 10) {
+    for (int dot = 0; dot < 15; dot++) {
+      if (DIGITS[left % 10] >> (14 - dot) & 1) {
+        to.push_back({(place * 4 + dot % 3 - 7) / 7.0f, (dot / 3 - 2) / 6.0f, place % 2});
+      }
+    }
+  }
+}
+
+static void fill(std::vector<Spark> &to, const Particle &p, Shell shell) {
+  const float turn = chance(p.popped, 99) * 3.14f;
+  const auto ball = [&to](int count, float wide, int colours) {
+    for (int i = 0; i < count; i++) {
+      const float angle = i * 2.39996f, out = wide * (0.3f + 0.7f * std::sqrt((i + 0.5f) / count));
+      to.push_back({std::cos(angle) * out, std::sin(angle) * out, i % 2 == 0 ? colours & 1 : colours >> 1});
+    }
+  };
+  const auto circle = [&to](int count, float x, float y, int colour) {
+    for (int i = 0; i < count; i++) {
+      to.push_back({x * std::cos(i * ROUND / count), y * std::sin(i * ROUND / count), colour});
+    }
+  };
+  switch (shell) {
+    case PEONY:
+    case CRACKLE:
+      ball(24, 1, 2);
+      break;
+    case WILLOW:
+      for (int i = 0; i < 16; i++) {
+        const float angle = (i + chance(p.popped, i)) * ROUND / 16, out = 0.5f + 0.5f * chance(p.popped, i + 50);
+        to.push_back({std::cos(angle) * out, std::sin(angle) * out, 0});
+      }
+      break;
+    case RING:  // tilted, around a small ball
+      circle(18, 1, 0.4f, 0);
+      for (Spark &spark : to) {
+        const float x = spark.x, y = spark.y;
+        spark.x = x * std::cos(turn) - y * std::sin(turn);
+        spark.y = x * std::sin(turn) + y * std::cos(turn);
+      }
+      ball(8, 0.4f, 3);
+      break;
+    case PALM:
+      for (int i = 0; i < 8; i++) {
+        const float angle = turn + (i + 0.4f * chance(p.popped, i)) * ROUND / 8;
+        to.push_back({std::cos(angle), std::sin(angle), 0});
+      }
+      break;
+    case SPIRAL:
+      for (int i = 0; i < 24; i++) {
+        const float out = (i / 3 + 1) / 8.0f, angle = turn + i % 3 * ROUND / 3 + out * 2.6f;
+        to.push_back({std::cos(angle) * out, std::sin(angle) * out, i % 3 == 0});
+      }
+      break;
+    case SPLIT:
+      for (int i = 0; i < 36; i++) {
+        const float angle = turn + i / 6 * ROUND / 6, small = turn + i % 6 * ROUND / 6;
+        to.push_back({0.65f * std::cos(angle), 0.65f * std::sin(angle), i / 6 % 2, 0.35f * std::cos(small), 0.35f * std::sin(small)});
+      }
+      break;
+    case SMILE:
+      circle(16, 1, 1, 0);
+      to.push_back({-0.35f, -0.3f, 0});
+      to.push_back({0.35f, -0.3f, 0});
+      for (int i = 0; i < 5; i++) {
+        const float angle = (25 + i * 32.5f) * ROUND / 360;
+        to.push_back({0.6f * std::cos(angle), 0.6f * std::sin(angle), 0});
+      }
+      break;
+    case HEART:
+      for (int i = 0; i < 24; i++) {
+        const float a = i * ROUND / 24;
+        to.push_back({std::pow(std::sin(a), 3.0f),
+                      -(13 * std::cos(a) - 5 * std::cos(2 * a) - 2 * std::cos(3 * a) - std::cos(4 * a)) / 16, 0});
+      }
+      break;
+    case STAR: {
+      float corner[11][2];
+      for (int i = 0; i < 11; i++) {
+        const float out = i % 2 == 0 ? 1 : 0.42f, a = (i / 10.0f - 0.25f) * ROUND;
+        corner[i][0] = out * std::cos(a);
+        corner[i][1] = out * std::sin(a);
+      }
+      along(to, corner, 0.24f, 0);
+      break;
+    }
+    case BENCHY: {
+      static constexpr float HULL[][2] = {{-0.9f, 0.1f}, {-0.75f, 0.7f}, {0.6f, 0.7f}, {1, -0.1f}, {0.3f, 0.1f}, {-0.9f, 0.1f}};
+      static constexpr float CABIN[][2] = {{-0.5f, 0.1f}, {-0.5f, -0.5f}, {0.15f, -0.5f}, {0.25f, 0.1f}};
+      static constexpr float CHIMNEY[][2] = {{-0.25f, -0.5f}, {-0.25f, -0.9f}};
+      along(to, HULL, 0.24f, 0);
+      along(to, CABIN, 0.22f, 1);
+      along(to, CHIMNEY, 0.2f, 1);
+      break;
+    }
+    case YEAR:
+      write_year(to);
+      break;
+  }
+}
+
 static void draw_rocket(lv_layer_t *ctx, const Particle &p, lv_draw_rect_dsc_t *dsc, lv_color_t page) {
-  static constexpr uint32_t COLOURS[] = {0xFFC107, 0xE91E63, 0x4CAF50, 0x29B6F6, 0xAB47BC};
-  const lv_color_t colour = lv_color_hex(COLOURS[p.popped]);
+  static constexpr uint32_t COLOURS[] = {0xFFC107, 0xFF4081, 0x69F0AE, 0x40C4FF, 0xB388FF, 0xFF6E40};
+  static constexpr uint32_t GOLD = 0xFFB74D;
+  const Shell shell = shell_of(p);
+  const lv_color_t colour = lv_color_hex(shell == WILLOW ? GOLD : shell == SMILE || shell == STAR ? COLOURS[0]
+                                         : shell == HEART ? COLOURS[1] : COLOURS[p.popped % 6]);
+  const lv_color_t other = lv_color_hex(COLOURS[(p.popped % 6 + 1 + p.popped / 200 % 5) % 6]);
+  // white hot, which would not show on a light page
+  const lv_color_t hot = lv_color_brightness(page) < 128 ? lv_color_mix(lv_color_white(), colour, LV_OPA_70) : colour;
   const lv_point_t at = rocket_at(p);
+  lv_draw_line_dsc_t tail;
+  lv_draw_line_dsc_init(&tail);
+  tail.width = std::max<int32_t>(1, Theme::scale_r(3) / 2);
   if (p.phase < CLIMB) {
-    dsc->bg_color = colour;
-    const lv_area_t spark = around(at.x, at.y, Theme::scale_r(3) / 2, Theme::scale_r(4));
-    lv_draw_rect(ctx, dsc, &spark);
+    // sparks fall out behind it
+    tail.color = lv_color_mix(lv_color_hex(GOLD), page, LV_OPA_50);
+    Draw::line(ctx, tail, at, {at.x, at.y + Theme::scale_r(12)});
+    dsc->bg_color = tail.color;
+    const int step = static_cast<int>(p.phase * 100);
+    for (int i = 0; i < 3; i++) {
+      const int x = at.x + static_cast<int>((chance(p.popped + step, i) - 0.5f) * Theme::scale_r(6));
+      const lv_area_t dropped = around(x, at.y + Theme::scale_r(10 + 4 * i), 1, 1);
+      lv_draw_rect(ctx, dsc, &dropped);
+    }
+    dsc->bg_color = hot;
+    const lv_area_t head = around(at.x, at.y, Theme::scale_r(1), Theme::scale_r(3));
+    lv_draw_rect(ctx, dsc, &head);
     return;
   }
-  const float burst = (p.phase - CLIMB) / (1 - CLIMB);
-  const float reach = Theme::scale_r(p.size) * (1 - (1 - burst) * (1 - burst));  // fast, then hanging
-  dsc->bg_color = lv_color_mix(colour, page, static_cast<lv_opa_t>(255 * std::min(1.0f, 2.5f * (1 - burst))));
-  lv_draw_line_dsc_t trail;
-  lv_draw_line_dsc_init(&trail);
-  trail.width = Theme::scale_r(2);
-  trail.color = lv_color_mix(dsc->bg_color, page, LV_OPA_60);
-  const int size = Theme::scale_r(3) / 2;
-  const float fall = burst * burst * Theme::scale_r(4);
-  for (int i = 0; i < 16; i++) {
-    // two rings of eight, the inner one between the outer's
-    const float angle = i * 6.2832f / 16;
-    const float out = i % 2 == 0 ? reach : reach * 0.6f;
-    const float x = std::cos(angle), y = std::sin(angle);
-    const lv_point_t from = point_at(at.x + out * 0.6f * x, at.y + out * 0.6f * y + fall);
-    const lv_point_t to = point_at(at.x + out * x, at.y + out * y + fall);
-    Draw::line(ctx, trail, from, to);
-    const lv_area_t spark = around(to.x, to.y, size, size);
-    lv_draw_rect(ctx, dsc, &spark);
+
+  const float burst = burst_of(p);
+  const float way = Theme::scale_r(p.size);
+  if (burst < 0.08f) {
+    dsc->bg_color = lv_color_mix(hot, page, LV_OPA_40);
+    const lv_area_t wide = around(at.x, at.y, way * FLASH, way * FLASH);
+    lv_draw_rect(ctx, dsc, &wide);
+    dsc->bg_color = hot;
+    const lv_area_t core = around(at.x, at.y, way * FLASH / 2, way * FLASH / 2);
+    lv_draw_rect(ctx, dsc, &core);
+  }
+  static std::vector<Spark> sparks;  // kept, for its memory
+  sparks.clear();
+  fill(sparks, p, shell);
+  const auto where = [&](const Spark &spark, float when) {
+    when = std::max(0.0f, when);
+    float x = spark.x, y = spark.y, out = flown(when);
+    if (shell == SPIRAL) {  // it turns
+      const float turn = 1.8f * out;
+      x = spark.x * std::cos(turn) - spark.y * std::sin(turn);
+      y = spark.x * std::sin(turn) + spark.y * std::cos(turn);
+    } else if (shell == SPLIT) {
+      const float small = when < SPLITS ? 0 : flown((when - SPLITS) / (1 - SPLITS));
+      out = flown(when / SPLITS);
+      return point_at(at.x + way * (out * x + small * spark.x2), at.y + way * (out * y + small * spark.y2 + fallen(p, when)));
+    }
+    return point_at(at.x + way * out * x, at.y + way * (out * y + fallen(p, when)));
+  };
+  const bool picture = shell >= SMILE;
+  const bool glitter = shell == CRACKLE && burst > 0.4f;
+  const lv_opa_t shows = static_cast<lv_opa_t>(255 * std::min(1.0f, (picture ? 3 : 2.2f) * (1 - burst)));
+  int size = burst < 0.6f || picture ? std::max<int32_t>(1, Theme::scale_r(3) / 2) : 1;
+  if (shell == PALM) {
+    tail.width = Theme::scale_r(3);
+    size = Theme::scale_r(2);
+  }
+  const float behind = shell == WILLOW || shell == PALM ? 0.16f : 0.1f;
+  const int flicker = static_cast<int>(burst * 40);
+  // the six that have not split yet are on top of each other
+  const size_t every = shell == SPLIT && burst < SPLITS ? 6 : 1;
+  for (size_t i = 0; i < sparks.size(); i += every) {
+    const Spark &spark = sparks[i];
+    if (glitter && chance(p.popped + flicker, i) < 0.5f) {
+      continue;
+    }
+    // half of a ball changes its colour on the way
+    const lv_color_t own = spark.colour == 1 && (shell != PEONY || burst > 0.3f) ? other : colour;
+    const lv_color_t lit = burst < 0.15f || glitter ? hot : own;
+    const lv_point_t to = where(spark, burst);
+    if (!picture && !glitter) {
+      // a trail in two parts, the older one dimmer
+      const lv_point_t middle = where(spark, burst - behind);
+      tail.color = lv_color_mix(own, page, shows / 4);
+      Draw::line(ctx, tail, where(spark, burst - 2 * behind), middle);
+      tail.color = lv_color_mix(own, page, shows / 5 * 3);
+      Draw::line(ctx, tail, middle, to);
+    }
+    dsc->bg_color = lv_color_mix(lit, page, shows);
+    const lv_area_t dot = around(to.x, to.y, size, size);
+    lv_draw_rect(ctx, dsc, &dot);
   }
 }
 
