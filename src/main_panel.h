@@ -20,6 +20,7 @@
 #include "mmu_panel.h"
 #include "filament_card.h"
 #include "preheat_popout.h"
+#include "control_pages.h"
 #include "home_pages.h"
 #include "macro_panel.h"
 #include "macro_editor.h"
@@ -156,6 +157,7 @@ class MainPanel : public NotifyConsumer {
   void edit_home();
   void reset_home();
   void open_move();
+  void place_dots();
   // the home page's graph on a page of its own, with a line per heater to
   // read and hide, and a choice of how far back it shows
   void open_graph();
@@ -201,6 +203,7 @@ class MainPanel : public NotifyConsumer {
   bool spoolman_available = false;
   lv_obj_t *print_tab;
   lv_obj_t *control_tab;
+  ControlPages control_pages;
   // opened from the control page
   lv_obj_t *move_page;
   ButtonContainer move_back_btn;

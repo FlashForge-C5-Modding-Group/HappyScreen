@@ -116,6 +116,8 @@ PluginUi::Item::~Item() {
   }
   if (kind == "tile") {
     ui->home.remove(key);
+    ui->home.remove_control(key);
+    lv_obj_delete(twin->get_container());
   }
   stage.reset();
   app.reset();
@@ -432,20 +434,24 @@ std::string PluginUi::create_tile(Item &item, const json &props) {
     }
   }
   const auto *icon = icon_of(props.value("icon", json("plugin")).is_string() ? props.value("icon", "plugin") : "plugin");
-  item.button = std::make_unique<ButtonContainer>(home.shelf, icon, item.name.c_str(), [](lv_event_t *e) {
+  const auto tapped = [](lv_event_t *e) {
     auto *self = static_cast<Item *>(lv_event_get_user_data(e));
     const auto page = self->ui->items.find(self->page);
     if (page != self->ui->items.end() && page->second->kind == "page") {
       self->ui->open(*page->second);
     }
     self->ui->tell(*self, "tap");
-  }, &item);
+  };
   item.key = key;
   item.kind = "tile";
+  for (auto *made : {&item.button, &item.twin}) {
+    *made = std::make_unique<ButtonContainer>(home.shelf, icon, item.name.c_str(), tapped, &item);
+    (*made)->use_widget(colour_of(text_of(props.value("colour", json())), theme_primary()));
+  }
   item.obj = item.button->get_container();
-  item.button->use_widget(colour_of(text_of(props.value("colour", json())), theme_primary()));
   const int cols = std::clamp(props.value("cols", 1), 1, 2), rows = std::clamp(props.value("rows", 1), 1, 2);
   home.add({item.key.c_str(), item.name.c_str(), item.obj, cols, rows, icon});
+  home.add_control(item.key, item.twin->get_container());
   return "";
 }
 
@@ -593,9 +599,32 @@ void PluginUi::set_value(Item &item, const json &value) {
   }
   const std::string text = format(value, item.format);
   if (item.kind == "tile") {
-    item.button->set_value(text.c_str());
+    set_tile_text(item, text);
   } else if (item.value != nullptr) {
     show_text(item.value, text);
+  }
+}
+
+void PluginUi::set_tile_text(Item &item, const std::string &text) {
+  item.button->set_value(text.c_str());
+  item.twin->set_value(text.c_str());
+}
+
+void PluginUi::set_progress(lv_obj_t *tile, lv_obj_t *&bar, const json &value) {
+  if (bar == nullptr) {
+    bar = lv_bar_create(tile);
+    lv_obj_set_size(bar, LV_PCT(100), scale_r(4));
+    lv_obj_align(bar, LV_ALIGN_CENTER, 0, scale_r(2));
+    lv_obj_set_style_bg_color(bar, col(ON_PRIMARY), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_20, 0);
+    lv_obj_set_style_bg_color(bar, col(ON_PRIMARY), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_grad_dir(bar, LV_GRAD_DIR_NONE, LV_PART_INDICATOR);
+    lv_obj_set_clickable(bar, false);
+    lv_bar_set_range(bar, 0, 1000);
+  }
+  lv_obj_set_hidden(bar, !value.is_number());
+  if (value.is_number()) {
+    lv_bar_set_value(bar, static_cast<int32_t>(std::clamp(value.get<double>(), 0.0, 1.0) * 1000), LV_ANIM_ON);
   }
 }
 
@@ -637,6 +666,7 @@ std::string PluginUi::set(Item &item, const json &props) {
         lv_obj_set_style_text_color(item.obj, colour, 0);
       } else if (item.kind == "tile") {
         item.button->tint(colour);
+        item.twin->tint(colour);
       } else if (item.kind == "button") {
         paint(item.obj, colour);
       } else if (item.kind == "bar" || item.kind == "slider") {
@@ -660,22 +690,10 @@ std::string PluginUi::set(Item &item, const json &props) {
         }
       }
       item.button->set_values(names, figures);
+      item.twin->set_values(names, figures);
     } else if (key == "progress" && item.kind == "tile") {
-      if (item.control == nullptr) {
-        item.control = lv_bar_create(item.obj);
-        lv_obj_set_size(item.control, LV_PCT(100), scale_r(4));
-        lv_obj_align(item.control, LV_ALIGN_CENTER, 0, scale_r(2));
-        lv_obj_set_style_bg_color(item.control, col(ON_PRIMARY), 0);
-        lv_obj_set_style_bg_opa(item.control, LV_OPA_20, 0);
-        lv_obj_set_style_bg_color(item.control, col(ON_PRIMARY), LV_PART_INDICATOR);
-        lv_obj_set_style_bg_grad_dir(item.control, LV_GRAD_DIR_NONE, LV_PART_INDICATOR);
-        lv_obj_set_clickable(item.control, false);
-        lv_bar_set_range(item.control, 0, 1000);
-      }
-      lv_obj_set_hidden(item.control, !value.is_number());
-      if (value.is_number()) {
-        lv_bar_set_value(item.control, static_cast<int32_t>(std::clamp(value.get<double>(), 0.0, 1.0) * 1000), LV_ANIM_ON);
-      }
+      set_progress(item.obj, item.control, value);
+      set_progress(item.twin->get_container(), item.twin_bar, value);
     } else if (key == "items" && item.kind == "list") {
       const auto count = static_cast<uint32_t>(std::min(value.size(), MOST_LINES));
       lv_table_set_row_count(item.obj, std::max<uint32_t>(1, count));
@@ -764,7 +782,7 @@ void PluginUi::show_values(const std::string &object, const json &values) {
       } else if (b.property == "value" || b.property == "text") {
         const std::string text = format(value, b.format.empty() ? item.format : b.format);
         if (item.kind == "tile" || item.kind == "text" || item.kind == "button") {
-          item.kind == "tile" ? item.button->set_value(text.c_str()) : show_text(item.value, text);
+          item.kind == "tile" ? set_tile_text(item, text) : show_text(item.value, text);
         } else {
           item.format = b.format.empty() ? item.format : b.format;
           set_value(item, value);

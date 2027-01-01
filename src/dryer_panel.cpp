@@ -129,6 +129,7 @@ void DryerPanel::read() {
       }
       box.hottest = ace2 ? 70 : 55;
       box.dry_from = std::lround(number(ace, "ace_auto_dry_humidity"));
+      box.dry_at = std::lround(number(ace, "ace_auto_dry_temperature", -1));
       box.dries_itself = box.dry_from > 0 && yes(ace, "ace_auto_dry");
       box.gave_up = box.dries_itself && text(ace, "ace_auto_dry_state") == "gave_up";
       if (settings.is_object()) {
@@ -823,7 +824,7 @@ void DryerPanel::open_sheet(const Box &box) {
 
   keep_switch = nullptr;
   if (box.dry_from > 0) {
-    add_automatic(sheet_box, scale_r(34));
+    add_automatic(sheet_box, third);
   }
   if (page == Page::Vds) {
     auto *row = create_row(sheet_box);
@@ -845,34 +846,16 @@ void DryerPanel::open_sheet(const Box &box) {
   show_popout(sheet);
 }
 
-// These two are Kalico's to keep: they are sent as they are touched.
-void DryerPanel::add_automatic(lv_obj_t *on, int32_t height) {
+// All of this is Kalico's to keep: it is sent as it is touched.
+void DryerPanel::add_automatic(lv_obj_t *on, int32_t third) {
   auto *row = create_row(on);
-  lv_obj_set_size(row, LV_PCT(100), height);
+  lv_obj_set_size(row, LV_PCT(100), scale_r(26));
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   auto *label = lv_label_create(row);
   lv_label_set_text(label, "Dry when humid");
   lv_obj_set_flex_grow(label, 1);
   fit_text(label);
-  for (const int step : {-5, 0, 5}) {
-    if (step == 0) {
-      automatic_label = lv_label_create(row);
-      (lv_label_set_text)(automatic_label, fmt::format("{}%", chosen.dry_from).c_str());
-      lv_obj_set_width(automatic_label, scale_w(40));
-      lv_obj_set_style_text_align(automatic_label, LV_TEXT_ALIGN_CENTER, 0);
-      continue;
-    }
-    auto *button = create_text_btn(row, step < 0 ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS, [](lv_event_t *e) {
-      auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
-      const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
-      self->chosen.dry_from = std::clamp(self->chosen.dry_from + step, 10, 90);
-      (lv_label_set_text)(self->automatic_label, fmt::format("{}%", self->chosen.dry_from).c_str());
-      self->set_automatic();
-    }, this);
-    lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(step)));
-    lv_obj_set_size(button, scale_r(38), LV_PCT(100));
-  }
   automatic_switch = lv_switch_create(row);
   lv_obj_set_size(automatic_switch, scale_r(44), scale_r(24));
   if (chosen.dries_itself) {
@@ -881,11 +864,68 @@ void DryerPanel::add_automatic(lv_obj_t *on, int32_t height) {
   lv_obj_add_event_cb(automatic_switch, [](lv_event_t *e) {
     static_cast<DryerPanel *>(lv_event_get_user_data(e))->set_automatic();
   }, LV_EVENT_VALUE_CHANGED, this);
+
+  // from what humidity on, and how hot
+  const auto stepper = [&](const char *name, lv_event_cb_t cb) {
+    auto *part = create_row(on);
+    lv_obj_set_size(part, (3 * third + gap()) / 2, scale_r(34));
+    lv_obj_set_flex_flow(part, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(part, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *value = nullptr;
+    for (const int step : {-1, 0, 1}) {
+      if (step != 0) {
+        auto *button = create_text_btn(part, step < 0 ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS, cb, this);
+        lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(step)));
+        lv_obj_set_size(button, scale_r(38), LV_PCT(100));
+        continue;
+      }
+      auto *middle = create_row(part);
+      lv_obj_set_size(middle, 0, LV_SIZE_CONTENT);
+      lv_obj_set_flex_grow(middle, 1);
+      lv_obj_set_flex_flow(middle, LV_FLEX_FLOW_COLUMN);
+      lv_obj_set_style_pad_row(middle, 0, 0);
+      value = lv_label_create(middle);
+      auto *what = lv_label_create(middle);
+      lv_label_set_text(what, name);
+      lv_obj_add_style(what, &styles().dim_label, 0);
+      for (auto *line : {value, what}) {
+        lv_obj_set_width(line, LV_PCT(100));
+        lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
+        fit_text(line);
+      }
+    }
+    return value;
+  };
+  automatic_humidity = stepper("Humidity", [](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
+    self->chosen.dry_from = std::clamp(self->chosen.dry_from + step * 5, 10, 90);
+    self->set_automatic();
+  });
+  automatic_temperature = chosen.dry_at < 0 ? nullptr : stepper("Temperature", [](lv_event_t *e) {
+    auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+    const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
+    const int now = self->chosen.dry_at;
+    // below the coolest it goes by the material
+    const int next = now == 0 ? (step > 0 ? COOLEST : 0) : now + step * 5;
+    self->chosen.dry_at = next < COOLEST ? 0 : std::min(next, self->chosen.hottest);
+    self->set_automatic();
+  });
+  show_automatic();
+}
+
+void DryerPanel::show_automatic() {
+  (lv_label_set_text)(automatic_humidity, fmt::format("{}%", chosen.dry_from).c_str());
+  if (automatic_temperature != nullptr) {
+    (lv_label_set_text)(automatic_temperature, chosen.dry_at == 0 ? I18n::tr("Auto") : fmt::format("{}°", chosen.dry_at).c_str());
+  }
 }
 
 void DryerPanel::set_automatic() {
-  send(fmt::format("AFC_ACE_AUTO_DRY UNIT={} ENABLE={} HUMIDITY={}", chosen.name,
-                   lv_obj_has_state(automatic_switch, LV_STATE_CHECKED) ? 1 : 0, chosen.dry_from));
+  show_automatic();
+  send(fmt::format("AFC_ACE_AUTO_DRY UNIT={} ENABLE={} HUMIDITY={}{}", chosen.name,
+                   lv_obj_has_state(automatic_switch, LV_STATE_CHECKED) ? 1 : 0, chosen.dry_from,
+                   chosen.dry_at < 0 ? "" : fmt::format(" TEMP={}", chosen.dry_at)));
 }
 
 void DryerPanel::show_numbers() {

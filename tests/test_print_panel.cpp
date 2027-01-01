@@ -2668,6 +2668,37 @@ static void test_notifications(MainPanel &main, lv_obj_t *home) {
   std::puts("notification tests passed");
 }
 
+// plugins' tiles on the control page: on pages after the first, and no others
+static void test_control_pages() {
+  auto *tab = lv_obj_create(lv_screen_active());
+  lv_obj_set_size(tab, LV_PCT(100), LV_PCT(100));
+  ControlPages pages(tab);
+  auto *pager = pages.get_container();
+  const auto at = [&](lv_obj_t *tile) { return lv_obj_get_index(lv_obj_get_parent(tile)); };
+  const auto fills = [&] {
+    lv_obj_update_layout(tab);
+    return lv_obj_get_width(pages.first()) == lv_obj_get_content_width(pager);
+  };
+  assert(lv_obj_get_child_count(pager) == 1 && !lv_obj_has_flag(pager, LV_OBJ_FLAG_SCROLLABLE) && fills());
+  std::vector<lv_obj_t *> tiles;
+  for (int i = 0; i < 9; i++) {
+    tiles.push_back(lv_obj_create(tab));
+    pages.add(std::string(1, static_cast<char>('i' - i)), tiles.back());  // the last to come is the first by name
+  }
+  assert(lv_obj_get_child_count(pager) == 3 && lv_obj_has_flag(pager, LV_OBJ_FLAG_SCROLLABLE) && fills());
+  assert(at(tiles[0]) == 2 && at(tiles[1]) == 1 && at(tiles[8]) == 1);
+  lv_obj_update_layout(tab);
+  assert(lv_obj_get_y(tiles[8]) == 0 && lv_obj_get_x(tiles[8]) == 0 && lv_obj_get_width(tiles[8]) > 20);
+  lv_obj_scroll_to_x(pager, 10000, LV_ANIM_OFF);
+  for (int i = 0; i < 9; i++) {
+    pages.remove(std::string(1, static_cast<char>('i' - i)));
+    lv_obj_delete(tiles[i]);
+  }
+  pages.remove("never there");
+  assert(lv_obj_get_child_count(pager) == 1 && lv_obj_get_scroll_x(pager) == 0 && fills());
+  lv_obj_delete(tab);
+}
+
 static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
   auto *pages = Tabs::pages(tabs);
   auto *home = lv_obj_get_child(pages, 0);
@@ -2915,6 +2946,7 @@ static void test_navigation(KWebSocketClient &ws, std::mutex &lock) {
   auto &main = create_navigation(ws, lock);
   assert(!find_spinner(lv_screen_active())); // Idle Wi-Fi and file panels need no spinner animations.
   auto *tabs = navigation();
+  test_control_pages();
   test_home_actions(main, tabs);
   auto *buttons = Tabs::buttons(tabs);
   auto *pages = Tabs::pages(tabs);
@@ -3202,8 +3234,32 @@ static void test_dryers() {
       lv_obj_add_state(toggle, LV_STATE_CHECKED);
       lv_obj_send_event(toggle, LV_EVENT_VALUE_CHANGED, nullptr);
       assert(sent.back() == "AFC_ACE_AUTO_DRY UNIT=two ENABLE=1 HUMIDITY=40");
-      lv_obj_send_event(lv_obj_get_child(lv_obj_get_parent(label), 3), LV_EVENT_CLICKED, nullptr);
+      // the steppers are the two after that row: minus, the value, plus
+      auto *row = lv_obj_get_parent(label);
+      auto *sheet = lv_obj_get_parent(row);
+      const auto step = [&](int which, int button) {
+        lv_obj_send_event(lv_obj_get_child(lv_obj_get_child(sheet, lv_obj_get_index(row) + which), button), LV_EVENT_CLICKED, nullptr);
+      };
+      step(1, 2);
       assert(sent.back() == "AFC_ACE_AUTO_DRY UNIT=two ENABLE=1 HUMIDITY=45");
+      // one that can be told the temperature: off its end is by material again
+      press("Start drying");
+      offers["ace_auto_dry_temperature"] = 0;
+      report({{"AFC_ACE2 two", offers}});
+      panel.detect();
+      panel.attach(tab, true);
+      panel.show(false);
+      press("Dry");
+      row = lv_obj_get_parent(find_label(lv_screen_active(), "Dry when humid"));
+      sheet = lv_obj_get_parent(row);
+      for (const auto &want : std::vector<std::pair<int, int>>{{2, 45}, {2, 50}, {0, 45}, {0, 0}, {0, 0}}) {
+        step(2, want.first);
+        assert(sent.back() == "AFC_ACE_AUTO_DRY UNIT=two ENABLE=0 HUMIDITY=40 TEMP=" + std::to_string(want.second));
+      }
+      for (int i = 0; i < 9; i++) {
+        step(2, 2);
+      }
+      assert(sent.back().find("TEMP=70") != std::string::npos);
     }
     press("Start drying");
   }

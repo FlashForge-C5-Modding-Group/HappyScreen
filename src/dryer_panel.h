@@ -33,6 +33,7 @@ class DryerPanel {
     int hottest = 85;
     // An ACE 2 that Kalico can have dry by itself from some humidity on: 0 for the others
     int dry_from = 0;
+    int dry_at = -1;       // what it was told for that: 0 goes by the material, -1 cannot be told
     bool dries_itself = false;
     bool gave_up = false;  // still humid after a few times
     struct Spool {
@@ -92,8 +93,9 @@ class DryerPanel {
   void press(size_t index);
   void stop(const Box &box);
   // on the sheet of a box that can dry by itself
-  void add_automatic(lv_obj_t *on, int32_t height);
+  void add_automatic(lv_obj_t *on, int32_t third);
   void set_automatic();
+  void show_automatic();
   void open_sheet(const Box &box);
   void close_sheet();
   void warn(const std::string &material, int limit);
@@ -141,7 +143,8 @@ class DryerPanel {
   lv_obj_t *hours_label = nullptr;
   lv_obj_t *keep_switch = nullptr;
   lv_obj_t *automatic_switch = nullptr;
-  lv_obj_t *automatic_label = nullptr;
+  lv_obj_t *automatic_humidity = nullptr;
+  lv_obj_t *automatic_temperature = nullptr;
 };
 
 #endif  // __DRYER_PANEL_H__

@@ -63,6 +63,7 @@ void KWebSocketClient::register_method_callback(std::string, std::string, std::f
 static std::mutex lock;
 static std::string folder;
 static std::vector<std::string> on_home;
+static std::map<std::string, lv_obj_t *> on_control;
 static std::unique_ptr<Plugins> plugins;
 
 static size_t threads() {
@@ -254,6 +255,14 @@ static void test_good() {
   status({{"heater_bed", {{"temperature", 60.04}, {"target", 60}}}});
   assert(shows("60.0°"));  // by the screen alone
   assert(until([] { return shows("target 60"); }));
+  {  // the control page has each tile too, with the same value, bar and tap
+    std::lock_guard<std::mutex> guard(lock);
+    assert(on_control.size() == 2 && on_control.count("plugin.good.b") == 1);
+    auto *twin = on_control["plugin.good.a"];
+    assert(find(twin, "Good tile") && find(twin, "60.0°"));
+    auto *bar = lv_obj_get_child_by_type(twin, 0, &lv_bar_class);
+    assert(bar != nullptr && lv_bar_get_value(bar) == 1000);
+  }
   tap("Good tile");
   tap("Press me");
   assert(until([] { return shows("taps 1") && !requests.empty(); }));
@@ -271,7 +280,7 @@ static void test_good() {
     std::lock_guard<std::mutex> guard(lock);
     plugins->enable("good", false);
   }
-  assert(until([] { return !shows("Good tile") && on_home.empty() && !info("good").runs; }));
+  assert(until([] { return !shows("Good tile") && on_home.empty() && on_control.empty() && !info("good").runs; }));
   assert(!said("Good:"));
   erase("good");
   std::puts("tiles, pages, values, taps, answers, storage, timers and modules passed");
@@ -917,7 +926,9 @@ int main() {
   const size_t before = threads();
   plugins = std::make_unique<Plugins>(ws, lock, PluginHome{shelf,
       [](const HomeWidget &w) { on_home.push_back(w.id); },
-      [](const std::string &id) { on_home.erase(std::remove(on_home.begin(), on_home.end(), id), on_home.end()); }}, folder);
+      [](const std::string &id) { on_home.erase(std::remove(on_home.begin(), on_home.end(), id), on_home.end()); },
+      [](const std::string &id, lv_obj_t *tile) { on_control[id] = tile; },
+      [](const std::string &id) { on_control.erase(id); }}, folder);
   test_none(before);
   const std::string program = folder + "/.data/happyplugins";
   assert(access(program.c_str(), F_OK) != 0);  // only for a plugin that runs

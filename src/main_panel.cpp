@@ -79,6 +79,7 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , filament_tab(NULL)
   , print_tab(Tabs::add(tabview, " "))
   , control_tab(Tabs::add(tabview, " "))
+  , control_pages(control_tab)
   , move_page(create_screen(NULL))
   , move_back_btn(move_page, Icons::BACK, "Move", [](lv_event_t *e) {
       lv_obj_set_hidden(static_cast<MainPanel *>(lv_event_get_user_data(e))->move_page, true);
@@ -150,22 +151,22 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , cooldown_btn(heat_actions, Icons::COOLDOWN_IMG, "Cooldown", [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->cool_down();
     }, this)
-  , homing_btn(control_tab, Icons::MOVE, "Move", &MainPanel::_handle_homing_cb, this)
-  , extrude_btn(control_tab, Icons::EXTRUDE_IMG, "Extruder", &MainPanel::_handle_extrude_cb, this)
-  , preheat_btn(control_tab, Icons::BED, "Preheat", [](lv_event_t *e) {
+  , homing_btn(control_pages.first(), Icons::MOVE, "Move", &MainPanel::_handle_homing_cb, this)
+  , extrude_btn(control_pages.first(), Icons::EXTRUDE_IMG, "Extruder", &MainPanel::_handle_extrude_cb, this)
+  , preheat_btn(control_pages.first(), Icons::BED, "Preheat", [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->open_preheat();
     }, this)
-  , action_btn(control_tab, Icons::FAN, "Fans", &MainPanel::_handle_fanpanel_cb, this)
-  , finetune_btn(control_tab, Icons::SPEED_UP_IMG, "Fine Tune", [](lv_event_t *e) {
+  , action_btn(control_pages.first(), Icons::FAN, "Fans", &MainPanel::_handle_fanpanel_cb, this)
+  , finetune_btn(control_pages.first(), Icons::SPEED_UP_IMG, "Fine Tune", [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->print_status_panel.get_finetune_panel().foreground();
     }, this)
-  , macros_btn(control_tab, Icons::NAV_TOOLS, "Macros", [](lv_event_t *e) {
+  , macros_btn(control_pages.first(), Icons::NAV_TOOLS, "Macros", [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->open_macros();
     }, this)
-  , console_btn(control_tab, Icons::NAV_CONSOLE, "Console", [](lv_event_t *e) {
+  , console_btn(control_pages.first(), Icons::NAV_CONSOLE, "Console", [](lv_event_t *e) {
       static_cast<MainPanel *>(lv_event_get_user_data(e))->open_console();
     }, this)
-  , led_btn(control_tab, Icons::LIGHT_IMG, "LED", &MainPanel::_handle_ledpanel_cb, this)
+  , led_btn(control_pages.first(), Icons::LIGHT_IMG, "LED", &MainPanel::_handle_ledpanel_cb, this)
   , emergency_btn(tabview, Icons::EMERGENCY, "Stop", &MainPanel::_handle_emergency_cb, this,
                   "Emergency Stop", "Do you want to emergency stop?",
                   {"Back", "Emergency Stop"})
@@ -436,7 +437,23 @@ void MainPanel::update_status_bar() {
     auto *room = lv_obj_get_child(dots, i);
     lv_obj_set_width(room, std::min(scale_r(24), scale_r(72) / pages));
   }
+  place_dots();
   update_dots();
+}
+
+// In the middle of a wide screen's bar, or as far left of it as the address and
+// the time need.
+void MainPanel::place_dots() {
+  if (tall()) {
+    return;
+  }
+  lv_obj_update_layout(status_bar);
+  const int half = lv_obj_get_content_width(status_bar) / 2;
+  const int wide = lv_obj_get_width(dots) / 2;
+  const int taken = home.editing() ? 0 : lv_obj_get_width(network_label) + gap() / 2 + bell_room() + gap();
+  const int x = std::min(0, half - taken - wide);
+  lv_obj_align(dots, LV_ALIGN_CENTER, x, 0);
+  lv_obj_set_width(state_label, std::max(1, half + x - wide - gap()));
 }
 
 // The nearer a page is, the larger and brighter its dot: they grow and fade
@@ -528,7 +545,10 @@ void MainPanel::update_clock() {
   if (!clock.empty()) {
     text += (text.empty() ? "" : "   ") + clock;
   }
-  set_label_if_changed(network_label, text.c_str());
+  if (text != lv_label_get_text(network_label)) {
+    (lv_label_set_text)(network_label, text.c_str());
+    place_dots();
+  }
 }
 
 void MainPanel::edit_home() {
@@ -1211,7 +1231,9 @@ void MainPanel::tend_plugins() {
       return;
     }
     plugins = std::make_unique<Plugins>(ws, lv_lock, PluginHome{home.shelf(), [this](const HomeWidget &widget) { home.add(widget); },
-                                                                [this](const std::string &id) { home.remove(id); }}, folder);
+                                                                [this](const std::string &id) { home.remove(id); },
+                                                                [this](const std::string &id, lv_obj_t *tile) { control_pages.add(id, tile); },
+                                                                [this](const std::string &id) { control_pages.remove(id); }}, folder);
     SelfUpdate::before_restart = &Plugins::end_all;
     setting_panel.show_plugins(*plugins);
   }
@@ -1610,10 +1632,7 @@ void MainPanel::create_home_widgets() {
 void MainPanel::create_control() {
   lv_obj_set_style_pad_all(control_tab, gap(), 0);
   lv_obj_set_scrollable(control_tab, false);
-  static int32_t four[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  static int32_t two[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-  const int across = tall() ? 2 : 4;
-  lv_obj_set_grid_dsc_array(control_tab, tall() ? two : four, tall() ? four : two);
+  const int across = control_pages.across();
   // the light is last: a printer without one leaves no hole
   tile_colours.tiles = {
     {"move", "Move", Icons::MOVE, lv_color_hex(0x4E9A47)},

@@ -17,11 +17,14 @@
 class PluginApp;
 class PluginStage;
 
-// The home screen, as a plugin's tiles need it
+// The home screen and the control page, as a plugin's tiles need them
 struct PluginHome {
   lv_obj_t *shelf = nullptr;
   std::function<void(HomeWidget)> add;
   std::function<void(const std::string &id)> remove;
+  // the same tile once more, on the control page: always there, also when the user has none on a home page
+  std::function<void(const std::string &id, lv_obj_t *tile)> add_control;
+  std::function<void(const std::string &id)> remove_control;
 };
 
 // Everything on the screen that is one plugin's: tiles, and pages with what is on
@@ -83,6 +86,8 @@ class PluginUi {
     std::set<std::string> events;
     std::vector<Binding> bindings;
     std::unique_ptr<ButtonContainer> button;
+    std::unique_ptr<ButtonContainer> twin;  // a tile's, on the control page
+    lv_obj_t *twin_bar = nullptr;
     std::unique_ptr<PluginStage> stage;
     std::unique_ptr<PluginApp> app;
     bool open = false;
@@ -103,6 +108,8 @@ class PluginUi {
   void create_graph(Item &item, lv_obj_t *parent, const json &props);
   std::string set(Item &item, const json &props);
   void set_value(Item &item, const json &value);
+  static void set_tile_text(Item &item, const std::string &text);
+  static void set_progress(lv_obj_t *tile, lv_obj_t *&bar, const json &value);
   void bind(Item &item, const std::string &property, const json &binding);
   void sample(Item &item);
   void open(Item &item);
