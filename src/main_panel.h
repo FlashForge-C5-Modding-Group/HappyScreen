@@ -65,6 +65,8 @@ class MainPanel : public NotifyConsumer {
   PluginUi::Wanted wanted_by_plugins() const { return plugins != nullptr ? plugins->wanted() : PluginUi::Wanted(); }
   std::function<void()> plugins_tended;  // they may want more now
   void plugins_ready();                  // that has come
+  // "awake", "screensaver" or "sleep"
+  void tell_plugins_screen(const char *state);
 #endif
   void append_console_output(const std::string &text);
   // what the printer is called in Fluidd or Mainsail, or on the network
@@ -317,6 +319,7 @@ class MainPanel : public NotifyConsumer {
   bool klipper_ready = false;
 #ifdef HAPPY_PLUGINS
   std::unique_ptr<Plugins> plugins;
+  std::string plugins_screen = "awake";
   bool plugins_looked = false;  // those that come after the first look are new
 #endif
 };

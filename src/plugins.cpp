@@ -419,10 +419,11 @@ void Plugins::start(Plugin &plugin, double now) {
     wake();
   }, data + "/" + plugin.id});
   plugin.ui->set_printing(printing);
+  plugin.ui->set_screen(screen);
   LOG_INFO("plugin {} {} started, pid {}", plugin.name, plugin.version, pid);
   give(plugin, {{"e", "start"}, {"api", API}, {"name", plugin.name}, {"data", data + "/" + plugin.id + ".json"},
                 {"width", lv_display_get_horizontal_resolution(nullptr)}, {"height", lv_display_get_vertical_resolution(nullptr)},
-                {"tall", Theme::tall()}, {"printing", printing}, {"arch", ARCH}});
+                {"tall", Theme::tall()}, {"printing", printing}, {"screen", screen}, {"arch", ARCH}});
 }
 
 void Plugins::end(Plugin &plugin, bool at_once) {
@@ -661,7 +662,8 @@ void Plugins::give(Plugin &plugin, json event) {
     }
   }
   // an app is not read while there are many of its messages, so none is lost
-  if (plugin.events.size() < MOST_EVENTS || kind == "reply" || kind == "message" || kind == "exit") {
+  if (plugin.events.size() < MOST_EVENTS || kind == "reply" || kind == "message" || kind == "exit" ||
+      kind == "screen") {
     plugin.events.push_back(std::move(event));
   }
   pump(plugin);
@@ -705,6 +707,16 @@ void Plugins::offer(Plugin &plugin, int id, Watch &watch, double now) {
   watch.due = now + watch.every;
   watch.last = fields;
   give(plugin, {{"e", "watch"}, {"id", id}, {"value", std::move(fields)}});
+}
+
+void Plugins::set_screen(const std::string &state) {
+  screen = state;
+  for (const auto &entry : plugins) {
+    if (entry.second->ui != nullptr) {
+      entry.second->ui->set_screen(state);
+      give(*entry.second, {{"e", "screen"}, {"value", state}});
+    }
+  }
 }
 
 PluginUi::Wanted Plugins::wanted() const {

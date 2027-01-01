@@ -220,6 +220,11 @@ void PluginApp::set_arguments(const json &list) {
   }
 }
 
+void PluginApp::set_screen(const std::string &state) {
+  screen = state;
+  say({{"e", "screen"}, {"value", state}});
+}
+
 void PluginApp::set_printing(bool on) {
   printing = on;
   say({{"e", "print"}, {"value", on}});
@@ -314,7 +319,7 @@ std::string PluginApp::begin() {
   heavy = 0;
   last_x = last_y = -1;
   colours.clear();
-  say({{"e", "start"}, {"api", 2}, {"width", width}, {"height", height}, {"printing", printing}, {"open", visible},
+  say({{"e", "start"}, {"api", 2}, {"width", width}, {"height", height}, {"printing", printing}, {"screen", screen}, {"open", visible},
        {"data", links.data}, {"palette", palette && obj != nullptr}});
   hint_text("Starting...");
   LOG_INFO("plugin app {} started, pid {}", run, pid);

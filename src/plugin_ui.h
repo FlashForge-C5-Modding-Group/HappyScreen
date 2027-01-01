@@ -53,6 +53,7 @@ class PluginUi {
   void objects(Wanted &wanted) const;
   void show_values(const std::string &object, const json &values);
   void set_printing(bool on);
+  void set_screen(const std::string &state);
   std::vector<PluginApp *> apps() const;
   bool has_page() const;
   void open_first_page();
@@ -125,6 +126,7 @@ class PluginUi {
   std::map<int, std::unique_ptr<Item>> items;
   std::map<int, int> stage_of;  // what is on a stage, and on which
   bool printing = false;
+  std::string screen = "awake";
 };
 
 #endif  // __PLUGIN_UI_H__

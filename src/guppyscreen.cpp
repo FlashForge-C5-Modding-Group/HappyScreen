@@ -372,6 +372,9 @@ void GuppyScreen::loop() {
       }
     }
     pause_animations(is_sleeping.load());
+#ifdef HAPPY_PLUGINS
+    main_panel.tell_plugins_screen(is_sleeping.load() ? "sleep" : saver.shown() ? "screensaver" : "awake");
+#endif
 #ifndef GUPPY_SDL
     const bool resting = is_sleeping.load() || !touch_active();
     if (resting) {

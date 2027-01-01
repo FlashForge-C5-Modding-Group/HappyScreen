@@ -593,6 +593,43 @@ for event in app:
   std::puts("messages, pictures and touches of Python and native apps passed");
 }
 
+// The screen goes off and on again, and one that starts meanwhile knows
+static void test_screen() {  // by their second letter: a tile cuts long titles off
+  const auto set = [](const char *state) {
+    std::lock_guard<std::mutex> guard(lock);
+    plugins->set_screen(state);
+  };
+  const auto comes = [](const std::string &text) { return until([&] { return shows(text); }, 15000); };
+  const auto source = [](const std::string &name) {
+    return "local said, heard = {}, {} "
+           "ui.tile {id = 'lua', title = '" + name + " ' .. ui.screen:sub(2, 2)} "
+           "ui.on_screen(function(state) said[#said + 1] = state:sub(2, 2) assert(ui.screen == state) "
+           "ui.tile {id = 'lua' .. #said, title = '" + name + " ' .. table.concat(said, ' ')} end) "
+           "app {run = 'app.py', on_message = function(_, v) heard[#heard + 1] = v:sub(2, 2) "
+           "ui.tile {id = 'py' .. #heard, title = '" + name + "p ' .. table.concat(heard, ' ')} end}";
+  };
+  const std::string python = "import happyapp\napp = happyapp.connect()\napp.send(app.screen)\n"
+                             "for event in app:\n  if event['e'] == 'screen':\n    app.send(app.screen)\n";
+  write("screen", source("S"));
+  write("screen", python, {{"name", "Test"}}, "app.py");
+  tend();
+  assert(comes("S w") && comes("Sp w"));
+  for (const char *state : {"screensaver", "sleep", "awake", "sleep"}) {
+    set(state);
+  }
+  assert(comes("S c l w l") && comes("Sp w c l w l"));
+  write("late", source("L"));
+  write("late", python, {{"name", "Test"}}, "app.py");
+  tend();
+  assert(comes("L l") && comes("Lp l"));
+  set("awake");
+  assert(comes("L w") && comes("Lp l w"));
+  erase("screen");
+  erase("late");
+  tend();
+  std::puts("the screen going off and on passed");
+}
+
 static void test_bad_apps() {
   Plugins::patience = 0.1;
   const auto bad = [](const std::string &id, const std::string &source, const std::string &file = "run.py", const std::string &more = "") {
@@ -938,6 +975,7 @@ int main() {
   test_lua52();
   test_bad();
   test_apps(before);
+  test_screen();
   test_bad_apps();
   test_scan();
   test_asking();

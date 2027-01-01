@@ -406,6 +406,7 @@ std::string PluginUi::create_app(std::unique_ptr<Item> item, const Item *page, c
       [&made](const char *event, json value) { made.ui->tell(made, event, std::move(value)); }, links.wake, links.left, links.data});
   made.obj = made.app->get_container();
   made.app->set_printing(printing);
+  made.app->set_screen(screen);
   items[made.id] = std::move(item);
   links.wake();
   return set(made, props);
@@ -802,6 +803,15 @@ void PluginUi::set_printing(bool on) {
     }
     if (item.second->app != nullptr) {
       item.second->app->set_printing(on);
+    }
+  }
+}
+
+void PluginUi::set_screen(const std::string &state) {
+  screen = state;
+  for (const auto &item : items) {
+    if (item.second->app != nullptr) {
+      item.second->app->set_screen(state);
     }
   }
 }

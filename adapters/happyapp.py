@@ -35,6 +35,7 @@ class App:
             raise RuntimeError("this has to be started by HappyScreen")
         self.width, self.height = start["width"], start["height"]
         self.printing = start["printing"]
+        self.screen = start.get("screen", "awake")  # or "screensaver" or "sleep"
         self.open = start["open"]     # its page is
         self.data = start["data"]     # a folder for the plugin's own files
         # 4 bytes for each pixel: blue, green, red and one that is not used
@@ -61,6 +62,8 @@ class App:
         event = self._events.pop(0)
         if event["e"] == "print":
             self.printing = event["value"]
+        elif event["e"] == "screen":
+            self.screen = event["value"]
         elif event["e"] in ("open", "close"):
             self.open = event["e"] == "open"
         return event

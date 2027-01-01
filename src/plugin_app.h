@@ -40,6 +40,7 @@ class PluginApp {
   void stop();
   std::string send(json value);  // to the program; "" or why not
   void set_printing(bool on);
+  void set_screen(const std::string &state);
   void set_arguments(const json &list);  // from its next start on
 
   // For the thread that has the processes. Starts, ends and limits it, and asks for
@@ -90,6 +91,7 @@ class PluginApp {
 
   pid_t pid = 0;
   bool wanted = false, visible = false, printing = false;
+  std::string screen = "awake";
   bool asked = false;                 // for a picture that has not come
   json early;                         // one that came without, until its turn
   double next_picture = 0;

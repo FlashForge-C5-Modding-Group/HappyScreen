@@ -57,6 +57,7 @@ class Plugins {
   static void forget_all();  // which were on, when there is none left
   void klipper_ready();  // all of its values are new
   void consume(const json &status);  // these are
+  void set_screen(const std::string &state);  // "awake", "screensaver" or "sleep"
   // what of the printer has to be asked for, only while a plugin runs that shows it
   PluginUi::Wanted wanted() const;
   std::vector<Info> list() const;
@@ -135,6 +136,7 @@ class Plugins {
   std::set<std::string> followed, fresh;
   json values = json::object();
   bool printing = false;
+  std::string screen = "awake";
   bool stopping = false;
   bool active = false;  // the thread is
   int wake_pipe[2] = {-1, -1};

@@ -56,12 +56,13 @@ of its colour.
 
 | From the screen, `e` | With |
 | --- | --- |
-| `start` | Always the first. `api` (2), `width` and `height` (0 without an area), `printing`, `open`, `data`: a folder for files, `palette` |
+| `start` | Always the first. `api` (2), `width` and `height` (0 without an area), `printing`, `screen`, `open`, `data`: a folder for files, `palette` |
 | `draw` | The screen is ready for a picture. Comes again after the next `show` |
 | `touch` | `x`, `y`, `down`, and `finger`: which one, for an app with `fingers`. While the finger moves it comes again, and positions that were not read in time are left out |
 | `message` | `value`: what Lua sent |
 | `open`, `close` | The page, for an app with `background` |
 | `print` | `value`: whether one runs |
+| `screen` | `value`: `awake`, `screensaver` or `sleep` |
 
 | From the app, `op` | With |
 | --- | --- |

@@ -145,6 +145,13 @@ ui = {
   notify = function(text, is_error) send {op = "notify", text = tostring(text), error = is_error and true or false} end,
 }
 
+-- fn(state) when the screen goes to its screensaver, goes to sleep or is awake again:
+-- "screensaver", "sleep" or "awake". ui.screen is which it is now
+local on_screen = {}
+function ui.on_screen(fn)
+  on_screen[#on_screen + 1] = need(fn, "the argument")
+end
+
 function app(props) return new("app", nil, props) end
 
 printer = {printing = false}
@@ -258,8 +265,14 @@ return function(event)
     end
   elseif kind == "print" then
     printer.printing = event.value
+  elseif kind == "screen" then
+    ui.screen = event.value
+    for _, fn in ipairs(on_screen) do
+      fn(event.value)
+    end
   elseif kind == "start" then
     ui.width, ui.height, ui.tall, ui.api, ui.arch = event.width, event.height, event.tall, event.api, event.arch
+    ui.screen = event.screen
     printer.printing = event.printing
   else
     local widget = objects[event.id]

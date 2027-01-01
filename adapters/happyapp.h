@@ -41,8 +41,11 @@ enum {
   HAPPY_MESSAGE,
   HAPPY_OPEN,     /* its page: only for one that runs in the background */
   HAPPY_CLOSE,
-  HAPPY_PRINT     /* a print began or ended: see app.printing */
+  HAPPY_PRINT,    /* a print began or ended: see app.printing */
+  HAPPY_SCREEN    /* the screen went to its screensaver, to sleep or is awake again: see app.screen */
 };
+
+enum { HAPPY_AWAKE, HAPPY_SCREENSAVER, HAPPY_SLEEP };
 
 typedef struct {
   int kind;
@@ -59,6 +62,7 @@ typedef struct {
   uint8_t *numbers;
   uint32_t *palette;
   int printing, open;
+  int screen;         /* HAPPY_AWAKE, HAPPY_SCREENSAVER or HAPPY_SLEEP */
   char data[512];     /* a folder for the plugin's own files */
   char *in_;
   size_t size_, used_, done_;
@@ -78,6 +82,11 @@ static inline const char *happy_find_(const char *line, const char *key) {
 static inline int happy_int_(const char *line, const char *key) {
   const char *at = happy_find_(line, key);
   return at == NULL ? 0 : *at == 't' ? 1 : atoi(at);
+}
+
+static inline int happy_screen_(const char *line, const char *key) {
+  const char *at = happy_find_(line, key);
+  return at == NULL || strncmp(at, "\"s", 2) != 0 ? HAPPY_AWAKE : at[2] == 'l' ? HAPPY_SLEEP : HAPPY_SCREENSAVER;
 }
 
 /* The next line, or NULL: *why is 0 when none came in time, -1 at the end */
@@ -121,7 +130,7 @@ static inline char *happy_line_(happy_app *app, int ms, int *why) {
 /* 1: there is one. 0: none within so many milliseconds (-1: waits for one).
  * -1: the screen wants the app to end. */
 static inline int happy_next(happy_app *app, happy_event *event, int ms) {
-  static const char *const names[] = {"", "draw", "touch", "message", "open", "close", "print"};
+  static const char *const names[] = {"", "draw", "touch", "message", "open", "close", "print", "screen"};
   int why = 0;
   const char *line = happy_line_(app, ms, &why);
   if (line == NULL) {
@@ -129,7 +138,7 @@ static inline int happy_next(happy_app *app, happy_event *event, int ms) {
   }
   memset(event, 0, sizeof(*event));
   const char *kind = happy_find_(line, "e");
-  for (int i = 1; kind != NULL && i <= HAPPY_PRINT; i++) {
+  for (int i = 1; kind != NULL && i <= HAPPY_SCREEN; i++) {
     const size_t length = strlen(names[i]);
     if (strncmp(kind + 1, names[i], length) == 0 && kind[1 + length] == '"') {
       event->kind = i;
@@ -148,6 +157,8 @@ static inline int happy_next(happy_app *app, happy_event *event, int ms) {
     event->json = value != NULL ? value : "null";
   } else if (event->kind == HAPPY_PRINT) {
     app->printing = happy_int_(line, "value");
+  } else if (event->kind == HAPPY_SCREEN) {
+    app->screen = happy_screen_(line, "value");
   } else if (event->kind == HAPPY_OPEN || event->kind == HAPPY_CLOSE) {
     app->open = event->kind == HAPPY_OPEN;
   }
@@ -167,6 +178,7 @@ static inline int happy_connect(happy_app *app) {
   app->width = happy_int_(line, "width");
   app->height = happy_int_(line, "height");
   app->printing = happy_int_(line, "printing");
+  app->screen = happy_screen_(line, "screen");
   app->open = happy_int_(line, "open");
   const char *data = happy_find_(line, "data");
   for (size_t i = 0; data != NULL && data[i + 1] != '"' && data[i + 1] != '\0' && i + 1 < sizeof(app->data); i++) {

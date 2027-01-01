@@ -1240,6 +1240,7 @@ void MainPanel::tend_plugins() {
                                                                 [this](const std::string &id, lv_obj_t *tile) { control_pages.add(id, tile); },
                                                                 [this](const std::string &id) { control_pages.remove(id); }}, folder);
     SelfUpdate::before_restart = &Plugins::end_all;
+    plugins->set_screen(plugins_screen);
     setting_panel.show_plugins(*plugins);
   }
   plugins->tell_new = plugins_looked;
@@ -1247,6 +1248,16 @@ void MainPanel::tend_plugins() {
   plugins->tend();
   if (plugins_tended) {
     plugins_tended();
+  }
+}
+
+void MainPanel::tell_plugins_screen(const char *state) {
+  if (plugins_screen == state) {
+    return;
+  }
+  plugins_screen = state;
+  if (plugins != nullptr) {
+    plugins->set_screen(plugins_screen);
   }
 }
 
