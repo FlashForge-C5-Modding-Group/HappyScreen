@@ -503,6 +503,7 @@ SettingPanel::SettingPanel(KWebSocketClient &c, std::mutex &l, lv_obj_t *parent)
     add_switch(home_cont, "Show the IP address on the home screen", "show_ip");
   }
   add_switch(prints_cont, "Show a summary when a print finishes", "show_print_complete");
+  add_switch(prints_cont, "Wake the screen when a print starts", "wake_on_print", false);
 
   lv_obj_t *emergency_row = add_setting(prints_cont, "Confirm emergency stop");
   emergency_prompt_switch = lv_switch_create(emergency_row);

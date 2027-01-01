@@ -587,5 +587,6 @@
   "Installed": "Installiert",
   "Browse": "Stöbern",
   "Add a material": "Material hinzufügen",
-  "Restore the original materials?": "Ursprüngliche Materialien wiederherstellen?"
+  "Restore the original materials?": "Ursprüngliche Materialien wiederherstellen?",
+  "Wake the screen when a print starts": "Bildschirm einschalten, wenn ein Druck startet"
 }

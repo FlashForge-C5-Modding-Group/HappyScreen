@@ -587,5 +587,6 @@
   "Installed": "Instalate",
   "Browse": "Răsfoiește",
   "Add a material": "Adaugă un material",
-  "Restore the original materials?": "Restaurezi materialele originale?"
+  "Restore the original materials?": "Restaurezi materialele originale?",
+  "Wake the screen when a print starts": "Aprinde ecranul când începe o printare"
 }

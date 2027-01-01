@@ -587,5 +587,6 @@
   "Installed": "Zainstalowane",
   "Browse": "Przeglądaj",
   "Add a material": "Dodaj materiał",
-  "Restore the original materials?": "Przywrócić oryginalne materiały?"
+  "Restore the original materials?": "Przywrócić oryginalne materiały?",
+  "Wake the screen when a print starts": "Włącz ekran, gdy zaczyna się wydruk"
 }

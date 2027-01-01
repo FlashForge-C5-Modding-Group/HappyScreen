@@ -587,5 +587,6 @@
   "Installed": "インストール済み",
   "Browse": "一覧を見る",
   "Add a material": "素材を追加",
-  "Restore the original materials?": "元の素材に戻しますか？"
+  "Restore the original materials?": "元の素材に戻しますか？",
+  "Wake the screen when a print starts": "印刷の開始時に画面をオンにする"
 }

@@ -587,5 +587,6 @@
   "Installed": "Установлены",
   "Browse": "Обзор",
   "Add a material": "Добавить материал",
-  "Restore the original materials?": "Восстановить исходные материалы?"
+  "Restore the original materials?": "Восстановить исходные материалы?",
+  "Wake the screen when a print starts": "Включать экран при начале печати"
 }

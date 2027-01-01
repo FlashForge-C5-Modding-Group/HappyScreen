@@ -2700,6 +2700,23 @@ static void test_control_pages() {
 }
 
 static void test_home_actions(MainPanel &main, lv_obj_t *tabs) {
+  {  // a print that starts wakes the screen when that is on; one that goes on after a pause doesn't
+    const auto idle_after = [&](const char *state) {
+      lv_display_get_default()->last_activity_time = lv_tick_get() - 60000;
+      json now = {{"params", json::array({{{"print_stats", {{"state", state}}}}})}};
+      State::get_instance()->consume(now);
+      main.consume(now);
+      return lv_display_get_inactive_time(NULL);
+    };
+    idle_after("standby");
+    assert(idle_after("printing") >= 60000);
+    Config::get_instance()->set_session("ui", "wake_on_print", true);
+    assert(idle_after("complete") >= 60000 && idle_after("printing") < 1000);
+    assert(idle_after("paused") >= 60000 && idle_after("printing") >= 60000);
+    Config::get_instance()->set_session("ui", "wake_on_print", false);
+    idle_after("standby");
+    requests.clear();
+  }
   auto *pages = Tabs::pages(tabs);
   auto *home = lv_obj_get_child(pages, 0);
   const auto control_index = lv_obj_get_child_count(pages) - 2;

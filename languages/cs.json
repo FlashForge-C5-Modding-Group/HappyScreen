@@ -587,5 +587,6 @@
   "Installed": "Nainstalované",
   "Browse": "Procházet",
   "Add a material": "Přidat materiál",
-  "Restore the original materials?": "Obnovit původní materiály?"
+  "Restore the original materials?": "Obnovit původní materiály?",
+  "Wake the screen when a print starts": "Zapnout obrazovku při začátku tisku"
 }

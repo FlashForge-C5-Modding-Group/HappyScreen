@@ -773,6 +773,11 @@ void MainPanel::consume(json &j) {
   const json &pstat_state = json_at(status, {"print_stats", "state"});
   if (!pstat_state.is_null()) {
     print_status_panel.note_state(pstat_state.template get<std::string>());
+    // not one that was going on when this started, or was only paused
+    if (pstat_state == "printing" && !print_state.empty() && print_state != "printing" && print_state != "paused" &&
+        Config::get_instance()->get<bool>("/ui/wake_on_print", false)) {
+      lv_display_trigger_activity(NULL);  // wakes a sleeping screen
+    }
     update_print_tab();
     update_actions(pstat_state.template get<std::string>());
     load_last_print();

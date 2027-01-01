@@ -587,5 +587,6 @@
   "Installed": "Geïnstalleerd",
   "Browse": "Bladeren",
   "Add a material": "Materiaal toevoegen",
-  "Restore the original materials?": "Oorspronkelijke materialen herstellen?"
+  "Restore the original materials?": "Oorspronkelijke materialen herstellen?",
+  "Wake the screen when a print starts": "Scherm aanzetten als een print start"
 }

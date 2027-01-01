@@ -587,5 +587,6 @@
   "Installed": "Встановлені",
   "Browse": "Огляд",
   "Add a material": "Додати матеріал",
-  "Restore the original materials?": "Відновити початкові матеріали?"
+  "Restore the original materials?": "Відновити початкові матеріали?",
+  "Wake the screen when a print starts": "Вмикати екран на початку друку"
 }
