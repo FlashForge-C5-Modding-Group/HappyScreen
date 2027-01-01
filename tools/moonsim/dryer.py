@@ -18,7 +18,8 @@ def build(a):
             pro = a.ace_pro and i == 0
             STATE["AFC_ACE%s ACE_%d" % ("" if pro else "2", i + 1)] = {
                 "ace_connected": True, "ace_status": "ready", "ace_temp": 24.0 + i,
-                **({} if pro else {"ace_humidity": 41.0 - 6 * i}),
+                **({} if pro else {"ace_humidity": 41.0 - 6 * i, "ace_auto_dry": False,
+                                   "ace_auto_dry_humidity": 40, "ace_auto_dry_state": ""}),
                 "ace_dryer": "stop", "ace_dryer_target": 0, "ace_dryer_remain": 0, "ace_dryer_duration": 0}
 
 
@@ -38,6 +39,12 @@ async def handle(cmd):
                 chambers[name].update(drying=False, state=0, remaining_minutes=0)
         STATE["creator5_dryer"]["chambers"] = chambers
         S.mark("creator5_dryer")
+        return True
+    if cmd.name == "AFC_ACE_AUTO_DRY" and "AFC_ACE2 " + cmd.get("UNIT", "") in STATE:
+        name = "AFC_ACE2 " + cmd.get("UNIT", "")
+        STATE[name].update(ace_auto_dry=bool(int(cmd.get_float("ENABLE", 0))),
+                           ace_auto_dry_humidity=int(cmd.get_float("HUMIDITY", 40)), ace_auto_dry_state="humid")
+        S.mark(name)
         return True
     if cmd.name in ("AFC_ACE_DRY", "AFC_ACE_DRY_STOP") and ace_objects():
         units = {name.split(" ", 1)[1]: name for name in ace_objects()}

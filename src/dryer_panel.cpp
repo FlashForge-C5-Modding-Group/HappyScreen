@@ -128,6 +128,9 @@ void DryerPanel::read() {
         box.percent = std::clamp(static_cast<int>(100 - box.minutes_left * 100 / duration), 0, 100);
       }
       box.hottest = ace2 ? 70 : 55;
+      box.dry_from = std::lround(number(ace, "ace_auto_dry_humidity"));
+      box.dries_itself = box.dry_from > 0 && yes(ace, "ace_auto_dry");
+      box.gave_up = box.dries_itself && text(ace, "ace_auto_dry_state") == "gave_up";
       if (settings.is_object()) {
         std::string section = it.key();
         std::transform(section.begin(), section.end(), section.begin(), [](unsigned char c) { return std::tolower(c); });
@@ -544,9 +547,13 @@ void DryerPanel::refresh() {
       const std::string left = box.minutes_left < 60 ? fmt::format("{}m", box.minutes_left)
                                                      : fmt::format("{}h {}m", box.minutes_left / 60, box.minutes_left % 60);
       status = compact() ? left : status + "  " + left;
+    } else if (usable && !box.drying && box.gave_up) {
+      status = I18n::tr("Still humid after drying");
+    } else if (usable && !box.drying && box.dries_itself) {
+      status = fmt::format(I18n::tr("Dries by itself from {}%"), box.dry_from);
     }
     set_label_if_changed(card.status, status.c_str());
-    lv_obj_set_style_text_color(card.status, box.drying ? col(WARNING) : usable ? col(SUCCESS) : col(TEXT_DIM), 0);
+    lv_obj_set_style_text_color(card.status, box.drying || (usable && box.gave_up) ? col(WARNING) : usable ? col(SUCCESS) : col(TEXT_DIM), 0);
     if (card.humidity != nullptr) {
       set_label_if_changed(card.humidity, usable ? fmt::format("{}%", box.humidity).c_str() : "--");
     }
@@ -815,6 +822,9 @@ void DryerPanel::open_sheet(const Box &box) {
   set_action_btn(go, true, lit ? col(RAISED) : theme_primary());
 
   keep_switch = nullptr;
+  if (box.dry_from > 0) {
+    add_automatic(sheet_box, scale_r(34));
+  }
   if (page == Page::Vds) {
     auto *row = create_row(sheet_box);
     lv_obj_set_size(row, LV_PCT(100), scale_r(30));
@@ -833,6 +843,49 @@ void DryerPanel::open_sheet(const Box &box) {
     }
   }
   show_popout(sheet);
+}
+
+// These two are Kalico's to keep: they are sent as they are touched.
+void DryerPanel::add_automatic(lv_obj_t *on, int32_t height) {
+  auto *row = create_row(on);
+  lv_obj_set_size(row, LV_PCT(100), height);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  auto *label = lv_label_create(row);
+  lv_label_set_text(label, "Dry when humid");
+  lv_obj_set_flex_grow(label, 1);
+  fit_text(label);
+  for (const int step : {-5, 0, 5}) {
+    if (step == 0) {
+      automatic_label = lv_label_create(row);
+      (lv_label_set_text)(automatic_label, fmt::format("{}%", chosen.dry_from).c_str());
+      lv_obj_set_width(automatic_label, scale_w(40));
+      lv_obj_set_style_text_align(automatic_label, LV_TEXT_ALIGN_CENTER, 0);
+      continue;
+    }
+    auto *button = create_text_btn(row, step < 0 ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS, [](lv_event_t *e) {
+      auto *self = static_cast<DryerPanel *>(lv_event_get_user_data(e));
+      const int step = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
+      self->chosen.dry_from = std::clamp(self->chosen.dry_from + step, 10, 90);
+      (lv_label_set_text)(self->automatic_label, fmt::format("{}%", self->chosen.dry_from).c_str());
+      self->set_automatic();
+    }, this);
+    lv_obj_set_user_data(button, reinterpret_cast<void *>(static_cast<intptr_t>(step)));
+    lv_obj_set_size(button, scale_r(38), LV_PCT(100));
+  }
+  automatic_switch = lv_switch_create(row);
+  lv_obj_set_size(automatic_switch, scale_r(44), scale_r(24));
+  if (chosen.dries_itself) {
+    lv_obj_add_state(automatic_switch, LV_STATE_CHECKED);
+  }
+  lv_obj_add_event_cb(automatic_switch, [](lv_event_t *e) {
+    static_cast<DryerPanel *>(lv_event_get_user_data(e))->set_automatic();
+  }, LV_EVENT_VALUE_CHANGED, this);
+}
+
+void DryerPanel::set_automatic() {
+  send(fmt::format("AFC_ACE_AUTO_DRY UNIT={} ENABLE={} HUMIDITY={}", chosen.name,
+                   lv_obj_has_state(automatic_switch, LV_STATE_CHECKED) ? 1 : 0, chosen.dry_from));
 }
 
 void DryerPanel::show_numbers() {

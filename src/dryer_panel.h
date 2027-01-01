@@ -31,6 +31,10 @@ class DryerPanel {
     int minutes_left = 0;
     int percent = -1;     // of the drying done, -1 when it is not known how long it takes
     int hottest = 85;
+    // An ACE 2 that Kalico can have dry by itself from some humidity on: 0 for the others
+    int dry_from = 0;
+    bool dries_itself = false;
+    bool gave_up = false;  // still humid after a few times
     struct Spool {
       std::string material;
       std::string vendor;
@@ -87,6 +91,9 @@ class DryerPanel {
   void show_progress(Card &card, const Box &box);
   void press(size_t index);
   void stop(const Box &box);
+  // on the sheet of a box that can dry by itself
+  void add_automatic(lv_obj_t *on, int32_t height);
+  void set_automatic();
   void open_sheet(const Box &box);
   void close_sheet();
   void warn(const std::string &material, int limit);
@@ -133,6 +140,8 @@ class DryerPanel {
   lv_obj_t *temperature_label = nullptr;
   lv_obj_t *hours_label = nullptr;
   lv_obj_t *keep_switch = nullptr;
+  lv_obj_t *automatic_switch = nullptr;
+  lv_obj_t *automatic_label = nullptr;
 };
 
 #endif  // __DRYER_PANEL_H__

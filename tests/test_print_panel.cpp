@@ -3186,6 +3186,40 @@ static void test_dryers() {
     assert(sent.back() == (pla ? "AFC_ACE_DRY UNIT=two TEMP=55 DURATION=480" : "AFC_ACE_DRY UNIT=two TEMP=70 DURATION=480"));
   }
 
+  // drying by itself: only where Kalico offers it, and sent as it is touched
+  json offers = {{"ace_connected", true}, {"ace_dryer", "stop"}, {"ace_temp", 25}, {"ace_humidity", 45},
+                 {"ace_auto_dry", false}, {"ace_auto_dry_humidity", 40}, {"ace_auto_dry_state", ""}};
+  for (const bool can : {false, true}) {
+    report({{"AFC_ACE2 two", can ? offers : json{{"ace_connected", true}, {"ace_dryer", "stop"}, {"ace_humidity", 45}}}});
+    panel.detect();
+    panel.attach(tab, true);
+    panel.show(false);
+    press("Dry");
+    auto *label = find_label(lv_screen_active(), "Dry when humid");
+    assert((label != nullptr) == can);
+    if (can) {
+      auto *toggle = lv_obj_get_child(lv_obj_get_parent(label), -1);
+      lv_obj_add_state(toggle, LV_STATE_CHECKED);
+      lv_obj_send_event(toggle, LV_EVENT_VALUE_CHANGED, nullptr);
+      assert(sent.back() == "AFC_ACE_AUTO_DRY UNIT=two ENABLE=1 HUMIDITY=40");
+      lv_obj_send_event(lv_obj_get_child(lv_obj_get_parent(label), 3), LV_EVENT_CLICKED, nullptr);
+      assert(sent.back() == "AFC_ACE_AUTO_DRY UNIT=two ENABLE=1 HUMIDITY=45");
+    }
+    press("Start drying");
+  }
+  offers["ace_auto_dry"] = true;
+  for (const char *state : {"dry", "gave_up"}) {
+    offers["ace_auto_dry_state"] = state;
+    report({{"AFC_ACE2 two", offers}});
+    panel.detect();
+    DryerPanel again([](const std::string &) {});
+    again.detect();
+    again.attach(tab, true);
+    again.show(false);
+    assert(find_label(tab, std::string(state) == "dry" ? "Dries by itself from 40%" : "Still humid after drying"));
+    again.attach(nullptr, true);
+  }
+
   // Four units: each by the number AFC gives it, whatever its kind, with its slots in
   // order past lane 9, and a dryer of its own.
   json four = {{"AFC", {{"units", {"ACE2 left", "ACE2 back", "ACE old", "ACE2 right", "Toolchanger Tools"}}}}};
